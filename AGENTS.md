@@ -1,0 +1,38 @@
+# PolyRoute Repository Instructions
+
+## Product Scope
+
+- The preview supports TypeScript, ReScript, and Go routes in one application.
+- Go handlers are compiled into the Go Gateway process. A Go change rebuilds and briefly restarts that Gateway.
+- TypeScript and ReScript share one Fastify Node Runtime child process.
+- Preserve the ten package names in `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md` exactly.
+
+## Architecture Invariants
+
+- `@nexusmc/polyroute-core` owns route descriptor and runtime Manifest schemas, path normalization, route identity, and conflict rules.
+- Build-time `RouteBuildDescriptor` and runtime `RouteManifest` are separate contracts.
+- Runtime manifests identify `generationId`, `gatewayArtifactId`, `nodeArtifactId`, and `goRegistryId`. A Go route resolves through its compile-time `handlerKey`; a runtime manifest never loads a Go package artifact dynamically.
+- Node-only updates may replace the Node Runtime and reload a compatible Manifest, but must not rebuild/restart Go Gateway.
+- Go source changes rebuild the Gateway and allow a brief public-port interruption. Keep the prior executable, Node child, and immutable generation available until health checks succeed.
+- Go generated package paths must be valid paths inside the owning Go module. Never put `.polyroute` in a Go Import Path or concatenate a user Route ID into a path; derive a validated `goPackageKey`.
+- Do not rewrite a user's `go.mod` or `go.work`. Map a complete route package, preserve build constraints and embed resources, and check `internal` visibility before publishing a generation.
+- ReScript duplicate `route.res`, imports, relative resources, project configuration, cache reuse, and source diagnostics remain a verification gate. Enforce only behavior demonstrated by the recorded PoC.
+- Gateway is the public route selector. A Node/Fastify route must verify the Gateway's expected Route ID and params; disagreement is an error, never a fallback to another language.
+- CLI control reload uses a loopback-only control listener and a random token distinct from the Node proxy token.
+- Reject route collisions at build time. Static segments precede single-segment params. Catch-all routes are outside preview scope.
+- Scan and validate mappings before writing; stage immutable build generations; publish only after all required artifacts validate. Any failure keeps the active generation serving.
+
+## Required Development Workflows
+
+- Before changing behavior, use `brainstorming` for any material design decision and `writing-plans` when work spans multiple implementation tasks.
+- Start implementation in an isolated Git worktree. The initial repository must be initialized before a worktree is created.
+- Use `test-driven-development`: write a focused failing behavior test, confirm the expected failure, then implement the smallest change and rerun it.
+- For independent plan tasks, use `subagent-driven-development` with specification and code-quality review.
+- Before reporting a change complete, use `verification-before-completion` and report commands and observed results.
+- Read the matching global skill instructions before applying a workflow; do not duplicate general workflows in new project skills.
+
+## Source Documents
+
+- Product architecture: `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md`
+- ReScript and Go acceptance: `docs/superpowers/specs/2026-12-10-polyroute-preview-poc-matrix.md`
+- Implementation sequence: `docs/superpowers/plans/2026-12-10-polyroute-preview.md`
