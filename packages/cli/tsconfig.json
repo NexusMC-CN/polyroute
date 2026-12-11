@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../autoload"
+    },
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../go"
+    },
+    {
+      "path": "../node"
+    },
+    {
+      "path": "../rescript"
+    },
+    {
+      "path": "../shared"
+    },
+    {
+      "path": "../typescript"
+    }
+  ]
+}

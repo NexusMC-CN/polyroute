@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "composite": true,
+    "declaration": true
+  },
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/shared" },
+    { "path": "./packages/autoload" },
+    { "path": "./packages/typescript" },
+    { "path": "./packages/rescript" },
+    { "path": "./packages/plugin" },
+    { "path": "./packages/node" },
+    { "path": "./packages/go" },
+    { "path": "./packages/cli" },
+    { "path": "./packages/polyroute" }
+  ]
+}

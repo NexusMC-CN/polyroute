@@ -1,0 +1,8 @@
+{
+  "name": "polyroute-rescript-mapping-poc",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "rescript": "12.3.1"
+  }
+}

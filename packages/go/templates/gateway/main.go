@@ -1,0 +1,511 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+)
+
+const gatewayArtifactID = "@@GATEWAY_ARTIFACT_ID@@"
+const goRegistryID = "@@GO_REGISTRY_ID@@"
+
+var tokenPattern = regexp.MustCompile("^[A-Za-z0-9_-]+$")
+
+type compiledRoute struct{ id, method, path string }
+
+type route struct {
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Method     string `json:"method"`
+	Source     string `json:"source"`
+	Language   string `json:"language"`
+	Runtime    string `json:"runtime"`
+	HandlerKey string `json:"handlerKey,omitempty"`
+	Entry      string `json:"entry,omitempty"`
+	ExportName string `json:"exportName,omitempty"`
+}
+type manifest struct {
+	ManifestVersion   int     `json:"manifestVersion"`
+	GenerationID      string  `json:"generationId"`
+	GatewayArtifactID string  `json:"gatewayArtifactId"`
+	NodeArtifactID    string  `json:"nodeArtifactId"`
+	GoRegistryID      string  `json:"goRegistryId"`
+	Routes            []route `json:"routes"`
+}
+type runtimeState struct {
+	manifest     manifest
+	routes       []route
+	headPatterns map[string]bool
+	nodeEndpoint string
+	nodeToken    string
+}
+type matchedRoute struct {
+	route  route
+	params map[string]string
+}
+type startup struct {
+	PublicAddress     string `json:"publicAddress"`
+	ControlAddress    string `json:"controlAddress"`
+	GenerationID      string `json:"generationId"`
+	GatewayArtifactID string `json:"gatewayArtifactId"`
+	NodeArtifactID    string `json:"nodeArtifactId"`
+	GoRegistryID      string `json:"goRegistryId"`
+}
+
+func main() {
+	manifestPath := flag.String("manifest", "", "runtime manifest")
+	buildRoot := flag.String("build-root", "", "immutable build root")
+	publicAddr := flag.String("public-addr", "127.0.0.1:3000", "public listener address")
+	controlAddr := flag.String("control-addr", "127.0.0.1:0", "loopback control listener address")
+	controlToken := flag.String("control-token", "", "private control token")
+	nodeEndpoint := flag.String("node-endpoint", "http://127.0.0.1:1", "private Node origin")
+	nodeToken := flag.String("node-token", "", "private Node token")
+	check := flag.Bool("check", false, "validate the manifest and exit")
+	flag.Parse()
+	state, err := loadState(*manifestPath, *buildRoot, *nodeEndpoint, *nodeToken)
+	if err != nil {
+		fatal(err)
+	}
+	if hasNodeRoutes(state.manifest) && !*check && checkNode(state) != nil {
+		fatal(errors.New("Node readiness does not match the active manifest"))
+	}
+	if *check {
+		output, _ := json.Marshal(startup{GenerationID: state.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: state.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
+		fmt.Println(string(output))
+		return
+	}
+	if !tokenPattern.MatchString(*controlToken) || !tokenPattern.MatchString(*nodeToken) || *controlToken == *nodeToken {
+		fatal(errors.New("distinct URL-safe control and node tokens are required"))
+	}
+	controlHost, _, err := net.SplitHostPort(*controlAddr)
+	if err != nil || !isLoopback(controlHost) {
+		fatal(errors.New("control listener must be loopback-only"))
+	}
+	controlListener, err := net.Listen("tcp", *controlAddr)
+	if err != nil {
+		fatal(err)
+	}
+	publicListener, err := net.Listen("tcp", *publicAddr)
+	if err != nil {
+		_ = controlListener.Close()
+		fatal(err)
+	}
+	var current atomic.Pointer[runtimeState]
+	current.Store(state)
+	server := &http.Server{Handler: publicGateway(&current), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 1 << 20}
+	controlServer := &http.Server{Handler: controlGateway(&current, *controlToken, *buildRoot), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20}
+	go func() { _ = controlServer.Serve(controlListener) }()
+	line, _ := json.Marshal(startup{PublicAddress: publicListener.Addr().String(), ControlAddress: controlListener.Addr().String(), GenerationID: state.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: state.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
+	fmt.Println(string(line))
+	if err := server.Serve(publicListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fatal(err)
+	}
+}
+
+func fatal(err error) { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+func loadState(manifestPath, buildRoot, endpoint, token string) (*runtimeState, error) {
+	if !filepath.IsAbs(buildRoot) || manifestPath == "" {
+		return nil, errors.New("manifest and absolute build root are required")
+	}
+	root, err := filepath.EvalSymlinks(buildRoot)
+	if err != nil {
+		return nil, err
+	}
+	path := manifestPath
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, filepath.FromSlash(path))
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	if !inside(root, path) {
+		return nil, errors.New("manifest escapes immutable build root")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var value manifest
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, errors.New("manifest contains trailing JSON data")
+	}
+	if value.ManifestVersion != 1 || strings.TrimSpace(value.GenerationID) == "" || strings.TrimSpace(value.NodeArtifactID) == "" || value.GatewayArtifactID != gatewayArtifactID || value.GoRegistryID != goRegistryID || value.Routes == nil {
+		return nil, errors.New("manifest identity does not match compiled Gateway")
+	}
+	if err = validateRoutes(value.Routes); err != nil {
+		return nil, err
+	}
+	registered := 0
+	for _, r := range value.Routes {
+		if r.Runtime == "go" {
+			if compiled, ok := compiledRoutes[r.HandlerKey]; !ok || compiled != (compiledRoute{r.ID, r.Method, r.Path}) {
+				return nil, fmt.Errorf("Go route does not match compiled handlerKey %q", r.HandlerKey)
+			}
+			registered++
+		}
+	}
+	if registered != len(compiledRoutes) {
+		return nil, errors.New("manifest is missing a compiled Go route")
+	}
+	if endpoint != "" {
+		parsed, e := url.Parse(endpoint)
+		if e != nil || parsed.Scheme != "http" || !isLoopback(parsed.Hostname()) || parsed.Port() == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, errors.New("Node endpoint must be a loopback HTTP origin")
+		}
+	}
+	routes := append([]route(nil), value.Routes...)
+	sort.SliceStable(routes, func(i, j int) bool { return routePrecedes(routes[i].Path, routes[j].Path) })
+	headPatterns := make(map[string]bool)
+	for _, item := range routes {
+		if item.Method == http.MethodHead {
+			headPatterns[structuralPath(item.Path)] = true
+		}
+	}
+	return &runtimeState{manifest: value, routes: routes, headPatterns: headPatterns, nodeEndpoint: strings.TrimRight(endpoint, "/"), nodeToken: token}, nil
+}
+func inside(root, path string) bool {
+	relative, err := filepath.Rel(root, path)
+	return err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
+}
+func isLoopback(host string) bool {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+func hasNodeRoutes(m manifest) bool {
+	for _, r := range m.Routes {
+		if r.Runtime == "node" {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRoutes(routes []route) error {
+	ids := map[string]route{}
+	structures := map[[2]string]bool{}
+	methods := map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
+	for _, r := range routes {
+		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || !strings.HasPrefix(r.Path, "/") || strings.HasPrefix(r.Path, "//") || !methods[r.Method] {
+			return errors.New("invalid route identity, path, source, or method")
+		}
+		if prior, ok := ids[r.ID]; ok && (prior.Source != r.Source || prior.Path != r.Path || prior.Language != r.Language) {
+			return fmt.Errorf("conflicting route identity %q", r.ID)
+		}
+		ids[r.ID] = r
+		if r.Runtime == "go" {
+			if r.Language != "go" || !validHandlerKey.MatchString(r.HandlerKey) || r.Entry != "" || r.ExportName != "" {
+				return errors.New("invalid Go route shape")
+			}
+		} else if r.Runtime == "node" {
+			if (r.Language != "typescript" && r.Language != "rescript") || r.HandlerKey != "" || !validRelativePath(r.Entry, true) || !nodeEntryPattern.MatchString(r.Entry) || r.ExportName == "" {
+				return errors.New("invalid Node route shape")
+			}
+		} else {
+			return errors.New("unsupported route runtime")
+		}
+		parts := strings.Split(strings.TrimPrefix(r.Path, "/"), "/")
+		if r.Path == "/" {
+			parts = []string{}
+		}
+		normalized := make([]string, len(parts))
+		params := make(map[string]bool)
+		for i, part := range parts {
+			if strings.HasPrefix(part, ":") {
+				name := strings.TrimPrefix(part, ":")
+				if !validParam(name) || params[name] {
+					return errors.New("invalid route parameter")
+				}
+				params[name] = true
+				normalized[i] = ":"
+			} else {
+				trailing := part == "" && i == len(parts)-1 && strings.HasSuffix(r.Path, "/")
+				lower := strings.ToLower(part)
+				if (part == "" && !trailing) || part == "." || part == ".." || invalidStaticSegment.MatchString(part) || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+					return errors.New("invalid route segment")
+				}
+				normalized[i] = part
+			}
+		}
+		structure := [2]string{strings.Join(normalized, "/"), r.Method}
+		if structures[structure] {
+			return errors.New("duplicate route method and path")
+		}
+		structures[structure] = true
+	}
+	return nil
+}
+
+var invalidStaticSegment = regexp.MustCompile("[\\[\\]*:?#\\\\\\x00-\\x1f\\x7f]")
+var nodeEntryPattern = regexp.MustCompile(".+\\.(?:js|mjs|cjs)$")
+var validHandlerKey = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
+
+func validRelativePath(path string, portable bool) bool {
+	if strings.TrimSpace(path) == "" || filepath.IsAbs(path) || strings.ContainsAny(path, "\\\x00") {
+		return false
+	}
+	if len(path) >= 2 && path[1] == ':' && ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+		if portable && (strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || strings.ContainsRune(part, ':') || strings.ContainsFunc(part, func(r rune) bool { return r < 32 || r == 127 })) {
+			return false
+		}
+	}
+	return true
+}
+func validParam(value string) bool {
+	if value == "" || !(value[0] >= 'A' && value[0] <= 'Z' || value[0] >= 'a' && value[0] <= 'z' || value[0] == '_') {
+		return false
+	}
+	for _, r := range value[1:] {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/livez" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		current := state.Load()
+		if r.URL.Path == "/readyz" {
+			if current == nil || hasNodeRoutes(current.manifest) && checkNode(current) != nil {
+				http.Error(w, "not ready", 503)
+				return
+			}
+			w.WriteHeader(200)
+			return
+		}
+		selected, status, allow := selectRoute(current, r.Method, r.URL.EscapedPath())
+		if status != 0 {
+			if status == http.StatusMethodNotAllowed {
+				w.Header().Set("Allow", allow)
+			}
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		for name := range r.Header {
+			if strings.HasPrefix(strings.ToLower(name), "x-polyroute-") {
+				r.Header.Del(name)
+			}
+		}
+		if r.ContentLength > maxRequestBody {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if r.Body != http.NoBody {
+			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		r = r.WithContext(ctx)
+		if selected.route.Runtime == "go" {
+			handler := handlerRegistry[selected.route.HandlerKey]
+			for key, value := range selected.params {
+				r.SetPathValue(key, value)
+			}
+			if r.Method == http.MethodHead && selected.route.Method == http.MethodGet {
+				next := handler
+				handler = func(out http.ResponseWriter, request *http.Request) { next(headWriter{out}, request) }
+			}
+			handler.ServeHTTP(w, r)
+			return
+		}
+		proxyNode(w, r, current, selected)
+	})
+}
+
+const maxRequestBody = 1 << 20
+
+type headWriter struct{ http.ResponseWriter }
+
+func (w headWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+func selectRoute(state *runtimeState, method, escapedPath string) (matchedRoute, int, string) {
+	segments, ok := decodePath(escapedPath)
+	if !ok {
+		return matchedRoute{}, 400, ""
+	}
+	allowSet := map[string]bool{}
+	for _, candidate := range state.routes {
+		params, matched := matchPath(candidate.Path, segments)
+		if !matched {
+			continue
+		}
+		allowSet[candidate.Method] = true
+		headAlias := method == http.MethodHead && candidate.Method == http.MethodGet && !state.headPatterns[structuralPath(candidate.Path)]
+		if candidate.Method == method || headAlias {
+			return matchedRoute{candidate, params}, 0, ""
+		}
+	}
+	if len(allowSet) == 0 {
+		return matchedRoute{}, 404, ""
+	}
+	if allowSet[http.MethodGet] {
+		allowSet[http.MethodHead] = true
+	}
+	methods := make([]string, 0, len(allowSet))
+	for item := range allowSet {
+		methods = append(methods, item)
+	}
+	sort.Strings(methods)
+	return matchedRoute{}, 405, strings.Join(methods, ", ")
+}
+
+func routePrecedes(first, second string) bool {
+	a := routeSegments(first)
+	b := routeSegments(second)
+	length := len(a)
+	if len(b) < length {
+		length = len(b)
+	}
+	for index := 0; index < length; index++ {
+		leftStatic := !strings.HasPrefix(a[index], ":")
+		rightStatic := !strings.HasPrefix(b[index], ":")
+		if leftStatic != rightStatic {
+			return leftStatic
+		}
+		if leftStatic && a[index] != b[index] {
+			return a[index] < b[index]
+		}
+	}
+	if len(a) != len(b) {
+		return len(a) > len(b)
+	}
+	leftTrailing := strings.HasSuffix(first, "/") && first != "/"
+	rightTrailing := strings.HasSuffix(second, "/") && second != "/"
+	return !leftTrailing && rightTrailing
+}
+
+func routeSegments(path string) []string {
+	if path == "/" {
+		return nil
+	}
+	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if strings.HasSuffix(path, "/") {
+		segments = segments[:len(segments)-1]
+	}
+	return segments
+}
+func structuralPath(path string) string {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, ":") {
+			parts[i] = ":"
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+func decodePath(raw string) ([]string, bool) {
+	if raw == "" || raw[0] != '/' {
+		return nil, false
+	}
+	parts := strings.Split(strings.TrimPrefix(raw, "/"), "/")
+	if len(parts) == 1 && parts[0] == "" {
+		return []string{}, true
+	}
+	decoded := make([]string, len(parts))
+	for i, part := range parts {
+		value, err := url.PathUnescape(part)
+		if err != nil || !utf8Valid(value) || strings.ContainsAny(value, "/\\") || value == "." || value == ".." {
+			return nil, false
+		}
+		decoded[i] = value
+	}
+	return decoded, true
+}
+func utf8Valid(value string) bool { return utf8.ValidString(value) }
+func matchPath(pattern string, segments []string) (map[string]string, bool) {
+	want := strings.Split(strings.TrimPrefix(pattern, "/"), "/")
+	if pattern == "/" {
+		want = []string{}
+	}
+	if len(want) != len(segments) {
+		return nil, false
+	}
+	params := map[string]string{}
+	for i, item := range want {
+		if strings.HasPrefix(item, ":") {
+			if segments[i] == "" {
+				return nil, false
+			}
+			params[strings.TrimPrefix(item, ":")] = segments[i]
+		} else if item != segments[i] {
+			return nil, false
+		}
+	}
+	return params, true
+}
+
+func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, selected matchedRoute) {
+	endpoint, _ := url.Parse(current.nodeEndpoint)
+	proxy := httputil.ReverseProxy{
+		Transport: nodeTransport,
+		Rewrite: func(req *httputil.ProxyRequest) {
+			req.SetURL(endpoint)
+			req.Out.URL.RawQuery = req.In.URL.RawQuery
+			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)
+			req.Out.Header.Set("x-polyroute-route-id", base64.RawURLEncoding.EncodeToString([]byte(selected.route.ID)))
+			params, _ := json.Marshal(selected.params)
+			req.Out.Header.Set("x-polyroute-route-params", base64.RawURLEncoding.EncodeToString(params))
+			var requestID [16]byte
+			_, _ = rand.Read(requestID[:])
+			req.Out.Header.Set("x-polyroute-request-id", hex.EncodeToString(requestID[:]))
+		},
+		ModifyResponse: func(response *http.Response) error {
+			for key := range response.Header {
+				if strings.HasPrefix(strings.ToLower(key), "x-polyroute-") {
+					response.Header.Del(key)
+				}
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			var limit *http.MaxBytesError
+			if errors.As(err, &limit) {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "Node unavailable", http.StatusServiceUnavailable)
+		},
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+var nodeTransport = &http.Transport{
+	DialContext:        (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+	DisableCompression: true,
+	IdleConnTimeout:    30 * time.Second,
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@nexusmc/polyroute",
+  "version": "0.1.0-preview.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run --config ../../vitest.config.ts",
+    "typecheck": "tsc -b --pretty false"
+  },
+  "bin": {
+    "polyroute": "./dist/cli.js"
+  },
+  "dependencies": {
+    "@nexusmc/polyroute-cli": "workspace:*",
+    "@nexusmc/polyroute-core": "workspace:*",
+    "@nexusmc/polyroute-plugin": "workspace:*",
+    "@nexusmc/polyroute-typescript": "workspace:*"
+  }
+}

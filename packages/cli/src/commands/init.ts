@@ -1,0 +1,25 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+
+const templates: Record<string, string> = {
+  'polyroute.config.ts': "export default { namespace: 'my-app', host: '127.0.0.1', port: 3000 }\n",
+  'src/routes/hello/route.ts': "export function GET(_request: unknown, reply: { send(value: unknown): void }) {\n  reply.send({ hello: 'world' })\n}\n",
+  'src/routes/go-health/route.go': "package health\n\nimport \"net/http\"\n\nfunc GET(w http.ResponseWriter, _ *http.Request) {\n  _, _ = w.Write([]byte(\"ok\"))\n}\n",
+  'src/routes/catalog/route_CatalogRoute.res': "type reply\n@send external send: (reply, string) => unit = \"send\"\n\nlet get = (_request, reply) => reply->send(\"catalog\")\n",
+  'go.mod': 'module example.com/my-app\n\ngo 1.26\n',
+  'package.json': JSON.stringify({ name: 'my-app', private: true, type: 'module' }, null, 2) + '\n',
+  'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', rootDir: 'src', outDir: 'dist', strict: true }, include: ['src/**/*.ts'] }, null, 2) + '\n',
+  'rescript.json': JSON.stringify({ name: 'my-app', sources: [{ dir: 'src', subdirs: true }], 'package-specs': { module: 'esmodule', 'in-source': true }, suffix: '.res.mjs' }, null, 2) + '\n',
+}
+
+export async function initCommand(projectRoot: string): Promise<void> {
+  for (const [path, contents] of Object.entries(templates)) {
+    const destination = join(projectRoot, path)
+    await mkdir(dirname(destination), { recursive: true })
+    try {
+      await writeFile(destination, contents, { flag: 'wx' })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
+}

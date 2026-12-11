@@ -1,0 +1,23 @@
+{
+  "name": "@nexusmc/polyroute-autoload",
+  "version": "0.1.0-preview.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run --config ../../vitest.config.ts",
+    "typecheck": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.18",
+    "@nexusmc/polyroute-core": "workspace:0.1.0-preview.0"
+  }
+}

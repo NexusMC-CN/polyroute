@@ -1,0 +1,66 @@
+# Dependencies and package manager caches
+node_modules/
+.pnpm-store/
+
+# Build output and compiler caches
+dist/
+lib/
+build/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+.rescript/
+*.res.js
+*.res.mjs
+*.res.cjs
+*.cmi
+*.cmj
+*.cmt
+*.cmti
+*.ast
+*.iast
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+*.obj
+*.tgz
+
+# Local runtime generations, tokens and temporary fixture projects
+.polyroute/
+.polyroute-*/
+polyroute_generated/
+
+# Agent scratch records and machine-specific editor state
+.superpowers/
+.codex/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local diagnostics
+logs/
+*.log
+*.pid
+*.pid.lock
+
+# Environment files and credentials (sanitized examples may be committed)
+.env
+.env.*
+!.env.example
+!.env.*.example
+.npmrc
+!.npmrc.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+secrets/
+credentials*.json
