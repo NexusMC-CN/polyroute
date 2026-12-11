@@ -12,3 +12,7 @@ var handlerRegistry = map[string]http.HandlerFunc{
 var compiledRoutes = map[string]compiledRoute{
 	// @@ROUTES@@
 }
+
+var gatewayMiddleware = []func(http.Handler) http.Handler{
+	// @@MIDDLEWARE@@
+}

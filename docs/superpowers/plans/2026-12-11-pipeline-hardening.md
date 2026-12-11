@@ -46,4 +46,4 @@
 
 pnpm test：33 个文件、382 个用例通过。pnpm clean、pnpm build、pnpm typecheck、pnpm check:structure（107 文件）、pnpm verify:packages 和 pnpm verify:install 均通过。安全边界与 prefix/条件导出问题均先重现失败，再实现修复。
 
-已提交并推送原分支，创建草稿 PR #3；已合入 origin/main 的最新文档状态。远端运行已触发，但 GitHub 账号账单/支出限制阻止 Linux 与 Windows 任务启动（0 steps），macOS 查询时仍排队；跨平台验收与 npm publish 不记为完成。
+本阶段已通过 PR #3 合入 main，合并提交为 fc4c098（2026-12-11）。上述 382 个用例为本阶段验收记录；后续自动 OPTIONS 回归与最新本地、远端状态见 docs/progress.md。最新已完成运行的 Windows、Linux、macOS 均因 GitHub 账号账单/支出限制未能启动，三个任务均为 0 steps；跨平台验收与 npm publish 不记为完成。

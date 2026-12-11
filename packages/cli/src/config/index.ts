@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { validatePluginDescriptors, type PluginDescriptor } from '@nexusmc/polyroute-plugin'
-import { resolveGatewayLimits, type GatewayLimits } from '@nexusmc/polyroute-go'
+import { resolveGatewayOptions, type GatewayOptions } from '@nexusmc/polyroute-go'
 
 export interface PolyRouteConfig {
   namespace?: string
@@ -15,7 +15,7 @@ export interface PolyRouteConfig {
   goModuleDir?: string
   routeParams?: boolean
   plugins?: readonly PluginDescriptor[]
-  gateway?: GatewayLimits
+  gateway?: GatewayOptions
 }
 
 export function defineConfig<const Config extends PolyRouteConfig>(config: Config): Config {
@@ -90,7 +90,7 @@ export async function readConfig(projectRoot: string): Promise<Required<PolyRout
   validatePort(config.port)
   if (typeof config.routeParams !== 'boolean') throw new Error('Invalid PolyRoute configuration value: routeParams')
   config.plugins = validatePluginDescriptors(config.plugins)
-  config.gateway = resolveGatewayLimits(config.gateway)
+  config.gateway = resolveGatewayOptions(config.gateway)
   return config
 }
 

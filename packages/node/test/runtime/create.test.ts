@@ -48,6 +48,30 @@ describe('manifest runtime', () => {
     expect(unauthorized.headers['x-executed-handler']).toBeUndefined()
   })
 
+  it('hides the Gateway miss challenge from handlers and authenticates genuine router misses', async ({ onTestFinished }) => {
+    const fixture = await generation([nodeRoute('health', '/health')])
+    onTestFinished(fixture.cleanup)
+    await writeFile(join(fixture.root, 'node', 'handlers.mjs'), [
+      'export function handler(request, reply) {',
+      '  return reply.send({ header: request.headers["x-polyroute-node-miss-challenge"] ?? null, raw: request.raw.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === "x-polyroute-node-miss-challenge") })',
+      '}',
+    ].join('\n'))
+    const runtime = await createRuntime(fixture.options)
+    onTestFinished(() => runtime.close())
+    const challenge = '0123456789abcdef'.repeat(4)
+    const handled = await runtime.inject({
+      url: '/health',
+      headers: { ...headers('health'), 'x-polyroute-node-miss-challenge': challenge },
+    })
+    expect(handled.json()).toEqual({ header: null, raw: [] })
+    const miss = await runtime.inject({
+      url: '/absent',
+      headers: { [NODE_TOKEN_HEADER]: token, 'x-polyroute-node-miss-challenge': challenge },
+    })
+    expect(miss.statusCode).toBe(404)
+    expect(miss.headers['x-polyroute-node-miss']).toBe(challenge)
+  })
+
   it('rejects application routes that collide with the Gateway readiness endpoint', async ({ onTestFinished }) => {
     const fixture = await generation([nodeRoute('app-ready', NODE_READY_PATH)])
     onTestFinished(fixture.cleanup)

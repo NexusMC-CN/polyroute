@@ -21,7 +21,7 @@ function safeDirectorySegment(segment: string): boolean {
     !/[. ]$/.test(segment) && !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment)
 }
 
-function isGoImportPath(path: string): boolean {
+export function isGoImportPath(path: string): boolean {
   // Match the path syntax checked by Go's module.CheckImportPath.
   return !path.startsWith('-') && path.split('/').every((segment) => {
     const [basename = ''] = segment.split('.', 1)

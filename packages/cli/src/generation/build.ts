@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 import { parseManifest, type RouteManifest } from '@nexusmc/polyroute-core'
 import type { ReloadRequest, ReloadResponse } from '@nexusmc/polyroute-shared'
 import { assertSafeGenerationId, commitGenerationPointer, readCurrentGeneration } from './pointer.js'
@@ -163,6 +164,18 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
   }
 }
 
+async function publishDirectory(source: string, destination: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(source, destination)
+      return
+    } catch (error) {
+      if (attempt === 5 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+      await delay(20 * 2 ** attempt)
+    }
+  }
+}
+
 async function stageGeneration(buildRoot: string, candidate: GenerationCandidate): Promise<StagedGeneration> {
   const manifest = parseManifest(candidate.manifest)
   const inputs = nodeBuildInputs(candidate)
@@ -216,7 +229,7 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
     await writeFile(join(temporaryDirectory, manifestFilename), JSON.stringify(manifest) + '\n', { flag: 'wx' })
     await writeFile(join(temporaryDirectory, metadataFilename), JSON.stringify(metadata) + '\n', { flag: 'wx' })
     await verifyGenerationFiles(temporaryDirectory, metadata)
-    await rename(temporaryDirectory, directory)
+    await publishDirectory(temporaryDirectory, directory)
   } catch (error) {
     await rm(temporaryDirectory, { recursive: true, force: true })
     throw error

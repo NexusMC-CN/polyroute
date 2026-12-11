@@ -72,3 +72,23 @@ it.each([null, [], { maxRequestBodyBytes: 0 }, { maxRequestBodyBytes: -1 }, { ma
   await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway }))
   await expect(read()).rejects.toThrow(/gateway/i)
 })
+
+it('preserves the ordered standard Go middleware configuration', async () => {
+  const { root, read } = await configWith([])
+  const middleware = [
+    { package: 'example.com/shop/internal/policy', function: 'Authenticate' },
+    { package: 'example.com/shop/internal/policy', function: 'Audit' },
+  ]
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { middleware } }))
+  await expect(read()).resolves.toMatchObject({ gateway: { middleware } })
+})
+
+it.each([null, {}, 'policy', [null], [{ package: '../policy', function: 'Auth' }],
+  [{ package: 'example.com/app/policy', function: 'auth' }],
+  [{ package: 'example.com/app/policy', function: 'Auth()' }],
+  [{ package: 'example.com/app/policy;bad', function: 'Auth' }],
+])('rejects invalid Go middleware configuration %j before building', async middleware => {
+  const { root, read } = await configWith([])
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { middleware } }))
+  await expect(read()).rejects.toThrow(/middleware/i)
+})

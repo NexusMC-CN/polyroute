@@ -125,7 +125,7 @@ src/routes/
 - 同一方法的同形路径冲突会在构建时拒绝，参数名称不同不能绕过冲突。
 - Fastify 自己处理 Node 路由的静态、参数和 wildcard 优先级；Go 更具体时由 Gateway 执行。跨 Runtime 的 Node 更具体/同等优先冲突会在构建时拒绝。
 - Gateway 未匹配 Go 时把请求交给 Fastify；Fastify 的真实 router miss 返回 404/405，必要时与 Go 的 Allow 合并。应用 Handler 返回的 404/405 原样保留。
-- GET 提供 HEAD 回退，显式 HEAD 优先且响应不含正文；OPTIONS 需要显式声明。
+- GET 提供 HEAD 回退，显式 HEAD 优先且响应不含正文。路径存在有效 Go/Fastify methods 但没有显式 OPTIONS handler 时，由 Gateway 自动返回 204 和合并后的 Allow；显式 OPTIONS 响应优先，无路由仍为 404。
 - URL 参数只解码一次；非法编码、编码分隔符和点段被拒绝。
 
 ### TypeScript
@@ -168,6 +168,51 @@ func GET(w http.ResponseWriter, r *http.Request) {
 ```
 
 路由目录视作完整 Go package。生成器保留同目录 helper、构建标签、平台文件后缀和 embed 资源，并检查 `internal` 导入范围。`[id]` 不会进入 Go import path；生成源码位于所属 module 的合法 `polyroute_generated/` 后代。框架不改写用户的 `go.mod` / `go.work`，首版拒绝 cgo。
+
+### Go Gateway middleware
+
+需要让同一策略同时作用于 Go 与 Fastify 请求时，在配置中按顺序声明普通 Go middleware：
+
+~~~ts
+export default {
+  gateway: {
+    middleware: [
+      { package: 'example.com/shop/internal/policy', function: 'AddHeader' },
+    ],
+  },
+}
+~~~
+
+对应 Go package 使用标准 net/http，不需要额外 SDK：
+
+~~~go
+package policy
+
+import "net/http"
+
+func AddHeader(next http.Handler) http.Handler {
+    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("X-App", "shop")
+        next.ServeHTTP(w, r)
+    })
+}
+~~~
+
+第一个 middleware 最外层，请求按配置顺序进入，响应按相反顺序返回。middleware 可以认证、设置 headers/cookies、重定向或直接返回响应；调用 next 后才按最终 method/path 选择 Go handler 或转交 Fastify。/livez、/readyz 和内部控制通道不进入应用 middleware。
+
+应用内 path rewrite 使用普通 request URL；保留 query、host、body 和当前 Context，例如在调用 next 前克隆 request 并更新路径：
+
+~~~go
+rewritten := r.Clone(r.Context())
+rewritten.URL.Path = "/new"
+rewritten.URL.RawPath = ""
+rewritten.RequestURI = rewritten.URL.RequestURI()
+next.ServeHTTP(w, rewritten)
+~~~
+
+Gateway 对原始与最终路径均执行校验，拒绝跨主机、query 改写、坏编码、编码分隔符、点段和探针/控制保留路径。middleware 可以明确改变 HTTP method，之后重新匹配路由。添加 Context values 时必须以当前 Context 为父级；读取 body 后继续分发时应恢复未消费内容。请求体上限、deadline 和客户端取消继续生效。
+
+middleware 的 package、导出函数及顺序、实际 Go 依赖、embed 资源和 module/workspace 元数据进入 Gateway 构建身份。Go 编译器校验函数签名；构建保留 Go 自动选择或显式配置的 vendor 模式，其余情况使用 readonly，框架不改写 go.mod/go.work。内部包需要兼容 goModuleDir 所选模块；不能跨入另一个模块的 internal 根生成代码。middleware 修改重建 Gateway，失败时保留上一代，rollback 使用已编译的旧策略；Node-only 修改仍复用 Gateway。公网响应中的 x-polyroute-* headers/trailers 会被过滤。
 
 ## 构建与运行文件
 
@@ -213,7 +258,7 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 - 首轮自动 CI 已触发，但 GitHub 因账号付款状态或 Actions 支出上限阻止三个平台任务启动；需解除账号限制后重跑。具体运行记录见[开发进度](docs/progress.md)。
 
 - 这是开发预览快照，尚未宣称完成全部发布验收。
-- 2026-12-11 本地 Windows 验证：全仓顺序测试 33 个文件、382 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、静态资源代次更新与回滚；十个包构建、类型检查、目录规范检查和打包清单验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准。
+- 2026-12-11 本地 Windows 验证：全仓顺序测试 37 个文件、409 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、自动 OPTIONS、Gateway middleware、静态资源代次更新与回滚及 Node-miss challenge；十个包构建、类型检查、目录规范检查、打包清单和仓库外真实安装验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准；本次按用户要求不查询远端 CI。
 - CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
 - Go 源码路由目录首版不支持 catch-all、可选段或正则路径；Fastify 插件可声明原生 wildcard。cgo、WebSocket 和无停机 Go 更新不在预览范围。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。

@@ -1,6 +1,6 @@
 # PolyRoute 三语言预览版设计规格
 
-> 路由所有权、Fastify 插件和动态目录约定已由 2026-12-11-fastify-native-routing-design.md 更新。本文件其余部分保留预览版基础架构约束。
+> 路由所有权、Fastify 插件、动态目录和 OPTIONS 方法处理已由 2026-12-11-fastify-native-routing-design.md 更新。本文件其余部分保留预览版基础架构约束。
 
 **状态：** 设计基线已由用户确认；ReScript 源码映射以 PoC 结果作为首版验收门槛。
 
@@ -66,7 +66,7 @@ Route Scanner 将 src/routes 下的源码文件转换为规范化路径。静态
 - 参数名差异不改变路由结构，`/users/[id]` 与 `/users/[userId]` 对同一 Method 冲突。
 - 未知路径返回 404；已知路径但 Method 不支持时返回 405 和准确的 `Allow` Header。
 - `GET` 可用于 `HEAD`；显式 `HEAD` Handler 优先；`HEAD` 响应不包含 Body。
-- `OPTIONS` 只由显式 `OPTIONS` Handler 处理；首版不生成通配 OPTIONS 响应。
+- 显式 `OPTIONS` Handler 优先；若路径存在 Go/Fastify route methods 且没有显式 OPTIONS 处理器，Gateway 自动返回 204 和合并后的 Allow；无匹配 route 仍返回 404，具体优先级由更新的 2026-12-11 路由规格定义。
 - URL path segment 按 UTF-8 percent-decode 一次；query string 不参与路径匹配。非法百分号编码、编码 `/` 或 `\\`、解码后完整 `.` / `..` segment 返回 400；`%252F` 只解码一层，不能被第二次作为分隔符处理。
 - 规范化后尾斜线仍有意义，例如 /users 与 /users/ 是不同路径；Gateway 的 Go matcher 和 Fastify 使用共同的 conformance fixtures，但 Node 请求只由 Fastify 选择 Route ID/params。
 

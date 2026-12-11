@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import {
-  NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER,
+  NODE_MISS_CHALLENGE_HEADER, NODE_MISS_HEADER, NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER,
   parseNodeReadiness, readObject, readString, type NodeReadiness,
 } from '../protocol/index.js'
 
@@ -9,7 +9,8 @@ export const GATEWAY_READY_PATH = '/__polyroute/ready'
 export const RELOAD_PATH = '/__polyroute/control/reload'
 
 export const INTERNAL_HEADERS = [
-  NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER, CONTROL_TOKEN_HEADER,
+  NODE_TOKEN_HEADER, NODE_MISS_CHALLENGE_HEADER, NODE_MISS_HEADER,
+  ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER, CONTROL_TOKEN_HEADER,
 ] as const
 
 export interface GatewayReadiness extends NodeReadiness {
