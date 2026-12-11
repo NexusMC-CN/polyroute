@@ -1,0 +1,103 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
+import { buildInputFingerprints } from '../../src/build/app.js'
+import { createGenerationManager, loadGeneration } from '../../src/generation/build.js'
+import { readConfig } from '../../src/config/index.js'
+
+vi.mock('@nexusmc/polyroute-autoload', () => ({ scanRoutes: async () => [], toBuildDescriptors: vi.fn() }))
+vi.mock('@nexusmc/polyroute-go', () => ({
+  identifyGateway: async () => ({ gatewayArtifactId: 'gateway-a', goRegistryId: 'registry-a' }),
+  buildGateway: vi.fn(), createGoHandlerKey: vi.fn(),
+}))
+
+const roots: string[] = []
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
+
+async function setup() {
+  const root = await mkdtemp(join(tmpdir(), 'polyroute-inputs-'))
+  roots.push(root)
+  await mkdir(join(root, 'src'), { recursive: true })
+  await mkdir(join(root, 'lib'), { recursive: true })
+  const input = 'lib/handwritten.cjs'
+  await writeFile(join(root, input), 'exports.value = 1')
+  await writeFile(join(root, 'src/route.js'), 'export const GET = () => 1')
+  const config = await readConfig(root)
+  const manager = createGenerationManager({ buildRoot: join(root, '.polyroute/builds'), pointerPath: join(root, '.polyroute/current.json') })
+  const generation = await manager.stage({
+    manifest: {
+      manifestVersion: 1, generationId: 'gen-a', gatewayArtifactId: 'gateway-a', nodeArtifactId: 'node-a', goRegistryId: 'registry-a',
+      routes: [{ id: 'health', path: '/health', method: 'GET', language: 'typescript', runtime: 'node', source: 'src/route.ts', entry: 'src/route.js', exportName: 'GET' }],
+    },
+    files: [{ sourcePath: join(root, 'src/route.js'), destinationPath: 'src/route.js' }],
+    generatedNodeFiles: ['src/route.js'],
+    nodeInputFiles: [input],
+  })
+  return { root, generation, fingerprint: () => buildInputFingerprints(root, config, generation, 'test-go') }
+}
+
+it.each(['js', 'mjs', 'cjs', 'mts', 'cts', 'tsx', 'resi'])('tracks handwritten .%s inputs including additions and removals', async extension => {
+  const { root, fingerprint } = await setup()
+  const before = await fingerprint()
+  const path = join(root, 'src/helper.' + extension)
+  await writeFile(path, 'first')
+  const added = await fingerprint()
+  await writeFile(path, 'second')
+  const edited = await fingerprint()
+  await rm(path)
+  expect(added.node).not.toBe(before.node)
+  expect(edited.node).not.toBe(added.node)
+  expect((await fingerprint()).node).toBe(before.node)
+  expect(edited.gateway).toBe(before.gateway)
+})
+
+it('retains compiler provenance and inputs after loading an immutable generation', async () => {
+  const { root, generation } = await setup()
+  const reloaded = await loadGeneration(join(root, '.polyroute/builds'), generation.manifest.generationId)
+  expect(reloaded.generatedNodeFiles).toEqual(['src/route.js'])
+  expect(reloaded.nodeInputFiles).toEqual(['lib/handwritten.cjs'])
+})
+
+it('ignores generated JS contents and does not parse broken generated imports during polling', async () => {
+  const { root, fingerprint } = await setup()
+  const before = await fingerprint()
+  await writeFile(join(root, 'src/route.js'), 'import "./missing.js"; invalid emitted output')
+  expect(await fingerprint()).toEqual(before)
+})
+
+it('tracks recorded dependency JS and detects deletion and repair', async () => {
+  const { root, fingerprint } = await setup()
+  const path = join(root, 'lib/handwritten.cjs')
+  const before = await fingerprint()
+  await writeFile(path, 'exports.value = 2')
+  const edited = await fingerprint()
+  await rm(path)
+  const missing = await fingerprint()
+  await writeFile(path, 'exports.value = 3')
+  const repaired = await fingerprint()
+  expect(new Set([before.node, edited.node, missing.node, repaired.node]).size).toBe(4)
+})
+
+it.each(['dist', 'lib', 'build'])('does not mistake handwritten JS under %s for compiler output', async directory => {
+  const { root, fingerprint } = await setup()
+  await mkdir(join(root, directory), { recursive: true })
+  const before = await fingerprint()
+  await writeFile(join(root, directory, 'user-module.mjs'), 'export const value = 1')
+  expect((await fingerprint()).node).not.toBe(before.node)
+})
+
+it('detects deletion and restoration of non-code dependency resources', async () => {
+  const { root, generation } = await setup()
+  const path = 'lib/schema.json'
+  await writeFile(join(root, path), '{"value":1}')
+  const config = await readConfig(root)
+  const tracked = { ...generation, nodeInputFiles: [...generation.nodeInputFiles!, path] }
+  const fingerprint = () => buildInputFingerprints(root, config, tracked, 'test-go')
+  const original = await fingerprint()
+  await rm(join(root, path))
+  const missing = await fingerprint()
+  await writeFile(join(root, path), '{"value":2}')
+  const restored = await fingerprint()
+  expect(new Set([original.node, missing.node, restored.node]).size).toBe(3)
+})

@@ -1,4 +1,4 @@
-import { userLabel } from '../../../user-label.js'
+import { userLabel } from '../../../user/label.js'
 
 interface Reply {
   header(name: string, value: string): Reply

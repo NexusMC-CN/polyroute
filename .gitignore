@@ -5,7 +5,9 @@ node_modules/
 # Build output and compiler caches
 dist/
 lib/
-build/
+/build/
+/packages/*/build/
+/fixtures/*/build/
 coverage/
 .nyc_output/
 *.tsbuildinfo

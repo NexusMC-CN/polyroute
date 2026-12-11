@@ -1,0 +1,245 @@
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { scanRoutes, toBuildDescriptors, type GoBuildPackage } from '@nexusmc/polyroute-autoload'
+import { deriveGenerationId, deriveNodeArtifactId, parseManifest, type RuntimeRoute } from '@nexusmc/polyroute-core'
+import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayGoRoute } from '@nexusmc/polyroute-go'
+import { buildTypeScript } from '@nexusmc/polyroute-typescript'
+import { buildReScript } from '@nexusmc/polyroute-rescript'
+import { collectNodeArtifacts } from './artifact.js'
+import type { GenerationCandidate, StagedGeneration } from '../generation/build.js'
+import { projectPath, readOptionalFile, type PolyRouteConfig } from '../config/index.js'
+
+const gatewayFilename = process.platform === 'win32' ? 'gateway.exe' : 'gateway'
+const lockfiles = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb']
+const execute = promisify(execFile)
+
+async function digestFiles(root: string, paths: readonly string[]) {
+  const hash = createHash('sha256')
+  for (const path of paths) {
+    const data = await readOptionalFile(join(root, path))
+    if (data) hash.update(JSON.stringify([path, createHash('sha256').update(data).digest('hex')]))
+  }
+  return hash.digest('hex')
+}
+
+export function projectState(root: string) {
+  return { buildRoot: join(root, '.polyroute', 'builds'), pointerPath: join(root, '.polyroute', 'current.json') }
+}
+
+export async function buildWorkspace<T>(root: string, build: (scratch: string) => Promise<T>): Promise<T> {
+  const privateDir = join(root, '.polyroute')
+  await mkdir(privateDir, { recursive: true })
+  const scratch = await mkdtemp(join(privateDir, 'compile-'))
+  try {
+    return await build(scratch)
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+export async function checkGoToolchain(root: string): Promise<string> {
+  let version: string
+  try {
+    const { stdout } = await execute('go', ['version'], {
+      cwd: root, windowsHide: true, timeout: 10_000, env: { ...process.env, GOTOOLCHAIN: 'local' },
+    })
+    version = stdout.trim()
+  } catch (error) {
+    throw new Error('PolyRoute requires Go 1.26 or later. Install Go and add it to PATH.', { cause: error })
+  }
+  const match = /\bgo(\d+)\.(\d+)\b/.exec(version)
+  if (!match || Number(match[1]) < 1 || (Number(match[1]) === 1 && Number(match[2]) < 26)) {
+    throw new Error('PolyRoute requires Go 1.26 or later. Found ' + version)
+  }
+  const settings = await execute('go', ['env', 'GOOS', 'GOARCH', 'GOEXPERIMENT', 'CGO_ENABLED', 'GOFLAGS', 'GOWORK'], {
+    cwd: root, windowsHide: true, timeout: 10_000, env: { ...process.env, GOTOOLCHAIN: 'local' },
+  })
+  return version + '\n' + settings.stdout.trim()
+}
+
+function pathKey(path: string): string {
+  return process.platform === 'win32' ? path.toLowerCase() : path
+}
+
+async function nodeSourceFiles(root: string, generated: ReadonlySet<string>): Promise<string[]> {
+  const files: string[] = []
+  const excluded = new Set(['.git', '.polyroute', '.rescript', 'node_modules', 'coverage', 'polyroute_generated'])
+  async function visit(directory: string): Promise<void> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (excluded.has(entry.name)) continue
+      const path = join(directory, entry.name)
+      if (entry.isDirectory()) await visit(path)
+      else if (entry.isFile() && /\.(?:[cm]?[jt]sx?|resi?)$/i.test(entry.name)) {
+        const source = projectPath(root, path)
+        if (!generated.has(pathKey(source))) files.push(source)
+      }
+    }
+  }
+  await visit(root)
+  return files.sort()
+}
+
+export async function buildInputFingerprints(
+  root: string,
+  config: Required<PolyRouteConfig>,
+  generation: StagedGeneration,
+  goToolchainVersion: string,
+): Promise<{ node: string; gateway: string }> {
+  const routes = await scanRoutes({ projectRoot: root, namespace: config.namespace, routesDir: config.routesDir })
+  const goRoutes: GatewayGoRoute[] = routes.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
+    id: route.id, sourcePath: route.source, path: route.path, method,
+    handlerExport: route.exports[method]!, handlerKey: createGoHandlerKey(route.id, method),
+  })))
+  const identity = await identifyGateway(root, goRoutes, {
+    goModuleDir: config.goModuleDir === '.' ? undefined : config.goModuleDir,
+    goToolchainVersion,
+  })
+  const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node').map((route) => route.entry)
+  const generated = new Set((generation.generatedNodeFiles ?? nodeEntries).map(pathKey))
+  // Poll the recorded inputs, not mutable compiler outputs. A source edit must
+  // still be detected if the last emit is broken or an input has been deleted.
+  const dependencies = generation.nodeInputFiles
+    ?? (await collectNodeArtifacts(root, nodeEntries)).files.map(file => file.destinationPath)
+  const inputs = new Set([
+    ...await nodeSourceFiles(root, generated), ...dependencies,
+    config.tsconfig, config.rescriptConfig, 'package.json',
+    'polyroute.config.ts', 'polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.json',
+    ...lockfiles,
+  ])
+  const hash = createHash('sha256')
+  for (const path of [...inputs].sort()) {
+    if (generated.has(pathKey(path))) continue
+    const source = await readOptionalFile(join(root, path))
+    hash.update(JSON.stringify([path, source ? createHash('sha256').update(source).digest('hex') : null]))
+  }
+  return { node: hash.digest('hex'), gateway: JSON.stringify(identity) }
+}
+
+export async function buildApp(
+  root: string,
+  config: Required<PolyRouteConfig>,
+  scratch: string,
+  goToolchainVersion: string,
+  reuseGateway?: StagedGeneration,
+  mode: 'all' | 'node' | 'gateway' = 'all',
+): Promise<{ candidate: GenerationCandidate; reusedGateway: boolean }> {
+  const { namespace, routesDir, tsconfig, rescriptConfig } = config
+  const discovered = await scanRoutes({ projectRoot: root, namespace, routesDir })
+  const sources = (language: 'typescript' | 'rescript') => discovered.filter((route) => route.language === language).map((route) => route.source)
+  const goRoutes: GatewayGoRoute[] = discovered.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
+    id: route.id,
+    sourcePath: route.source,
+    path: route.path,
+    method,
+    handlerExport: route.exports[method]!,
+    handlerKey: createGoHandlerKey(route.id, method),
+  })))
+  const goOptions = {
+    goToolchainVersion,
+    goModuleDir: config.goModuleDir === '.' ? undefined : config.goModuleDir,
+  }
+  const identity = await identifyGateway(root, goRoutes, goOptions)
+  const reusable = reuseGateway?.manifest.gatewayArtifactId === identity.gatewayArtifactId
+    && reuseGateway.manifest.goRegistryId === identity.goRegistryId
+  const nodeRoutes = discovered.filter((route) => route.language !== 'go')
+  const tsSources = sources('typescript')
+  const rsSources = sources('rescript')
+  const results = mode === 'gateway' ? [] : await Promise.allSettled([
+    tsSources.length ? buildTypeScript({ projectRoot: root, tsconfig, sourceFiles: tsSources }) : undefined,
+    rsSources.length ? buildReScript({ projectRoot: root, configPath: rescriptConfig, sourceFiles: rsSources }) : undefined,
+  ] as const)
+  const tsResult = results[0]
+  const rsResult = results[1]
+  if (tsResult?.status === 'rejected') throw tsResult.reason
+  if (rsResult?.status === 'rejected') throw rsResult.reason
+  const ts = tsResult?.status === 'fulfilled' ? tsResult.value : undefined
+  const rs = rsResult?.status === 'fulfilled' ? rsResult.value : undefined
+
+  const nodeEntries = new Map([...ts?.entries ?? [], ...rs?.entries ?? []])
+  const artifacts = mode === 'gateway' ? { files: [], digest: '' } : await collectNodeArtifacts(root, nodeEntries.values())
+  const [sourceDigest, configDigest, lockfileDigest] = await Promise.all([
+    digestFiles(root, [...tsSources, ...rsSources].sort()),
+    digestFiles(root, [...ts ? [tsconfig] : [], ...rs ? [rescriptConfig] : [], 'package.json']),
+    digestFiles(root, lockfiles),
+  ])
+  const reuseNode = mode === 'gateway' && reuseGateway
+  const generatedNodeFiles = reuseNode
+    ? reuseGateway.generatedNodeFiles
+    : [...new Set([...ts?.files ?? [], ...rs?.files ?? []])].sort()
+  const generatedPaths = new Set((generatedNodeFiles ?? []).map(pathKey))
+  const nodeInputFiles = reuseNode
+    ? reuseGateway.nodeInputFiles
+    : [...new Set([
+      ...ts?.inputFiles ?? [], ...rs?.inputFiles ?? [],
+      ...artifacts.files.map(file => file.destinationPath),
+    ])].filter(path => !generatedPaths.has(pathKey(path))).sort()
+  const nodeArtifactId = reuseNode
+    ? reuseGateway.manifest.nodeArtifactId
+    : deriveNodeArtifactId({
+    sourceDigest,
+    configDigest,
+    lockfileDigest,
+    artifactDigest: artifacts.digest,
+    toolchainVersion: JSON.stringify({ node: process.versions.node, typescript: ts?.toolchainVersion, rescript: rs?.toolchainVersion }),
+    })
+
+  const { gatewayArtifactId, goRegistryId } = identity
+  let gatewayExecutable: string | undefined
+  const goPackages = new Map<string, GoBuildPackage>()
+  if (reusable) {
+    gatewayExecutable = reuseGateway?.gatewayExecutablePath
+  } else {
+    const gateway = await buildGateway({
+      projectRoot: root,
+      outputPath: join(scratch, gatewayFilename),
+      routes: goRoutes,
+      ...goOptions,
+    })
+    if (gateway.gatewayArtifactId !== gatewayArtifactId || gateway.goRegistryId !== goRegistryId) {
+      throw new Error('Go build inputs changed during compilation')
+    }
+    gatewayExecutable = gateway.executablePath
+    for (const { routeId, importPath, goPackageKey } of gateway.packages) {
+      const source = goRoutes.find((route) => route.id === routeId)!.sourcePath
+      goPackages.set(source, { importPath, goPackageKey })
+    }
+  }
+
+  const descriptorRoutes = mode === 'gateway' ? discovered.filter((route) => route.language === 'go')
+    : reusable ? nodeRoutes : discovered
+  const descriptors = toBuildDescriptors(descriptorRoutes, { nodeEntries, goPackages })
+  const routes: RuntimeRoute[] = descriptors.map((route) => {
+    if (route.runtime === 'node') return route
+    const { id, source, path, method, language, runtime, handlerKey } = route
+    return { id, source, path, method, language, runtime, handlerKey }
+  })
+  // Route metadata can change while the compiled Go registry remains compatible.
+  if (reuseNode && reuseGateway) routes.push(...reuseGateway.manifest.routes.filter((route) => route.runtime === 'node'))
+  if (reusable) routes.push(...goRoutes.map(({ id, path, sourcePath, method, handlerKey }): RuntimeRoute => ({
+    id, path, source: sourcePath, method: method as RuntimeRoute['method'], handlerKey, language: 'go', runtime: 'go',
+  })))
+  const generation = { gatewayArtifactId, goRegistryId, nodeArtifactId, routes }
+  const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId(generation), ...generation })
+  if (!gatewayExecutable) throw new Error('Gateway executable is missing')
+  let nodeFiles = artifacts.files
+  if (reuseNode && reuseGateway) {
+    const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; gatewayExecutablePath?: string }
+    nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath).map((destinationPath) => ({
+      sourcePath: join(reuseGateway.directory, ...destinationPath.split('/')),
+      destinationPath,
+    }))
+  }
+  return {
+    reusedGateway: reusable,
+    candidate: {
+      generatedNodeFiles,
+      nodeInputFiles,
+      manifest,
+      files: [...nodeFiles, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
+      gatewayExecutablePath: gatewayFilename,
+    },
+  }
+}

@@ -31,6 +31,15 @@
 - Before reporting a change complete, use `verification-before-completion` and report commands and observed results.
 - Read the matching global skill instructions before applying a workflow; do not duplicate general workflows in new project skills.
 
+## Code Layout
+
+- Organize package implementation under feature folders inside src, such as route, build, generation, runtime, and command. Only index.ts and cli.ts package entrypoints belong directly under src.
+- Use short filenames without hyphens. Express the feature in the directory path: generation/pointer.ts rather than current-generation.ts. Preserve semantic language conventions such as Go platform suffixes and ReScript module names.
+- Organize test files by feature under test, mirroring source features where useful. Put shared fixtures and helpers under test/support; keep acceptance PoCs under test/poc.
+- Organize repository scripts by function under scripts. Run pnpm check:structure before committing.
+- When moving files, update imports, mocks, child-process entrypoints, fixture and template URLs, package verification, and documentation. Keep the ten package names and public package entrypoints stable.
+- Acceptance fixtures retain their required route layout and compiler naming conventions. Avoid hyphens in handwritten code filenames there as well.
+
 ## Source Documents
 
 - Product architecture: `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md`

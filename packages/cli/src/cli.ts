@@ -1,4 +1,4 @@
 #!/usr/bin/env node
-import { runCli } from './run-cli.js'
+import { runCli } from './command/run.js'
 
 await runCli()

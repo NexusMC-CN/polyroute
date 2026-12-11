@@ -1,2 +1,2 @@
-export { registerPlugins } from './plugin.js'
-export type { ManifestRouteRegistration, NodePluginContext, NodePluginRoute, PolyRoutePlugin } from './plugin.js'
+export { registerPlugins } from './plugin/index.js'
+export type { ManifestRouteRegistration, NodePluginContext, NodePluginRoute, PolyRoutePlugin } from './plugin/index.js'
