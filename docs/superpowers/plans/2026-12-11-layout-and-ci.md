@@ -14,5 +14,5 @@
 - [x] 规则写入 AGENTS.md；新增 check:structure、clean、verify:packages；缩小 build 输出忽略范围，避免源码功能目录被忽略。
 - [x] 工作流保留 workflow_dispatch，新增 push、pull_request，执行三平台构建、类型检查、测试和包内容验证。
 - [x] 本地全量 26 个文件、311 个用例通过；十包构建、类型检查与 npm pack dry-run 文件清单检查通过；进度见 docs/progress.md。
-- [ ] 审查后提交，将开发分支基于干净的远端 main 发布，避免推送旧的本地代理记录历史。
-- [ ] 确认 GitHub 运行实际创建并检查结果。
+- [x] 已审查、提交并将开发分支基于干净的远端 main 发布；仅推送本次改动，未包含旧的本地代理记录历史。已创建草稿 PR #1。
+- [x] 已确认 push / pull_request 实际创建 CI，并检查三个平台的 job annotations。任务因 GitHub 账号付款／支出上限问题未启动，steps 为空；跨平台验收尚未完成，详见 docs/progress.md。
