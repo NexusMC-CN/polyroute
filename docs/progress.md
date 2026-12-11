@@ -27,11 +27,9 @@
 - pnpm -r --no-bail test：26 个测试文件、311 个用例通过。
 - pnpm verify:packages：检查十个 npm 包的名称、入口、类型声明、CLI shebang、Go 模板、ReScript bindings 和排除文件；这是 npm pack dry-run，不是独立安装验收。
 
-## 下一批工作
-
 ## GitHub CI 实际状态
 
-代码已推送到 codex/polyroute-preview，并创建[草稿 PR #1](https://github.com/NexusMC-CN/polyroute/pull/1)。push 与 pull_request 都实际创建了三平台 CI 运行。
+目录规范、代次事务修复与自动 CI 配置已通过 [PR #1](https://github.com/NexusMC-CN/polyroute/pull/1) 合并到 main。push 与 pull_request 都实际创建了三平台 CI 运行。
 
 [首轮 PR 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48717894523)的 Windows、Linux、macOS 任务均在启动前失败，steps 数组为空。GitHub 注释明确指出账号最近付款失败或支出上限需要提高；这不能被记为构建失败或测试失败的证据。仓库本身的 Actions 权限已开启。
 
