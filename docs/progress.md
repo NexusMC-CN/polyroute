@@ -32,6 +32,8 @@
 
 ## GitHub CI 实际状态
 
+本次集成已推送到 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3)，草稿 PR 可合并。[本分支 push 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48769658552)已触发；查询时 Linux 和 Windows 均在启动前失败、steps 为 0，GitHub annotation 明确为账号付款失败或支出上限限制；macOS 仍在排队。PR 事件也创建了独立运行，不能把未执行步骤记作测试通过。
+
 目录规范、代次事务修复与自动 CI 配置已通过 [PR #1](https://github.com/NexusMC-CN/polyroute/pull/1) 合并到 main。push 与 pull_request 都实际创建了三平台 CI 运行。
 
 [首轮 PR 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48717894523)的 Windows、Linux、macOS 任务均在启动前失败，steps 数组为空。GitHub 注释明确指出账号最近付款失败或支出上限需要提高；这不能被记为构建失败或测试失败的证据。仓库本身的 Actions 权限已开启。

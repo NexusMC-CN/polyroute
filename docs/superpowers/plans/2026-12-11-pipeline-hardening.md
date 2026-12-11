@@ -33,7 +33,7 @@
 - [x] 在 CLI config 测试和 Go Gateway 集成测试先验证 defaults、非法值、Go/Node body limit、timeout、identity。
 - [x] 增加 gateway.maxRequestBodyBytes（1..2147483647）与 gateway.requestTimeoutMs（1..3600000），贯通 config、identity、Go 模板，不修改内部 control listener。
 - [x] 执行 `pnpm check:structure`、`pnpm clean`、`pnpm build`、`pnpm typecheck`、`pnpm --workspace-concurrency=1 -r test`、`pnpm verify:packages` 和 `git diff --check`。
-- [ ] 更新 README 和 progress 的实测结论；审查全部改动后提交推送，创建草稿 PR 并核实 GitHub Actions 实际状态。
+- [x] 更新 README 和 progress 的实测结论；审查全部改动后提交推送，创建草稿 PR 并核实 GitHub Actions 实际状态。
 
 ## 任务 5：完成原预览的独立安装验收
 
@@ -45,3 +45,5 @@
 ## 本地最终验收（2026-12-11）
 
 pnpm test：33 个文件、382 个用例通过。pnpm clean、pnpm build、pnpm typecheck、pnpm check:structure（107 文件）、pnpm verify:packages 和 pnpm verify:install 均通过。安全边界与 prefix/条件导出问题均先重现失败，再实现修复。
+
+已提交并推送原分支，创建草稿 PR #3；已合入 origin/main 的最新文档状态。远端运行已触发，但 GitHub 账号账单/支出限制阻止 Linux 与 Windows 任务启动（0 steps），macOS 查询时仍排队；跨平台验收与 npm publish 不记为完成。
