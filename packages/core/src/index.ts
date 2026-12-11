@@ -1,5 +1,5 @@
-export { parseRouteDirectory } from './route/path.js'
-export type { ParsedRouteDirectory, RouteSegment } from './route/path.js'
+export { parseRouteDirectory, parseRoutePattern } from './route/path.js'
+export type { ParsedRouteDirectory, ParsedRoutePattern, ParseRouteDirectoryOptions, RoutePatternSegment, RouteSegment } from './route/path.js'
 export { assertUniqueRouteIds, deriveRouteId, normalizeSourcePath } from './route/id.js'
 export type { RouteIdAssignment, RouteIdInput, RouteLanguage } from './route/id.js'
 export { HTTP_METHODS, compareRouteSpecificity, validateRouteSet } from './route/conflict.js'

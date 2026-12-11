@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { validatePluginDescriptors, type PluginDescriptor } from '@nexusmc/polyroute-plugin'
+import { resolveGatewayLimits, type GatewayLimits } from '@nexusmc/polyroute-go'
 
 export interface PolyRouteConfig {
   namespace?: string
@@ -11,6 +13,9 @@ export interface PolyRouteConfig {
   tsconfig?: string
   rescriptConfig?: string
   goModuleDir?: string
+  routeParams?: boolean
+  plugins?: readonly PluginDescriptor[]
+  gateway?: GatewayLimits
 }
 
 export function defineConfig<const Config extends PolyRouteConfig>(config: Config): Config {
@@ -25,6 +30,9 @@ const defaults = {
   tsconfig: 'tsconfig.json',
   rescriptConfig: 'rescript.json',
   goModuleDir: '.',
+  routeParams: false,
+  plugins: [],
+  gateway: {},
 }
 
 export async function readOptionalFile(path: string): Promise<Buffer | undefined> {
@@ -80,6 +88,9 @@ export async function readConfig(projectRoot: string): Promise<Required<PolyRout
     projectPath(projectRoot, resolve(projectRoot, config[key]))
   }
   validatePort(config.port)
+  if (typeof config.routeParams !== 'boolean') throw new Error('Invalid PolyRoute configuration value: routeParams')
+  config.plugins = validatePluginDescriptors(config.plugins)
+  config.gateway = resolveGatewayLimits(config.gateway)
   return config
 }
 

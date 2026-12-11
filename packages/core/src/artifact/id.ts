@@ -60,7 +60,9 @@ export function deriveGatewayArtifactId(input: GatewayArtifactIdentityInput): st
 
 function routeIdentity(route: RuntimeRoute): readonly string[] {
   const base = [route.id, route.path, route.method, route.source, route.language, route.runtime]
-  return route.runtime === 'go' ? [...base, route.handlerKey] : [...base, route.entry, route.exportName]
+  if (route.runtime === 'go') return [...base, route.handlerKey]
+  if (route.language === 'plugin') return [...base, route.pluginName]
+  return [...base, route.entry, route.exportName]
 }
 
 export function deriveGenerationId(input: GenerationIdentityInput): string {

@@ -5,6 +5,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { getGoRoutePackageFingerprints, inspectGoRoutePackages, mapGoRoutePackages, readGoRouteMethods, removeGeneratedDirectories, type MappedGoRoutePackage } from '../package/map.js'
+import { createGoBuildId, prepareGoStagingDirectory } from '../package/staging.js'
+import { resolveGatewayLimits, type GatewayLimits } from './limits.js'
 
 const exec = promisify(execFile)
 const templateRoot = fileURLToPath(new URL('../../templates/gateway/', import.meta.url))
@@ -32,6 +34,7 @@ export interface GatewayManifest {
 }
 
 export interface BuildGatewayOptions {
+  gateway?: GatewayLimits
   projectRoot: string
   outputPath: string
   routes: readonly GatewayGoRoute[]
@@ -43,6 +46,7 @@ export interface BuildGatewayOptions {
 }
 
 export interface GatewayIdentityOptions {
+  gateway?: GatewayLimits
   goModuleDir?: string
   goToolchainVersion?: string
   goFlags?: string
@@ -72,6 +76,7 @@ function identitySource(main: string, control: string, registry: string, registr
 /** Return stable IDs before generation so the CLI can write them into its Manifest. */
 export async function identifyGateway(projectRoot: string, routes: readonly GatewayGoRoute[], options: GatewayIdentityOptions | string = {}): Promise<GatewayIdentity> {
   const identityOptions = typeof options === 'string' ? { goModuleDir: options } : options
+  const limits = resolveGatewayLimits(identityOptions.gateway)
   const [main, control, registry] = await Promise.all([
     readFile(join(templateRoot, 'main.go'), 'utf8'),
     readFile(join(templateRoot, 'control.go'), 'utf8'),
@@ -83,7 +88,7 @@ export async function identifyGateway(projectRoot: string, routes: readonly Gate
   const host = await resolveHostModule(projectRoot, routes, identityOptions.goModuleDir)
   const goMod = await readFile(join(host, 'go.mod'), 'utf8')
   const toolchain = identityOptions.goToolchainVersion ?? /toolchain\s+(\S+)/m.exec(goMod)?.[1] ?? /go\s+(\S+)/m.exec(goMod)?.[1] ?? 'go-toolchain-unspecified'
-  const buildFingerprint = [goMod, toolchain, identityOptions.goFlags ?? process.env.GOFLAGS ?? '', 'go build -trimpath -buildvcs=false'].join('\0')
+  const buildFingerprint = [goMod, toolchain, identityOptions.goFlags ?? process.env.GOFLAGS ?? '', 'go build -trimpath -buildvcs=false', JSON.stringify(limits)].join('\0')
   return identitySource(main + 'registry-generator-v1', control, registry, digest(registrySource + packageSource), buildFingerprint)
 }
 
@@ -125,6 +130,7 @@ function registrySource(routes: readonly GatewayGoRoute[], packages: readonly Ma
 
 /** Map route packages, generate the handler registry and compile one Gateway in the owning module context. */
 export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltGateway> {
+  const limits = resolveGatewayLimits(options.gateway)
   const routes = [...options.routes]
   if (!isAbsolute(options.outputPath)) throw new Error('Gateway output path must be absolute')
   const expectedHandlers = new Set(routes.map((route) => handlerKey(route.id, route.method)))
@@ -149,6 +155,7 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
   }
   const hostModule = await resolveHostModule(options.projectRoot, routes, options.goModuleDir)
   const identity = await identifyGateway(options.projectRoot, routes, {
+    gateway: limits,
     goModuleDir: options.goModuleDir,
     goToolchainVersion: options.goToolchainVersion,
     goFlags: options.goFlags,
@@ -156,27 +163,25 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
   if (options.manifest && (options.manifest.gatewayArtifactId !== identity.gatewayArtifactId || options.manifest.goRegistryId !== identity.goRegistryId)) {
     throw new Error('Manifest Gateway or Go registry identity does not match generated sources')
   }
-  const generatedBase = join(hostModule, 'polyroute_generated')
-  const gatewayParent = join(generatedBase, 'gateway')
-  for (const directory of [generatedBase, gatewayParent]) {
-    try { await mkdir(directory) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    }
-    if (!(await lstat(directory)).isDirectory()) throw new Error('Unsafe Gateway generated directory: ' + directory)
-  }
-  const packages = await mapGoRoutePackages(options.projectRoot, routes.map((route) => ({ routeId: route.id, sourcePath: route.sourcePath })))
-  const cleanup = packages.map(({ packageDir }) => packageDir)
+  const buildId = createGoBuildId()
+  const packages = await mapGoRoutePackages(options.projectRoot, routes.map((route) => ({ routeId: route.id, sourcePath: route.sourcePath })), buildId)
+  const cleanup = new Set(packages.map(({ stagingDirectory }) => stagingDirectory))
   try {
+    const gatewayStaging = join(hostModule, 'polyroute_generated', 'staging', buildId)
+    if (!cleanup.has(gatewayStaging)) {
+      cleanup.add(await prepareGoStagingDirectory(hostModule, buildId))
+    }
     const gatewayKey = `gateway_${identity.gatewayArtifactId.slice(0, 16)}`
-    const gatewayDir = join(gatewayParent, gatewayKey)
-    await mkdir(gatewayDir)
-    cleanup.push(gatewayDir)
+    const gatewayDir = join(gatewayStaging, 'gateway', gatewayKey)
+    await mkdir(gatewayDir, { recursive: true })
     const [mainTemplate, controlTemplate, registryTemplate] = await Promise.all([
       readFile(join(templateRoot, 'main.go'), 'utf8'),
       readFile(join(templateRoot, 'control.go'), 'utf8'),
       readFile(join(templateRoot, 'registry.go'), 'utf8'),
     ])
     const generatedMain = mainTemplate.replace('@@GATEWAY_ARTIFACT_ID@@', identity.gatewayArtifactId).replace('@@GO_REGISTRY_ID@@', identity.goRegistryId)
+      .replace('@@MAX_REQUEST_BODY_BYTES@@', String(limits.maxRequestBodyBytes))
+      .replace('@@REQUEST_TIMEOUT_MS@@', String(limits.requestTimeoutMs))
     const generatedRegistryParts = registrySource(routes, packages)
     const generatedRegistry = registryTemplate
       .replace('// @@IMPORTS@@', () => generatedRegistryParts.imports)
@@ -198,7 +203,7 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
     })
     return { ...identity, executablePath: destination, packages }
   } finally {
-    await removeGeneratedDirectories(await realpath(options.projectRoot), cleanup)
+    await removeGeneratedDirectories(await realpath(options.projectRoot), [...cleanup])
   }
 }
 

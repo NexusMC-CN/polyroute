@@ -1,0 +1,74 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { readConfig } from '../../src/config/index.js'
+
+const roots: string[] = []
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+})
+
+async function configWith(plugins: unknown) {
+  const root = await mkdtemp(join(tmpdir(), 'polyroute-plugin-config-'))
+  roots.push(root)
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ plugins }))
+  return { root, read: () => readConfig(root) }
+}
+
+it('retains native plugin declarations and resource include options', async () => {
+  const { read } = await configWith([{
+    name: 'static',
+    module: '@fastify/static',
+    options: { root: 'public', prefix: '/assets/' },
+    routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
+    includes: { root: 'public' },
+  }])
+
+  await expect(read()).resolves.toMatchObject({
+    plugins: [{
+      name: 'static',
+      module: '@fastify/static',
+      options: { root: 'public', prefix: '/assets/' },
+      routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
+      includes: { root: 'public' },
+    }],
+  })
+})
+
+it('rejects a plugin include directory that escapes the application root', async () => {
+  const { read } = await configWith([{
+    name: 'static',
+    module: '@fastify/static',
+    includes: { root: '../outside' },
+  }])
+
+  await expect(read()).rejects.toThrow(/includes.*traversal/i)
+})
+
+it('rejects public plugin routes without stable declarations', async () => {
+  const { read } = await configWith([{
+    name: 'autoload',
+    module: '@fastify/autoload',
+    routes: [{ path: '/users/:id', methods: ['GET'] }],
+  }])
+
+  await expect(read()).rejects.toThrow(/route.*id|stable/i)
+})
+
+it('defaults Gateway request limits and accepts bounded overrides', async () => {
+  const { root, read } = await configWith([])
+  await expect(read()).resolves.toMatchObject({ gateway: { maxRequestBodyBytes: 1048576, requestTimeoutMs: 30000 } })
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { maxRequestBodyBytes: 32, requestTimeoutMs: 200 } }))
+  await expect(read()).resolves.toMatchObject({ gateway: { maxRequestBodyBytes: 32, requestTimeoutMs: 200 } })
+})
+
+it.each([null, [], { maxRequestBodyBytes: 0 }, { maxRequestBodyBytes: -1 }, { maxRequestBodyBytes: 1.5 },
+  { maxRequestBodyBytes: 2147483648 }, { maxRequestBodyBytes: '32' }, { maxRequestBodyBytes: null },
+  { requestTimeoutMs: 0 }, { requestTimeoutMs: 3600001 }, { requestTimeoutMs: Number.MAX_SAFE_INTEGER },
+])('rejects invalid Gateway request limits %j before building', async gateway => {
+  const { root, read } = await configWith([])
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway }))
+  await expect(read()).rejects.toThrow(/gateway/i)
+})

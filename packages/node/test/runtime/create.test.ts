@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { RuntimeRoute } from '@nexusmc/polyroute-core'
 import { createRuntime, startRuntime } from '@nexusmc/polyroute-node'
-import { NODE_READY_PATH, NODE_TOKEN_HEADER, ROUTE_PARAMS_HEADER } from '@nexusmc/polyroute-shared'
+import { NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, ROUTE_PARAMS_HEADER } from '@nexusmc/polyroute-shared'
 import { generation, headers, nodeRoute, token } from '../support/fixture.js'
 
 describe('manifest runtime', () => {
@@ -22,7 +22,7 @@ describe('manifest runtime', () => {
     expect(response.statusCode).toBe(200)
     expect(response.headers['x-executed-handler']).toBe('handler')
     expect(response.json()).toEqual({
-      method: 'GET', params: { id: '西安' }, query: { details: 'one' },
+      method: 'GET', params: { id: '西安' }, query: { details: 'one' }, routeId: 'ts-value',
       originalUrl: '/value/%E8%A5%BF%E5%AE%89?details=one',
     })
     const rescript = await runtime.inject({ url: '/script/42', headers: headers('rescript-value', { id: '42' }) })
@@ -35,7 +35,9 @@ describe('manifest runtime', () => {
     onTestFinished(fixture.cleanup)
     const runtime = await createRuntime(fixture.options)
     onTestFinished(() => runtime.close())
-    const readiness = await runtime.inject({ url: NODE_READY_PATH, headers: { [NODE_TOKEN_HEADER]: token } })
+    const readiness = await runtime.inject({
+      url: NODE_READY_PATH, headers: { [NODE_TOKEN_HEADER]: token, [NODE_PROBE_HEADER]: '1' },
+    })
     expect(readiness.statusCode).toBe(200)
     expect(readiness.json()).toEqual({ generationId: 'gen-a', nodeArtifactId: 'node-a' })
     expect((await runtime.inject({ url: NODE_READY_PATH })).statusCode).toBe(401)
@@ -46,19 +48,10 @@ describe('manifest runtime', () => {
     expect(unauthorized.headers['x-executed-handler']).toBeUndefined()
   })
 
-  it('dispatches Gateway requests at the readiness path to the manifest handler', async ({ onTestFinished }) => {
+  it('rejects application routes that collide with the Gateway readiness endpoint', async ({ onTestFinished }) => {
     const fixture = await generation([nodeRoute('app-ready', NODE_READY_PATH)])
     onTestFinished(fixture.cleanup)
-    const runtime = await createRuntime(fixture.options)
-    onTestFinished(() => runtime.close())
-    const readiness = await runtime.inject({ url: NODE_READY_PATH, headers: { [NODE_TOKEN_HEADER]: token } })
-    expect(readiness.json()).toEqual({ generationId: 'gen-a', nodeArtifactId: 'node-a' })
-    const appResponse = await runtime.inject({ url: NODE_READY_PATH, headers: headers('app-ready') })
-    expect(appResponse.statusCode).toBe(200)
-    expect(appResponse.headers['x-executed-handler']).toBe('handler')
-    const mismatch = await runtime.inject({ url: NODE_READY_PATH, headers: headers('wrong-route') })
-    expect(mismatch.statusCode).toBe(502)
-    expect(mismatch.headers['x-executed-handler']).toBeUndefined()
+    await expect(createRuntime(fixture.options)).rejects.toThrow(/reserved by the Gateway/i)
   })
   it.each(['missingExport', 'badHandler'])('refuses to start with invalid export %s', async (exportName) => {
     const fixture = await generation([
@@ -67,7 +60,6 @@ describe('manifest runtime', () => {
     onTestFinished(fixture.cleanup)
     await expect(startRuntime(fixture.options)).rejects.toThrow(/broken.*export/i)
   })
-
   it('checks the artifact ID before importing any handler module', async ({ onTestFinished }) => {
     const fixture = await generation([nodeRoute('health', '/health')], { nodeArtifactId: 'wrong-artifact' })
     onTestFinished(fixture.cleanup)
@@ -106,15 +98,14 @@ describe('manifest runtime', () => {
     ['extra parameter', headers('selected', { id: 'abc', extra: '1' })],
     ['malformed params', { ...headers('selected'), [ROUTE_PARAMS_HEADER]: '!' }],
     ['missing metadata', { [NODE_TOKEN_HEADER]: token }],
-  ])('refuses to execute a handler with %s', async (_case, incomingHeaders) => {
+  ])('routes through Fastify regardless of legacy Gateway metadata (%s)', async (_case, incomingHeaders) => {
     const fixture = await generation([nodeRoute('selected', '/value/:id')])
     onTestFinished(fixture.cleanup)
     const runtime = await createRuntime(fixture.options)
     onTestFinished(() => runtime.close())
     const response = await runtime.inject({ url: '/value/abc', headers: incomingHeaders })
-    expect(response.statusCode).toBe(502)
-    expect(response.json()).toMatchObject({ code: 'POLYROUTE_ROUTE_MISMATCH' })
-    expect(response.headers['x-executed-handler']).toBeUndefined()
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['x-executed-handler']).toBe('handler')
   })
 
   it('starts a private HTTP server on an available loopback port', async ({ onTestFinished }) => {
@@ -123,7 +114,9 @@ describe('manifest runtime', () => {
     const { runtime, endpoint } = await startRuntime(fixture.options)
     onTestFinished(() => runtime.close())
     expect(runtime.server.address()).toMatchObject({ address: '127.0.0.1' })
-    const response = await fetch(new URL(NODE_READY_PATH, endpoint), { headers: { [NODE_TOKEN_HEADER]: token } })
+    const response = await fetch(new URL(NODE_READY_PATH, endpoint), {
+      headers: { [NODE_TOKEN_HEADER]: token, [NODE_PROBE_HEADER]: '1' },
+    })
     expect(await response.json()).toEqual({ generationId: 'gen-a', nodeArtifactId: 'node-a' })
   })
 

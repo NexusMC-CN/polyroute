@@ -142,6 +142,15 @@ export async function buildReScript(options: BuildReScriptOptions): Promise<ReSc
   let outputSuffix: string | undefined
   for (const [source, relativePath] of sources) {
     if (!compiledSources.has(relativePath)) throw new Error('ReScript did not compile route: ' + source)
+    const uniqueName = routeName.exec(basename(relativePath))![1]!.toLowerCase()
+    const compilerName = basename(relativePath, '.res').toLowerCase()
+    for (const compiled of compiledSources) {
+      if (compiled === relativePath) continue
+      const name = basename(compiled, '.res').toLowerCase()
+      if (name === uniqueName || name === compilerName) {
+        throw new Error(source + ': ReScript route module is not unique; conflicts with ' + compiled)
+      }
+    }
     const compilerInfo = JSON.parse(await runCompiler(['compiler-args', relativePath])) as { compiler_args?: unknown }
     const args = compilerInfo.compiler_args
     if (!Array.isArray(args)) throw new Error('Missing ReScript compiler arguments for ' + source)

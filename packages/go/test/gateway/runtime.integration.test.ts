@@ -20,6 +20,10 @@ it('changes Gateway identity for Go inputs while retaining it for unrelated Node
     const sourcePath = 'src/routes/users/[id]/route.go'
     const routes = [{ id, sourcePath, path: '/users/:id', method: 'GET', handlerKey: createGoHandlerKey(id, 'GET'), handlerExport: 'GET' }]
     const first = await identifyGateway(root, routes)
+    expect(await identifyGateway(root, routes, { gateway: { maxRequestBodyBytes: 1048576, requestTimeoutMs: 30000 } })).toEqual(first)
+    const limited = await identifyGateway(root, routes, { gateway: { maxRequestBodyBytes: 32, requestTimeoutMs: 200 } })
+    expect(limited.gatewayArtifactId).not.toBe(first.gatewayArtifactId)
+    expect(limited.goRegistryId).toBe(first.goRegistryId)
     await writeFile(join(root, 'src/routes/users/[id]/unrelated.ts'), 'export const value = 1\n')
     expect(await identifyGateway(root, routes)).toEqual(first)
     await appendFile(join(root, 'src/routes/users/[id]/assets/schema.json'), '\n')
@@ -142,7 +146,7 @@ it('builds one Gateway process that invokes a Go route and exposes decoded PathV
         const stillGoAfterPathRejection = await fetch(`http://${startup.publicAddress}/users/45`)
         expect((await stillGoAfterPathRejection.text())).toContain('id=45')
         const accepted = await fetch(controlUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-polyroute-control-token': 'test-control' }, body: JSON.stringify(reload) })
-        expect(accepted.status).toBe(200)
+        expect(accepted.status, await accepted.clone().text()).toBe(200)
         const proxied = await fetch(`http://${startup.publicAddress}/node/42`, { headers: { 'x-polyroute-node-token': 'spoof', 'x-polyroute-route-id': 'forged' } })
         expect(proxied.status).toBe(200)
         expect(await proxied.json()).toEqual({ id: '42' })

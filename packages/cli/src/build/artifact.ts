@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { init, parse } from 'es-module-lexer'
 import type { GenerationFile } from '../generation/build.js'
 import { projectPath, readOptionalFile } from '../config/index.js'
+import { relativeRequires } from './dependencies.js'
 
 const moduleExtensions = new Set(['.js', '.mjs', '.cjs'])
 
@@ -13,6 +15,7 @@ export async function collectNodeArtifacts(root: string, entries: Iterable<strin
   files: GenerationFile[]
   digest: string
 }> {
+  root = await realpath(root)
   await init
   const collected = new Map<string, Buffer>()
   const parsedModules = new Set<string>()
@@ -33,6 +36,15 @@ export async function collectNodeArtifacts(root: string, entries: Iterable<strin
     }
 
     const source = collected.get(destination)!.toString('utf8')
+    for (const name of relativeRequires(source, destination)) {
+      try {
+        const dependency = createRequire(path).resolve(name)
+        if (extname(dependency) === '.node') throw new Error('Native Node addons cannot be staged')
+        await record(dependency, true)
+      } catch (error) {
+        throw new Error(destination + ' cannot stage Node dependency ' + JSON.stringify(name), { cause: error })
+      }
+    }
     const [imports] = parse(source, destination)
     const dependencies = imports.flatMap(({ n }) => n && isRelative(n) ? [{ name: n, isImport: true }] : [])
     for (const [, , name] of source.matchAll(/\bnew\s+URL\s*\(\s*(["'])([^"'\r\n]+)\1\s*,\s*import\.meta\.url\s*\)/g)) {

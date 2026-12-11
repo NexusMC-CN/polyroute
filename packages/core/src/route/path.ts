@@ -2,13 +2,28 @@ export type RouteSegment =
   | { kind: 'static'; value: string }
   | { kind: 'param'; name: string }
 
+export type RoutePatternSegment = RouteSegment | { kind: 'wildcard' }
+
+export interface ParseRouteDirectoryOptions {
+  routeParams?: boolean
+}
+
+export interface ParsedRoutePattern {
+  path: string
+  segments: RoutePatternSegment[]
+  trailingSlash: boolean
+}
+
 export interface ParsedRouteDirectory {
   path: string
   segments: RouteSegment[]
 }
 
 /** Parse a route-root-relative directory, not an operating-system path. */
-export function parseRouteDirectory(relativeDirectory: string): ParsedRouteDirectory {
+export function parseRouteDirectory(
+  relativeDirectory: string,
+  options: ParseRouteDirectoryOptions = {},
+): ParsedRouteDirectory {
   const fail = (reason: string): never => {
     throw new Error(`Invalid route directory ${JSON.stringify(relativeDirectory)}: ${reason}`)
   }
@@ -26,10 +41,11 @@ export function parseRouteDirectory(relativeDirectory: string): ParsedRouteDirec
     if (segment === '' || segment === '.' || segment === '..') {
       fail('empty and traversal segments are not supported')
     }
-    if (segment.startsWith('[')) {
+    if (segment.startsWith('[') || (options.routeParams && segment.startsWith('_'))) {
       const match = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(segment)
-      if (!match) fail('parameters must use a single [name] identifier')
-      const name = match![1]!
+      const underscoreMatch = options.routeParams ? /^_([A-Za-z_][A-Za-z0-9_]*)$/.exec(segment) : null
+      if (!match && !underscoreMatch) fail('parameters must use a single [name] or _name identifier')
+      const name = (match ?? underscoreMatch)![1]!
       if (params.has(name)) fail(`duplicate parameter ${JSON.stringify(name)}`)
       params.add(name)
       return { kind: 'param', name }
@@ -41,7 +57,42 @@ export function parseRouteDirectory(relativeDirectory: string): ParsedRouteDirec
   })
 
   return {
-    path: '/' + segments.map((segment) => segment.kind === 'static' ? segment.value : `:${segment.name}`).join('/'),
+    path: '/' + segments.map((segment) => {
+      if (segment.kind === 'static') return segment.value
+      return `:${segment.name}`
+    }).join('/'),
     segments,
   }
+}
+
+/** Parse the checked Fastify-compatible URL pattern subset. */
+export function parseRoutePattern(path: string): ParsedRoutePattern {
+  const fail = (reason: string): never => {
+    throw new Error(`Invalid route path ${JSON.stringify(path)}: ${reason}`)
+  }
+  if (!path.startsWith('/') || path.startsWith('//')) fail('expected one leading slash')
+  if (path === '/') return { path, segments: [], trailingSlash: false }
+  const trailingSlash = path.endsWith('/')
+  const body = path.slice(1, trailingSlash ? -1 : undefined)
+  if (/\\|%2f|%5c|[\x00-\x1f\x7f]/i.test(body) || /[\[\]?#]/.test(body)) {
+    fail('unsupported path character')
+  }
+  const rawSegments = body.split('/')
+  if (rawSegments.some((segment) => segment === '')) fail('empty path segments are not supported')
+  if (rawSegments.includes('*') && (rawSegments.at(-1) !== '*' || trailingSlash)) {
+    fail('wildcard must be the final path segment without a trailing slash')
+  }
+  const segments = rawSegments.map((segment, index): RoutePatternSegment => {
+    if (segment === '*') return { kind: 'wildcard' }
+    if (segment.startsWith(':')) {
+      const name = segment.slice(1)
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail('parameters must use :name identifiers')
+      if (rawSegments.slice(0, index).includes(`:${name}`)) fail(`duplicate parameter ${JSON.stringify(name)}`)
+      return { kind: 'param', name }
+    }
+    if (segment.includes('*') || segment.includes(':')) fail('parameters and wildcard must occupy a full segment')
+    if (segment === '.' || segment === '..') fail('empty and traversal segments are not supported')
+    return { kind: 'static', value: segment }
+  })
+  return { path, segments, trailingSlash }
 }

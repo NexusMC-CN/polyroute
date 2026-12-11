@@ -1,9 +1,10 @@
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { mapGoRoutePackage, mapGoRoutePackages, readGoRouteMethods } from '../../src/package/map.js'
+import { mapGoRoutePackage, mapGoRoutePackages, readGoRouteMethods, removeGeneratedDirectories } from '../../src/package/map.js'
 
 const fixture = fileURLToPath(new URL('../../testdata/mapping-app/', import.meta.url))
 const sourcePath = 'src/routes/users/[id]/route.go'
@@ -27,7 +28,7 @@ it('projects a complete route package and returns a safe Go import path', async 
       packageName: 'usersapi',
       goPackageKey: expect.stringMatching(/^route_[a-f0-9]{16}$/),
     })
-    expect(mapped?.importPath).toMatch(/^fixture\.example\/mapping-app\/src\/polyroute_generated\/routes\/route_[a-f0-9]{16}$/)
+    expect(mapped?.importPath).toMatch(/^fixture\.example\/mapping-app\/src\/polyroute_generated\/staging\/build_[a-f0-9]{32}\/routes\/route_[a-f0-9]{16}$/)
     const files = await readdir(mapped!.packageDir)
     expect(files).toContain('helper.go')
     expect(files).toContain('route_linux.go')
@@ -44,6 +45,38 @@ it('maps one Go package once when a route registers multiple methods', async () 
     ])
     expect(mapped).toHaveLength(1)
     expect(mapped[0]?.packageDigest).toMatch(/^[a-f0-9]{64}$/)
+  })
+}, 120_000)
+
+it('isolates repeated mappings and cleans only the selected build staging', async () => {
+  await withFixture(async (root) => {
+    const route = { routeId: 'go.users', sourcePath }
+    const [first, second] = await Promise.all([mapGoRoutePackage(root, route), mapGoRoutePackage(root, route)])
+    expect(first.packageDir).not.toBe(second.packageDir)
+    expect(first.goPackageKey).toBe(second.goPackageKey)
+    expect(first.packageDigest).toBe(second.packageDigest)
+    await removeGeneratedDirectories(root, [first.packageDir])
+    expect(await readFile(join(second.packageDir, 'route.go'), 'utf8')).toContain('package usersapi')
+    const third = await mapGoRoutePackage(root, route)
+    expect(third.packageDir).not.toBe(second.packageDir)
+  })
+}, 120_000)
+
+it('compiles mapped packages under different valid internal roots without changing the module', async () => {
+  await withFixture(async (root) => {
+    const original = await readFile(join(root, 'go.mod'), 'utf8')
+    await mkdir(join(root, 'other/internal/auth'), { recursive: true })
+    await mkdir(join(root, 'other/routes/health'), { recursive: true })
+    await writeFile(join(root, 'other/internal/auth/auth.go'), 'package auth\nconst Label = "ok"\n')
+    await writeFile(join(root, 'other/routes/health/route.go'), 'package health\nimport ("net/http"; "fixture.example/mapping-app/other/internal/auth")\nfunc GET(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(auth.Label)) }\n')
+    const mapped = await mapGoRoutePackages(root, [
+      { routeId: 'go.users', sourcePath },
+      { routeId: 'go.health', sourcePath: 'other/routes/health/route.go' },
+    ])
+    for (const item of mapped) {
+      execFileSync('go', ['test', './' + relative(item.moduleRoot, item.packageDir).split(sep).join('/')], { cwd: item.moduleRoot, windowsHide: true })
+    }
+    expect(await readFile(join(root, 'go.mod'), 'utf8')).toBe(original)
   })
 }, 120_000)
 

@@ -2,6 +2,65 @@ import { describe, expect, it } from 'vitest'
 import * as core from '@nexusmc/polyroute-core'
 
 describe('validateRouteSet', () => {
+  it.each(['/livez', '/readyz', '/__polyroute/ready'])('rejects routes reserved by the Gateway at %s', (path) => {
+    expect(() => core.validateRouteSet([
+      { id: 'reserved', path, methods: ['GET'], source: 'src/routes/reserved/route.ts', runtime: 'node' },
+    ])).toThrow(/reserved.*gateway/i)
+  })
+  it.each([
+    ['/users/:id', '/users/me', 'GET', 'GET', 'GET'],
+    ['/users/:id', '/users/:other', 'GET', 'HEAD', 'HEAD'],
+    ['/users/:id', '/:group/me', 'GET', 'GET', 'GET'],
+    ['/:group/me', '/users/:id', 'GET', 'GET', 'GET'],
+    ['/:group/me', '/users/*', 'GET', 'GET', 'GET'],
+  ] as const)('reports an ownership conflict between Go %s and Node %s', (goPath, nodePath, goMethod, nodeMethod, conflictMethod) => {
+    expect(core.validateRouteSet([
+      { id: 'go', path: goPath, runtime: 'go', methods: [goMethod], source: 'route.go' },
+      { id: 'node', path: nodePath, runtime: 'node', methods: [nodeMethod], source: 'route.ts' },
+    ])).toContainEqual(expect.objectContaining({
+      kind: 'route-collision', method: conflictMethod, sources: ['route.go', 'route.ts'],
+    }))
+  })
+
+  it.each([
+    ['/users/me', '/users/:id'],
+    ['/users/:id', '/*'],
+    ['/users/:id', '/users/*'],
+    ['/users', '/users/*'],
+    ['/users', '/users/'],
+    ['/Users/:id', '/users/me'],
+    ['/', '/*'],
+  ])('permits Go %s with Node %s when Go is more specific or the patterns are disjoint', (goPath, nodePath) => {
+    expect(core.validateRouteSet([
+      { id: 'go', path: goPath, runtime: 'go', methods: ['GET'], source: 'route.go' },
+      { id: 'node', path: nodePath, runtime: 'node', methods: ['GET'], source: 'route.ts' },
+    ])).toEqual([])
+  })
+
+  it('allows explicit HEAD alongside GET in the same runtime', () => {
+    expect(core.validateRouteSet([
+      { id: 'node', path: '/users/*', runtime: 'node', methods: ['GET'], source: 'route.ts' },
+      { id: 'head', path: '/users/*', runtime: 'node', methods: ['HEAD'], source: 'other.ts' },
+    ])).toEqual([])
+  })
+
+  it('allows Node GET beside an overlapping explicit Go HEAD route', () => {
+    expect(core.validateRouteSet([
+      { id: 'node', path: '/shared/:id', runtime: 'node', methods: ['GET'], source: 'route.ts' },
+      { id: 'go', path: '/shared/:slug', runtime: 'go', methods: ['HEAD'], source: 'route.go' },
+    ])).toEqual([])
+  })
+
+  it('rejects Node HEAD when an overlapping Go GET route supplies implicit HEAD', () => {
+    expect(core.validateRouteSet([
+      { id: 'node', path: '/shared/:id', runtime: 'node', methods: ['HEAD'], source: 'route.ts' },
+      { id: 'go', path: '/shared/:slug', runtime: 'go', methods: ['GET'], source: 'route.go' },
+    ])).toContainEqual(expect.objectContaining({
+      kind: 'route-collision', method: 'HEAD',
+      sources: ['route.ts', 'route.go'],
+    }))
+  })
+
   it('reports both sources and the method for duplicate static paths', () => {
     expect(core.validateRouteSet([
       { id: 'ts', path: '/users', methods: ['GET'], source: 'src/routes/users/route.ts' },
@@ -115,7 +174,7 @@ describe('validateRouteSet', () => {
     ])).toThrow(/empty-source.*source.*non-empty/i)
   })
 
-  it.each(['/files/*', '/files/[...rest]', '/files/:rest*', '/files/:', '/files/:id/:id', '/files/../admin'])
+  it.each(['/files/*/other', '/files/**', '/files/*/', '/files/[...rest]', '/files/:rest*', '/files/:', '/files/:id/:id', '/files/../admin'])
   ('rejects unsupported path %j with the source location', (path) => {
     expect(() => core.validateRouteSet([
       { id: 'invalid', path, methods: ['GET'], source: 'src/routes/files/route.ts' },

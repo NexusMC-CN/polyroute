@@ -22,6 +22,7 @@
   "dependencies": {
     "@nexusmc/polyroute-cli": "workspace:*",
     "@nexusmc/polyroute-core": "workspace:*",
+    "@nexusmc/polyroute-node": "workspace:*",
     "@nexusmc/polyroute-plugin": "workspace:*",
     "@nexusmc/polyroute-typescript": "workspace:*"
   }

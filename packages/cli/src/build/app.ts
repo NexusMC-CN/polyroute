@@ -1,20 +1,29 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { scanRoutes, toBuildDescriptors, type GoBuildPackage } from '@nexusmc/polyroute-autoload'
-import { deriveGenerationId, deriveNodeArtifactId, parseManifest, type RuntimeRoute } from '@nexusmc/polyroute-core'
+import { deriveGenerationId, deriveNodeArtifactId, parseManifest, validateRouteSet, type RuntimeRoute } from '@nexusmc/polyroute-core'
 import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayGoRoute } from '@nexusmc/polyroute-go'
 import { buildTypeScript } from '@nexusmc/polyroute-typescript'
 import { buildReScript } from '@nexusmc/polyroute-rescript'
 import { collectNodeArtifacts } from './artifact.js'
 import type { GenerationCandidate, StagedGeneration } from '../generation/build.js'
+import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
+import { collectPluginResources } from './plugins.js'
 import { projectPath, readOptionalFile, type PolyRouteConfig } from '../config/index.js'
 
 const gatewayFilename = process.platform === 'win32' ? 'gateway.exe' : 'gateway'
 const lockfiles = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb']
 const execute = promisify(execFile)
+
+function manifestPluginRoutes(plugins: readonly PluginDescriptor[]): RuntimeRoute[] {
+  return plugins.flatMap((plugin) => (plugin.routes ?? []).flatMap((route) => route.methods.map((method): RuntimeRoute => ({
+    id: route.id, source: 'polyroute.config.ts#plugin:' + plugin.name, path: route.path, method,
+    language: 'plugin', runtime: 'node', pluginName: plugin.name,
+  }))))
+}
 
 async function digestFiles(root: string, paths: readonly string[]) {
   const hash = createHash('sha256')
@@ -88,21 +97,25 @@ export async function buildInputFingerprints(
   generation: StagedGeneration,
   goToolchainVersion: string,
 ): Promise<{ node: string; gateway: string }> {
-  const routes = await scanRoutes({ projectRoot: root, namespace: config.namespace, routesDir: config.routesDir })
+  const routes = await scanRoutes({ projectRoot: root, namespace: config.namespace, routesDir: config.routesDir, routeParams: config.routeParams })
+  const pluginResources = await collectPluginResources(root, config.plugins)
   const goRoutes: GatewayGoRoute[] = routes.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
     id: route.id, sourcePath: route.source, path: route.path, method,
     handlerExport: route.exports[method]!, handlerKey: createGoHandlerKey(route.id, method),
   })))
   const identity = await identifyGateway(root, goRoutes, {
+    gateway: config.gateway,
     goModuleDir: config.goModuleDir === '.' ? undefined : config.goModuleDir,
     goToolchainVersion,
   })
-  const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node').map((route) => route.entry)
+  const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node' && 'entry' in route).map((route) => route.entry)
   const generated = new Set((generation.generatedNodeFiles ?? nodeEntries).map(pathKey))
   // Poll the recorded inputs, not mutable compiler outputs. A source edit must
   // still be detected if the last emit is broken or an input has been deleted.
-  const dependencies = generation.nodeInputFiles
-    ?? (await collectNodeArtifacts(root, nodeEntries)).files.map(file => file.destinationPath)
+  const dependencies = [...new Set([
+    ...(generation.nodeInputFiles ?? (await collectNodeArtifacts(root, nodeEntries)).files.map(file => file.destinationPath)),
+    ...pluginResources.inputFiles,
+  ])]
   const inputs = new Set([
     ...await nodeSourceFiles(root, generated), ...dependencies,
     config.tsconfig, config.rescriptConfig, 'package.json',
@@ -115,6 +128,7 @@ export async function buildInputFingerprints(
     const source = await readOptionalFile(join(root, path))
     hash.update(JSON.stringify([path, source ? createHash('sha256').update(source).digest('hex') : null]))
   }
+  hash.update(pluginResources.digest)
   return { node: hash.digest('hex'), gateway: JSON.stringify(identity) }
 }
 
@@ -127,7 +141,20 @@ export async function buildApp(
   mode: 'all' | 'node' | 'gateway' = 'all',
 ): Promise<{ candidate: GenerationCandidate; reusedGateway: boolean }> {
   const { namespace, routesDir, tsconfig, rescriptConfig } = config
-  const discovered = await scanRoutes({ projectRoot: root, namespace, routesDir })
+  const discovered = await scanRoutes({ projectRoot: root, namespace, routesDir, routeParams: config.routeParams })
+  const pluginResources = await collectPluginResources(root, config.plugins)
+  const pluginRoutes = manifestPluginRoutes(config.plugins)
+  const ownership = validateRouteSet([
+    ...discovered.flatMap((route) => route.methods.map((method) => ({
+      id: route.id, path: route.path, methods: [method], source: route.source,
+      runtime: route.language === 'go' ? 'go' as const : 'node' as const,
+    }))),
+    ...pluginRoutes.map((route) => ({ ...route, methods: [route.method], runtime: 'node' as const })),
+  ])
+  if (ownership.length > 0) {
+    const conflict = ownership[0]!
+    throw new Error(conflict.method + ' ' + conflict.canonicalPath + ' route collision between ' + JSON.stringify(conflict.sources[0]) + ' and ' + JSON.stringify(conflict.sources[1]))
+  }
   const sources = (language: 'typescript' | 'rescript') => discovered.filter((route) => route.language === language).map((route) => route.source)
   const goRoutes: GatewayGoRoute[] = discovered.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
     id: route.id,
@@ -138,6 +165,7 @@ export async function buildApp(
     handlerKey: createGoHandlerKey(route.id, method),
   })))
   const goOptions = {
+    gateway: config.gateway,
     goToolchainVersion,
     goModuleDir: config.goModuleDir === '.' ? undefined : config.goModuleDir,
   }
@@ -162,7 +190,7 @@ export async function buildApp(
   const artifacts = mode === 'gateway' ? { files: [], digest: '' } : await collectNodeArtifacts(root, nodeEntries.values())
   const [sourceDigest, configDigest, lockfileDigest] = await Promise.all([
     digestFiles(root, [...tsSources, ...rsSources].sort()),
-    digestFiles(root, [...ts ? [tsconfig] : [], ...rs ? [rescriptConfig] : [], 'package.json']),
+    digestFiles(root, [...ts ? [tsconfig] : [], ...rs ? [rescriptConfig] : [], 'package.json', 'polyroute.config.ts', 'polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.json']),
     digestFiles(root, lockfiles),
   ])
   const reuseNode = mode === 'gateway' && reuseGateway
@@ -174,7 +202,7 @@ export async function buildApp(
     ? reuseGateway.nodeInputFiles
     : [...new Set([
       ...ts?.inputFiles ?? [], ...rs?.inputFiles ?? [],
-      ...artifacts.files.map(file => file.destinationPath),
+      ...artifacts.files.map(file => file.destinationPath), ...pluginResources.inputFiles,
     ])].filter(path => !generatedPaths.has(pathKey(path))).sort()
   const nodeArtifactId = reuseNode
     ? reuseGateway.manifest.nodeArtifactId
@@ -182,7 +210,7 @@ export async function buildApp(
     sourceDigest,
     configDigest,
     lockfileDigest,
-    artifactDigest: artifacts.digest,
+    artifactDigest: createHash('sha256').update(artifacts.digest).update(pluginResources.digest).digest('hex'),
     toolchainVersion: JSON.stringify({ node: process.versions.node, typescript: ts?.toolchainVersion, rescript: rs?.toolchainVersion }),
     })
 
@@ -216,6 +244,8 @@ export async function buildApp(
     const { id, source, path, method, language, runtime, handlerKey } = route
     return { id, source, path, method, language, runtime, handlerKey }
   })
+  // Plugin routes share the same immutable Manifest and Node generation as compiled handlers.
+  if (!reuseNode) routes.push(...pluginRoutes)
   // Route metadata can change while the compiled Go registry remains compatible.
   if (reuseNode && reuseGateway) routes.push(...reuseGateway.manifest.routes.filter((route) => route.runtime === 'node'))
   if (reusable) routes.push(...goRoutes.map(({ id, path, sourcePath, method, handlerKey }): RuntimeRoute => ({
@@ -225,6 +255,11 @@ export async function buildApp(
   const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId(generation), ...generation })
   if (!gatewayExecutable) throw new Error('Gateway executable is missing')
   let nodeFiles = artifacts.files
+  if (!reuseNode) {
+    const runtimePluginsPath = join(scratch, 'node-plugins.json')
+    await writeFile(runtimePluginsPath, JSON.stringify(pluginResources.descriptors) + '\n')
+    nodeFiles = mergeGenerationFiles([...artifacts.files, ...pluginResources.files, { sourcePath: runtimePluginsPath, destinationPath: 'node/plugins.json' }])
+  }
   if (reuseNode && reuseGateway) {
     const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; gatewayExecutablePath?: string }
     nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath).map((destinationPath) => ({
@@ -242,4 +277,15 @@ export async function buildApp(
       gatewayExecutablePath: gatewayFilename,
     },
   }
+}
+
+
+function mergeGenerationFiles(files: readonly { sourcePath: string; destinationPath: string }[]) {
+  const byDestination = new Map<string, { sourcePath: string; destinationPath: string }>()
+  for (const file of files) {
+    const prior = byDestination.get(file.destinationPath)
+    if (prior && prior.sourcePath !== file.sourcePath) throw new Error('Conflicting Node generation artifact: ' + file.destinationPath)
+    byDestination.set(file.destinationPath, file)
+  }
+  return [...byDestination.values()]
 }

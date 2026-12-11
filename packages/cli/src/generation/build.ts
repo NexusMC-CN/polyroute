@@ -150,7 +150,7 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
   const inputs = nodeBuildInputs(metadata)
   await verifyGenerationFiles(directory, metadata)
   for (const route of manifest.routes) {
-    if (route.runtime === 'node' && !metadata.files.includes(route.entry)) {
+    if (route.runtime === 'node' && 'entry' in route && !metadata.files.includes(route.entry)) {
       throw new Error(`Node entry is missing from generation artifacts: ${route.entry}`)
     }
   }
@@ -201,7 +201,7 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
       files.push(destination)
     }
     for (const route of manifest.routes) {
-      if (route.runtime === 'node' && !destinations.has(route.entry)) {
+      if (route.runtime === 'node' && 'entry' in route && !destinations.has(route.entry)) {
         throw new Error(`Node entry is missing from generation artifacts: ${route.entry}`)
       }
     }

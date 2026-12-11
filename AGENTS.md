@@ -17,9 +17,10 @@
 - Go generated package paths must be valid paths inside the owning Go module. Never put `.polyroute` in a Go Import Path or concatenate a user Route ID into a path; derive a validated `goPackageKey`.
 - Do not rewrite a user's `go.mod` or `go.work`. Map a complete route package, preserve build constraints and embed resources, and check `internal` visibility before publishing a generation.
 - ReScript duplicate `route.res`, imports, relative resources, project configuration, cache reuse, and source diagnostics remain a verification gate. Enforce only behavior demonstrated by the recorded PoC.
-- Gateway is the public route selector. A Node/Fastify route must verify the Gateway's expected Route ID and params; disagreement is an error, never a fallback to another language.
+- Go Gateway is the unique public ingress and matches only Go routes. Unmatched requests are sent to the Node Runtime, where Fastify selects Node, application, and declared plugin routes. Node requests do not carry a Gateway-selected Route ID or params.
+- Cross-Runtime route overlap must have an unambiguous owner; a more-specific Node route cannot be shadowed by a Go route. A Node wildcard fallback may coexist with more-specific Go routes. Node 404/handler failures never fall back to Go.
 - CLI control reload uses a loopback-only control listener and a random token distinct from the Node proxy token.
-- Reject route collisions at build time. Static segments precede single-segment params. Catch-all routes are outside preview scope.
+- Reject route collisions at build time. Static segments precede single-segment params; Fastify wildcard plugin routes are delegated to Fastify. Autoload-style dynamic directories use _name and map to :name; legacy [name] folders remain accepted.
 - Scan and validate mappings before writing; stage immutable build generations; publish only after all required artifacts validate. Any failure keeps the active generation serving.
 
 ## Required Development Workflows
@@ -41,6 +42,9 @@
 - Acceptance fixtures retain their required route layout and compiler naming conventions. Avoid hyphens in handwritten code filenames there as well.
 
 ## Source Documents
+
+- Active routing and plugin contract: docs/superpowers/specs/2026-12-11-fastify-native-routing-design.md
+- Active routing and plugin implementation plan: docs/superpowers/plans/2026-12-11-fastify-routing-plugins.md
 
 - Product architecture: `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md`
 - ReScript and Go acceptance: `docs/superpowers/specs/2026-12-10-polyroute-preview-poc-matrix.md`

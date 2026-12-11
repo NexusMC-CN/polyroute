@@ -21,5 +21,9 @@
     "@nexusmc/polyroute-plugin": "workspace:*",
     "@nexusmc/polyroute-shared": "workspace:*",
     "fastify": "^5.12.8"
+  },
+  "devDependencies": {
+    "@fastify/autoload": "^6.3.1",
+    "@fastify/static": "^8.3.0"
   }
 }

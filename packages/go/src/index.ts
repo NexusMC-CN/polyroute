@@ -12,3 +12,5 @@ export {
   identifyGateway,
 } from './gateway/generate.js'
 export type { BuildGatewayOptions, BuiltGateway, GatewayGoRoute, GatewayIdentity, GatewayManifest } from './gateway/generate.js'
+export { resolveGatewayLimits } from './gateway/limits.js'
+export type { GatewayLimits } from './gateway/limits.js'

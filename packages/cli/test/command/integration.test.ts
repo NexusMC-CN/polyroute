@@ -1,6 +1,7 @@
 import { execFile, fork } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -91,7 +92,7 @@ test('build and start serve TypeScript, Go and ReScript through one Gateway', { 
     try {
       const ready = await server.next()
       expect(ready.generationId).toBe(built.generationId)
-      expect(await (await request(ready, '/users/me')).json()).toEqual({ language: 'typescript', user: 'me', pid: ready.nodePid })
+      expect(await (await request(ready, '/profiles/me')).json()).toEqual({ language: 'typescript', user: 'me', pid: ready.nodePid })
       expect(await (await request(ready, '/users/42?query=1')).json()).toEqual({ language: 'go', id: '42', pid: ready.gatewayPid })
       expect(ready.gatewayPid).not.toBe(ready.nodePid)
       expect(await (await request(ready, '/catalog')).text()).toBe('rescript-catalog')
@@ -99,16 +100,16 @@ test('build and start serve TypeScript, Go and ReScript through one Gateway', { 
       expect((await request(ready, '/livez')).status).toBe(200)
       expect((await request(ready, '/readyz')).status).toBe(200)
 
-      const fallback = await request(ready, '/users/me', 'HEAD')
+      const fallback = await request(ready, '/profiles/me', 'HEAD')
       expect(fallback.headers.get('x-route-handler')).toBe('typescript-get')
       expect(await fallback.text()).toBe('')
       expect((await request(ready, '/users/42', 'HEAD')).headers.get('x-route-handler')).toBe('go-head')
-      expect((await request(ready, '/users/me', 'OPTIONS')).headers.get('x-route-handler')).toBe('typescript-options')
-      const disallowed = await request(ready, '/users/me', 'POST')
+      expect((await request(ready, '/profiles/me', 'OPTIONS')).headers.get('x-route-handler')).toBe('typescript-options')
+      const disallowed = await request(ready, '/profiles/me', 'POST')
       expect(disallowed.status).toBe(405)
       expect(disallowed.headers.get('allow')?.split(/, */).sort()).toEqual(['GET', 'HEAD', 'OPTIONS'])
       for (const path of ['/missing', '/Users/me']) expect((await request(ready, path)).status, path).toBe(404)
-      expect((await request(ready, '/users/me/')).status).toBe(404)
+      expect((await request(ready, '/profiles/me/')).status).toBe(404)
       expect((await request(ready, '/users/%FF')).status).toBe(400)
     } finally {
       await server.stop()
@@ -137,14 +138,14 @@ test('dev publishes Node and Go updates and rolls back the running application',
     expect(nodeUpdate.goRegistryId).toBe(recovered.goRegistryId)
     expect(nodeUpdate.nodePid).not.toBe(recovered.nodePid)
     expect(nodeUpdate.nodeArtifactId).not.toBe(recovered.nodeArtifactId)
-    expect(await (await request(nodeUpdate, '/users/me')).json()).toMatchObject({ user: 'new' })
+    expect(await (await request(nodeUpdate, '/profiles/me')).json()).toMatchObject({ user: 'new' })
 
     await writeFile(label, 'export const userLabel =\n')
     await eventually(() => {
       expect(server.stderr()).toMatch(/TypeScript build failed/)
       expect(server.stderr()).toMatch(/TS1109/)
     })
-    expect(await (await request(nodeUpdate, '/users/me')).json()).toMatchObject({ user: 'new' })
+    expect(await (await request(nodeUpdate, '/profiles/me')).json()).toMatchObject({ user: 'new' })
 
     const goRoute = join(root, 'src/routes/go-health/route.go')
     await writeFile(goRoute, (await readFile(goRoute, 'utf8')).replace('go-healthy', 'new-go'))
@@ -156,21 +157,21 @@ test('dev publishes Node and Go updates and rolls back the running application',
     expect(gatewayUpdate.nodeArtifactId).toBe(nodeUpdate.nodeArtifactId)
     const generationManifest = JSON.parse(await readFile(join(root, '.polyroute/builds', gatewayUpdate.generationId, 'manifest.json'), 'utf8'))
     const userGetRoutes = generationManifest.routes
-      .filter((route: { path: string; method: string }) => route.path.startsWith('/users/') && route.method === 'GET')
+      .filter((route: { path: string; method: string }) => /^\/(?:users|profiles)\//.test(route.path) && route.method === 'GET')
       .map((route: { path: string; runtime: string }) => [route.path, route.runtime])
-    expect(userGetRoutes).toContainEqual(['/users/me', 'node'])
+    expect(userGetRoutes).toContainEqual(['/profiles/me', 'node'])
     expect(userGetRoutes).toContainEqual(['/users/:id', 'go'])
     expect(generationManifest.routes.map((route: { path: string; runtime: string; entry?: string }) => [route.path, route.runtime, route.entry]))
-      .toContainEqual(['/users/me', 'node', expect.any(String)])
+      .toContainEqual(['/profiles/me', 'node', expect.any(String)])
     expect(await (await request(gatewayUpdate, '/go-health')).text()).toBe('new-go')
-    expect(await (await request(gatewayUpdate, '/users/me')).json(), JSON.stringify(generationManifest.routes))
+    expect(await (await request(gatewayUpdate, '/profiles/me')).json(), JSON.stringify(generationManifest.routes))
       .toMatchObject({ language: 'typescript', user: 'new' })
 
     await writeFile(label, "export const userLabel = 'new-again'\n")
     const restoredNode = await server.next()
     expect(restoredNode.gatewayPid).toBe(gatewayUpdate.gatewayPid)
     expect(restoredNode.nodeArtifactId).not.toBe(gatewayUpdate.nodeArtifactId)
-    expect(await (await request(restoredNode, '/users/me')).json()).toMatchObject({ user: 'new-again' })
+    expect(await (await request(restoredNode, '/profiles/me')).json()).toMatchObject({ user: 'new-again' })
 
     await command(root, 'rollback')
     const rolledBack = await server.next()
@@ -178,15 +179,15 @@ test('dev publishes Node and Go updates and rolls back the running application',
     expect(rolledBack.nodeArtifactId).toBe(gatewayUpdate.nodeArtifactId)
     const rollbackManifest = JSON.parse(await readFile(join(root, '.polyroute/builds', rolledBack.generationId, 'manifest.json'), 'utf8'))
     expect(rollbackManifest.routes.map((route: { path: string; method: string; runtime: string }) => [route.path, route.method, route.runtime]))
-      .toContainEqual(['/users/me', 'GET', 'node'])
+      .toContainEqual(['/profiles/me', 'GET', 'node'])
     expect(await (await request(rolledBack, '/go-health')).text()).toBe('new-go')
-    expect(await (await request(rolledBack, '/users/me')).json()).toMatchObject({ user: 'new' })
+    expect(await (await request(rolledBack, '/profiles/me')).json()).toMatchObject({ user: 'new' })
 
     await command(root, 'rollback')
     const toggled = await server.next()
     expect(toggled.generationId).toBe(restoredNode.generationId)
   } finally {
-    await server.stop()
+    if (server) await server.stop()
     await rm(root, { recursive: true, force: true })
   }
 })
@@ -202,6 +203,47 @@ test('init creates the starter project and preserves existing files', async () =
     expect(await readFile(join(root, 'src/routes/catalog/route_CatalogRoute.res'), 'utf8')).toContain('let get')
     expect(await readFile(join(root, 'src/routes/hello/route.ts'), 'utf8')).toContain('function GET')
   } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('serves staged Fastify static assets and restores their prior snapshot on rollback', { timeout: 180_000 }, async () => {
+  const root = await project()
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    // The application owns its plugin dependency; do not depend on global CJS search paths.
+    const requireFromNodePackage = createRequire(new URL('../../../node/package.json', import.meta.url))
+    await mkdir(join(root, 'node_modules/@fastify'), { recursive: true })
+    await symlink(dirname(requireFromNodePackage.resolve('@fastify/static/package.json')), join(root, 'node_modules/@fastify/static'), 'junction')
+    await mkdir(join(root, 'public'), { recursive: true })
+    await writeFile(join(root, 'public', 'guide.txt'), 'guide-v1')
+    const configPath = join(root, 'polyroute.config.ts')
+    const config = await readFile(configPath, 'utf8')
+    const userRoute = join(root, 'src/routes/profiles/me/route.ts')
+    await rm(userRoute)
+    await mkdir(join(root, 'src/routes/site'), { recursive: true })
+    await writeFile(join(root, 'src/routes/site/route.ts'), 'export function GET() { return "isolated" }' + String.fromCharCode(10))
+    await writeFile(configPath, config.replace("port: 3000", "port: 3000, plugins: " + JSON.stringify([{ name: "static", module: "@fastify/static", options: { root: "public", prefix: "/assets/" }, routes: [{ id: "public-assets", path: "/assets/*", methods: ["GET"] }], includes: { root: "public" } }])))
+    server = await serve(root, 'dev')
+    const initial = await server.next()
+    const first = await request(initial, '/assets/guide.txt')
+    expect(first.status).toBe(200)
+    expect(first.headers.get('content-type')).toContain('text/plain')
+    expect(await first.text()).toBe('guide-v1')
+
+    await writeFile(join(root, 'public', 'guide.txt'), 'guide-v2')
+    const updated = await server.next()
+    expect(updated.gatewayPid).toBe(initial.gatewayPid)
+    expect(updated.nodePid).not.toBe(initial.nodePid)
+    expect(updated.nodeArtifactId).not.toBe(initial.nodeArtifactId)
+    expect(await (await request(updated, '/assets/guide.txt')).text()).toBe('guide-v2')
+
+    await command(root, 'rollback')
+    const rolledBack = await server.next()
+    expect(rolledBack.generationId).toBe(initial.generationId)
+    expect(await (await request(rolledBack, '/assets/guide.txt')).text()).toBe('guide-v1')
+  } finally {
+    if (server) await server.stop()
     await rm(root, { recursive: true, force: true })
   }
 })

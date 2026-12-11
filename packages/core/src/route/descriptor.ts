@@ -13,10 +13,15 @@ export interface RouteBase {
 
 export type RouteBuildDescriptor = RouteBase & (
   | {
-      language: Exclude<RouteLanguage, 'go'>
+      language: Exclude<RouteLanguage, 'go' | 'plugin'>
       runtime: 'node'
       entry: string
       exportName: string
+    }
+  | {
+      language: 'plugin'
+      runtime: 'node'
+      pluginName: string
     }
   | {
       language: 'go'

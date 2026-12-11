@@ -6,81 +6,22 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { startRuntime } from '../../../node/src/index.js'
+import { validateRouteSet } from '../../../core/src/index.js'
 import { NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER, encodeRouteId, encodeRouteParams } from '../../../shared/src/index.js'
 import { buildGateway, createGoHandlerKey, identifyGateway } from '../../src/gateway/generate.js'
 
 const fixture = fileURLToPath(new URL('../../testdata/mapping-app/', import.meta.url))
 
-it('keeps a Node static route ahead of a Go parameter route for adversarial manifest orders', async () => {
-  const temporaryRoot = await mkdtemp(join(tmpdir(), 'polyroute-go-specificity-'))
-  const root = join(temporaryRoot, 'app')
-  try {
-    await cp(fixture, root, { recursive: true })
-    const id = 'go.users.by-id'
-    const goRoute = {
-      id, source: 'src/routes/users/[id]/route.go', sourcePath: 'src/routes/users/[id]/route.go',
-      path: '/users/:id', method: 'GET', language: 'go' as const, runtime: 'go' as const,
-      handlerKey: createGoHandlerKey(id, 'GET'), handlerExport: 'GET',
-    }
-    const identity = await identifyGateway(root, [goRoute])
-    const nodeRoutes = [
-      { id: 'node.go-health', source: 'src/routes/health/route.ts', path: '/go-health', method: 'GET', language: 'typescript', runtime: 'node', entry: 'node/routes.mjs', exportName: 'route' },
-      { id: 'node.user-static', source: 'src/routes/users/me/route.ts', path: '/users/me', method: 'GET', language: 'typescript', runtime: 'node', entry: 'node/routes.mjs', exportName: 'route' },
-    ]
-    const goManifestRoute = { id, source: goRoute.source, path: goRoute.path, method: 'GET', language: 'go', runtime: 'go', handlerKey: goRoute.handlerKey }
-    const manifestPath = '.polyroute/build/specificity/manifest.json'
-    await mkdir(join(root, '.polyroute', 'build', 'specificity', 'node'), { recursive: true })
-    await writeFile(join(root, '.polyroute', 'build', 'specificity', 'node', 'routes.mjs'), `export function route(request, reply) { return reply.header('x-selected-route', request.routeOptions.config.polyrouteRouteId).send({ params: request.params }) }`)
-    for (const [index, orderedRoutes] of [
-      [nodeRoutes[0]!, goManifestRoute, nodeRoutes[1]!],
-      [goManifestRoute, nodeRoutes[0]!, nodeRoutes[1]!],
-      [nodeRoutes[1]!, goManifestRoute, nodeRoutes[0]!],
-    ].entries()) {
-      const manifest = {
-        manifestVersion: 1 as const,
-        generationId: `specificity-${index}`,
-        gatewayArtifactId: identity.gatewayArtifactId,
-        nodeArtifactId: 'specificity-node',
-        goRegistryId: identity.goRegistryId,
-        routes: orderedRoutes,
-      }
-      await writeFile(join(root, manifestPath), JSON.stringify(manifest))
-      const shadowManifest = {
-        ...manifest,
-        routes: nodeRoutes,
-      }
-      const shadowPath = join(root, '.polyroute', 'build', 'specificity', `node-${index}.json`)
-      await writeFile(shadowPath, JSON.stringify(shadowManifest))
-      const token = `specificity-token-${index}`
-      const node = await startRuntime({ manifestPath: shadowPath, expectedNodeArtifactId: 'specificity-node', token })
-      const built = await buildGateway({
-        projectRoot: root,
-        outputPath: join(root, `gateway-${index}${process.platform === 'win32' ? '.exe' : ''}`),
-        routes: [goRoute],
-        goModuleDir: '.',
-      })
-      const child = spawn(built.executablePath, [
-        '--manifest', manifestPath, '--build-root', root, '--public-addr', '127.0.0.1:0',
-        '--control-addr', '127.0.0.1:0', '--control-token', `control-token-${index}`,
-        '--node-endpoint', node.endpoint, '--node-token', token,
-      ], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
-      try {
-        const [line] = await Promise.race([once(child.stdout, 'data'), once(child, 'close').then(() => { throw new Error('Gateway exited before startup') })]) as [Buffer]
-        const startup = JSON.parse(line.toString().trim()) as { publicAddress: string }
-        const response = await fetch(`http://${startup.publicAddress}/users/me`)
-        expect(response.headers.get('x-selected-route')).toBe('node.user-static')
-        expect(await response.json()).toEqual({ params: {} })
-      } finally {
-        child.kill()
-        await once(child, 'close').catch(() => undefined)
-        await node.runtime.close()
-      }
-    }
-  } finally {
-    await rm(temporaryRoot, { recursive: true, force: true, maxRetries: 3 })
-  }
-}, 120_000)
-
+it('rejects a more-specific Node route that would be shadowed by a Go parameter route', () => {
+  expect(validateRouteSet([
+    { id: 'go.users', path: '/users/:id', runtime: 'go', methods: ['GET'], source: 'src/routes/users/[id]/route.go' },
+    { id: 'node.user-static', path: '/users/me', runtime: 'node', methods: ['GET'], source: 'src/routes/users/me/route.ts' },
+  ])).toContainEqual(expect.objectContaining({
+    kind: 'route-collision',
+    method: 'GET',
+    sources: ['src/routes/users/[id]/route.go', 'src/routes/users/me/route.ts'],
+  }))
+})
 it('selects static paths first and matches Fastify route identity and params', async () => {
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'polyroute-go-parity-'))
   const root = join(temporaryRoot, 'app')

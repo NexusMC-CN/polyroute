@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-export type RouteLanguage = 'typescript' | 'rescript' | 'go'
+export type RouteLanguage = 'typescript' | 'rescript' | 'go' | 'plugin'
 
 // Match Unicode scalar values in both Unicode-mode JSON Schema validators and
 // regular expressions that work on UTF-16 code units.

@@ -1,5 +1,7 @@
 export type { HttpMethod, RouteBuildDescriptor, RouteManifest, RuntimeRoute } from '@nexusmc/polyroute-core'
-export type { NodePluginContext, NodePluginRoute, PolyRoutePlugin } from '@nexusmc/polyroute-plugin'
+export { polyroute } from '@nexusmc/polyroute-node'
+export type { PolyRouteOptions, RuntimeOptions, RuntimeRegistrationOptions } from '@nexusmc/polyroute-node'
+export type { PluginDescriptor, PluginRouteDeclaration, PolyRoutePlugin, RuntimePlugin } from '@nexusmc/polyroute-plugin'
 export type { Handler, PolyRouteRequest } from '@nexusmc/polyroute-typescript'
 export { defineConfig, runCli, startCommand } from '@nexusmc/polyroute-cli'
 export type { CliOptions, PolyRouteConfig } from '@nexusmc/polyroute-cli'
