@@ -22,6 +22,10 @@ Fastify route pattern 使用 :id 与末尾 wildcard *。目录扫描优先采用
 
 ## Fastify 插件接入
 
+Node 侧唯一受支持的 Web 框架为 Fastify。普通 npm 后端库可以在真实 Node 模块中使用；npm 和本地扩展涉及 HTTP 路由与生命周期时使用原生 Fastify 接口。不修改 Fastify，不为 Express、Koa 等其他 Web 框架增加适配层或多框架应用托管。
+
+下一阶段的 Go 数据桥、完整 Node 扩展接入及 Fastify 路由发现目标见 [Go 数据桥与 Fastify 原生扩展范围规格](2026-12-11-go-bridge-fastify-extensions-design.md)。该文件描述尚未实现的后续工作；当前插件静态声明和路由对账门槛继续有效，直到新的候选启动校验流程完成验收。
+
 插件以 Fastify 原生 callback/async plugin 签名注册，Runtime 调用 instance.register(plugin, options)，保留配置顺序、encapsulation、fastify-plugin metadata、依赖检查和版本校验。模块支持应用 package scope 的 CommonJS 默认导出、ESM 默认导出和显式 named export；不再维护替代 Fastify 的 hooks/decorators/context API。
 
 公共包同时导出可嵌入的 polyroute Fastify plugin，接受预构建代次的 manifestPath 和原生 RuntimePlugin callbacks；embedded 模式不要求 Gateway token、不创建监听器，不接管宿主 listen 生命周期。它在 Fastify 子作用域中注册 Manifest routes，因此可继承宿主 decorations/hooks。标准 CLI 仍使用独立 Node child 与 Gateway 私有令牌。
