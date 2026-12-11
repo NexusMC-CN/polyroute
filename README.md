@@ -125,7 +125,7 @@ src/routes/
 - 同一方法的同形路径冲突会在构建时拒绝，参数名称不同不能绕过冲突。
 - Fastify 自己处理 Node 路由的静态、参数和 wildcard 优先级；Go 更具体时由 Gateway 执行。跨 Runtime 的 Node 更具体/同等优先冲突会在构建时拒绝。
 - Gateway 未匹配 Go 时把请求交给 Fastify；Fastify 的真实 router miss 返回 404/405，必要时与 Go 的 Allow 合并。应用 Handler 返回的 404/405 原样保留。
-- GET 提供 HEAD 回退，显式 HEAD 优先且响应不含正文；OPTIONS 需要显式声明。
+- GET 提供 HEAD 回退，显式 HEAD 优先且响应不含正文。路径存在有效 Go/Fastify methods 但没有显式 OPTIONS handler 时，由 Gateway 自动返回 204 和合并后的 Allow；显式 OPTIONS 响应优先，无路由仍为 404。
 - URL 参数只解码一次；非法编码、编码分隔符和点段被拒绝。
 
 ### TypeScript

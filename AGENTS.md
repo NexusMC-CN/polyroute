@@ -9,6 +9,7 @@
 
 ## Architecture Invariants
 
+- Follow Fastify’s design philosophy: “Make the simple things simple, and the complex things possible.” Keep common application paths idiomatic and low ceremony; make advanced behavior composable using established runtime interfaces. Avoid speculative APIs. Place cross-cutting behavior at the runtime boundary that owns it.
 - `@nexusmc/polyroute-core` owns route descriptor and runtime Manifest schemas, path normalization, route identity, and conflict rules.
 - Build-time `RouteBuildDescriptor` and runtime `RouteManifest` are separate contracts.
 - Runtime manifests identify `generationId`, `gatewayArtifactId`, `nodeArtifactId`, and `goRegistryId`. A Go route resolves through its compile-time `handlerKey`; a runtime manifest never loads a Go package artifact dynamically.

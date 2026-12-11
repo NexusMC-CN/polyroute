@@ -1,0 +1,35 @@
+# Gateway OPTIONS 实现计划
+
+> 面向 AI 代理的工作者：用户已授权实施自动 OPTIONS。按测试驱动开发先观察测试失败，再实现；提交前运行全仓验证。
+
+**目标：** 对具备 route methods、但没有显式 Go/Fastify OPTIONS handler 的路径返回 204 与合并后的 Allow。
+
+**架构：** Go Gateway 保留唯一 route selector。显式 Go handler 优先；未命中 Go 的请求先交给 Fastify。Fastify 明确处理、正常错误和无 route 的 404 均原样保留；只有 router miss 且存在有效 methods 才合成 OPTIONS。
+
+**技术栈：** Go 1.26、net/http、Fastify 5、Vitest、pnpm。
+
+---
+
+## 文件职责
+
+- packages/go/templates/gateway/main.go：Go route method dispatch、公共 Gateway 与跨 Runtime Allow 合并。
+- packages/go/test/gateway/fallback.integration.test.ts：实际 Go Gateway、Node HTTP fixture 和同一公网端口的集成行为。
+- docs/superpowers/specs/2026-12-11-fastify-native-routing-design.md：跨 Runtime OPTIONS 所有权。
+
+## 任务 1：自动 OPTIONS 对外行为
+
+- [x] 在 fallback 集成测试加入 Go-only GET route 的 OPTIONS，断言 204、Allow: GET, HEAD, OPTIONS 和空 body。
+- [x] 加入 Go 与 Node 有效方法并存但都没处理 OPTIONS 的路径，断言合并后的 Allow 和 204。
+- [x] 加入 Node-only GET route 的 router miss，断言 Fastify Allow 纳入 OPTIONS。
+- [x] 保留无 route OPTIONS 的 404、Node 显式 OPTIONS response，以及显式 Go OPTIONS handler 优先行为。
+- [x] 执行定向 Gateway 集成测试确认预期失败，再用 Go Gateway 自动应答/Node miss 转换实现通过。
+
+## 实测
+
+pnpm --filter @nexusmc/polyroute-go test -- test/gateway/fallback.integration.test.ts 通过，1 个集成用例覆盖 Go-only、Go/Node 混合、Node-only、显式 Node OPTIONS 和无匹配路由。
+
+## 任务 2：将跨 Runtime Go middleware 保存为待审阅设计
+
+- [x] 记录标准 net/http middleware composition、共享 request boundary、选择与执行顺序。
+- [x] 记录明确 path rewrite、二次严格校验、私有 header 和 immutable Gateway artifact 规则。
+- [x] 暂缓 middleware 实现，待用户审阅其设计规格。

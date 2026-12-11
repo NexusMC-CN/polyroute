@@ -16,6 +16,12 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     if (req.url === '/__polyroute/ready') {
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ generationId: 'dispatch-test', nodeArtifactId: 'node-test' }))
+    } else if (req.url === '/node-only' && req.method === 'GET') {
+      res.end('Node only GET')
+    } else if (req.url === '/node-only' && req.method === 'OPTIONS') {
+      res.writeHead(404, { 'x-polyroute-node-miss': '1', allow: 'GET, HEAD' }).end('router miss')
+    } else if (req.url === '/users/42' && req.method === 'OPTIONS') {
+      res.writeHead(202, { 'x-route-owner': 'node' }).end('Node OPTIONS')
     } else if (req.url === '/users/42' && req.method === 'POST') {
       res.end('Node POST')
     } else if (req.url === '/assets/logo.svg') {
@@ -50,6 +56,8 @@ it('delegates unmatched requests without selecting a Node route or sending its p
       gatewayArtifactId: gateway.gatewayArtifactId, goRegistryId: gateway.goRegistryId,
       routes: [
         { id: goRoute.id, source: goSource, path: goRoute.path, method: 'GET', language: 'go', runtime: 'go', handlerKey: goRoute.handlerKey },
+        { id: 'node.users-options', source: 'src/routes/users/options/route.ts', path: '/users/:id', method: 'OPTIONS', language: 'typescript', runtime: 'node', entry: 'node/options.mjs', exportName: 'OPTIONS' },
+        { id: 'node.only', source: 'src/routes/node-only/route.ts', path: '/node-only', method: 'GET', language: 'typescript', runtime: 'node', entry: 'node/only.mjs', exportName: 'GET' },
         { id: 'node.entry', source: 'src/routes/declared/route.ts', path: '/declared/:id', method: 'GET', language: 'typescript', runtime: 'node', entry: 'node/routes.mjs', exportName: 'handler' },
         { id: 'static.assets', source: 'src/plugins/static.ts', path: '/assets/*', method: 'GET', language: 'plugin', runtime: 'node', pluginName: '@fastify/static' },
       ],
@@ -70,6 +78,14 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     const base = 'http://' + publicAddress
     expect(await (await fetch(base + '/users/42')).text()).toContain('id=42')
     expect(await (await fetch(base + '/users/42', { method: 'POST' })).text()).toBe('Node POST')
+    const nodeOptions = await fetch(base + '/users/42', { method: 'OPTIONS' })
+    expect(nodeOptions.status).toBe(202)
+    expect(nodeOptions.headers.get('x-route-owner')).toBe('node')
+    expect(await nodeOptions.text()).toBe('Node OPTIONS')
+    const nodeOnlyOptions = await fetch(base + '/node-only', { method: 'OPTIONS' })
+    expect(nodeOnlyOptions.status).toBe(204)
+    expect(nodeOnlyOptions.headers.get('allow')).toBe('GET, HEAD, OPTIONS')
+    expect(await nodeOnlyOptions.text()).toBe('')
     const asset = await fetch(base + '/assets/logo.svg')
     expect(asset.status).toBe(200)
     expect(asset.headers.get('content-type')).toContain('image/svg+xml')
@@ -89,6 +105,11 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     expect(nodeMethodMismatch.headers.get('allow')).toBe('GET, HEAD, POST')
     expect(await nodeMethodMismatch.text()).toBe('Method Not Allowed'+String.fromCharCode(10))
     expect(nodeMethodMismatch.headers.has('x-polyroute-node-miss')).toBe(false)
+    const automaticOptions = await fetch(base + '/users/405-router-miss', { method: 'OPTIONS' })
+    expect(automaticOptions.status).toBe(204)
+    expect(automaticOptions.headers.get('allow')).toBe('GET, HEAD, OPTIONS, POST')
+    expect(await automaticOptions.text()).toBe('')
+    expect(automaticOptions.headers.has('x-polyroute-node-miss')).toBe(false)
     const handlerMiss = await fetch(base + '/users/404', { method: 'POST' })
     expect(handlerMiss.status).toBe(404)
     expect(await handlerMiss.text()).toBe('application 404')
@@ -121,9 +142,15 @@ it('delegates unmatched requests without selecting a Node route or sending its p
       const goOnlyAddress = JSON.parse(goOnlyLine.toString()) as { publicAddress: string }
       const goOnlyBase = 'http://' + goOnlyAddress.publicAddress
       expect((await fetch(goOnlyBase + '/missing')).status).toBe(404)
+      const goOnlyOptions = await fetch(goOnlyBase + '/users/42', { method: 'OPTIONS' })
+      expect(goOnlyOptions.status).toBe(204)
+      expect(goOnlyOptions.headers.get('allow')).toBe('GET, HEAD, OPTIONS')
+      expect(await goOnlyOptions.text()).toBe('')
+    expect((await fetch(goOnlyBase + '/unknown', { method: 'OPTIONS' })).status).toBe(404)
       const goOnlyMethodMismatch = await fetch(goOnlyBase + '/users/42', { method: 'POST' })
       expect(goOnlyMethodMismatch.status).toBe(405)
       expect(goOnlyMethodMismatch.headers.get('allow')).toBe('GET, HEAD')
+      expect((await fetch(goOnlyBase + '/missing', { method: 'OPTIONS' })).status).toBe(404)
     } finally {
       goOnly.kill()
       await goOnlyClosed

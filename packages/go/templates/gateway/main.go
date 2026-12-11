@@ -333,6 +333,10 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 		selected, goAllowed := selectGoRoute(current, r.Method, segments)
 		if selected.route.ID == "" && !current.hasNode {
 			if len(goAllowed) > 0 {
+				if r.Method == http.MethodOptions {
+					writeAutomaticOptions(w, goAllowed)
+					return
+				}
 				w.Header().Set("Allow", formatAllowedMethods(goAllowed))
 				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 			} else {
@@ -404,6 +408,12 @@ func formatAllowedMethods(allowed map[string]bool) string {
 	}
 	sort.Strings(methods)
 	return strings.Join(methods, ", ")
+}
+
+func writeAutomaticOptions(w http.ResponseWriter, allowed map[string]bool) {
+	allowed[http.MethodOptions] = true
+	w.Header().Set("Allow", formatAllowedMethods(allowed))
+	w.WriteHeader(http.StatusNoContent)
 }
 func routePrecedes(first, second string) bool {
 	a := routeSegments(first)
@@ -505,7 +515,7 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 		},
 		ModifyResponse: func(response *http.Response) error {
 			routerMiss := response.Header.Get("x-polyroute-node-miss") == "1"
-			if routerMiss && len(goAllowed) > 0 && (response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotFound) {
+			if routerMiss && (response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotFound) {
 				for _, header := range response.Header.Values("Allow") {
 					for _, method := range strings.Split(header, ",") {
 						if trimmed := strings.TrimSpace(method); trimmed != "" {
@@ -513,8 +523,18 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 						}
 					}
 				}
-				response.Header.Set("Allow", formatAllowedMethods(goAllowed))
-				if response.StatusCode == http.StatusNotFound {
+				if r.Method == http.MethodOptions {
+					goAllowed[http.MethodOptions] = true
+					response.Header.Set("Allow", formatAllowedMethods(goAllowed))
+					_ = response.Body.Close()
+					response.Body = http.NoBody
+					response.ContentLength = 0
+					response.Header.Del("Content-Length")
+					response.Header.Del("Transfer-Encoding")
+					response.TransferEncoding = nil
+					response.StatusCode = http.StatusNoContent
+					response.Status = "204 No Content"
+				} else if len(goAllowed) > 0 && response.StatusCode == http.StatusNotFound {
 					body := http.StatusText(http.StatusMethodNotAllowed) + "\n"
 					_ = response.Body.Close()
 					response.Body = io.NopCloser(strings.NewReader(body))
@@ -524,6 +544,9 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 					response.TransferEncoding = nil
 					response.StatusCode = http.StatusMethodNotAllowed
 					response.Status = "405 Method Not Allowed"
+					response.Header.Set("Allow", formatAllowedMethods(goAllowed))
+				} else if len(goAllowed) > 0 {
+					response.Header.Set("Allow", formatAllowedMethods(goAllowed))
 				}
 			}
 			for key := range response.Header {

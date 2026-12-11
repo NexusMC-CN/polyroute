@@ -10,6 +10,7 @@
 | Core 与路由发现 | 路径规范化、稳定 Route ID、冲突拒绝、Descriptor / Manifest 分离 | 单元测试及跨语言路由一致性测试 |
 | TypeScript / ReScript | 项目本地编译器、实际输出映射、ReScript 唯一模块名方案 | 编译适配器与记录的 PoC 回归 |
 | Go Gateway | 唯一公网入口，只匹配并执行 Go routes；未命中交 Fastify；Node 404 不回退 | Go 构建、Fastify fallback、PathValue、Allow 合并与 handler 404 保留回归 |
+| Go Gateway 方法处理 | 无显式 Go/Node OPTIONS handler 且路径有可用 methods 时合成 204 和合并 Allow；显式 handler 优先，无路由仍 404 | Gateway 公网集成覆盖 Go-only、混合、Node-only、显式 Node OPTIONS 与无路由 |
 | Node Runtime | Fastify 原生选 Node/application/plugin routes；可嵌入 app.register(polyroute)，支持原生 scope、hooks、decorators、CJS/ESM | Node/plugin tests、真实 Autoload _id 与 Static fixture、Host Fastify 挂载测试 |
 | CLI | init / build / start / dev / rollback；插件声明、资源快照/指纹/watch、子进程与 readiness 传递 | CLI 黑盒测试，包括 Static 资源更新、Node-only 复用 Gateway、rollback 旧资源 |
 | 开发输入跟踪 | 区分手写 JS 与编译输出；跟踪实际编译输入、JS 依赖和资源删除／恢复 | 输入指纹及编译适配器回归 |
@@ -18,6 +19,10 @@
 | 初始化与安装 | init 生成本地编译器依赖和 CLI scripts；真实十包 tarball 可独立安装 | 仓库外 npm install、公开 API、init/build/start 和三语言 HTTP |
 | 目录规范 | 源码与测试按功能归类；代码文件名使用功能目录而非连字符 | pnpm check:structure，当前检查 107 个代码文件 |
 | CI 配置 | push / pull_request / workflow_dispatch；Windows、Linux、macOS 三平台 | 远端结果以 GitHub Actions 实际运行记录为准 |
+
+## 后续 Go Gateway middleware 设计
+
+遵循 Fastify 的“Make the simple things simple, and the complex things possible.”：单 Go route 直接使用 net/http handler；只有需要跨 Go/Fastify 统一策略时才组合标准 net/http middleware。设计提案位于 docs/superpowers/specs/2026-12-11-go-gateway-middleware-design.md，等待用户审阅后再实施。
 
 ## 本地验证
 
