@@ -37,10 +37,22 @@ export async function runApplication(
     writePointer: (_pointerPath: string, generationId: string) => commitGeneration(root, generationId),
   }
   let active: StagedGeneration | undefined
+  let lastReported: SupervisorStatus | undefined
+  // Rollback changes the serving generation, not the workspace's last compiler
+  // output layout. Continue watching that layout until the next compilation.
+  let inputGeneration: StagedGeneration | undefined
   let inputFingerprints: Awaited<ReturnType<typeof buildInputFingerprints>> | undefined
   let toolchain: string | undefined
   let closed = false
   let tail = Promise.resolve()
+
+  function announceActive() {
+    const status = runtime.status(active!)
+    if (lastReported && (Object.keys(status) as (keyof SupervisorStatus)[])
+      .every(key => status[key] === lastReported![key])) return
+    onReady(status)
+    lastReported = status
+  }
 
   function enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = tail.then(operation)
@@ -51,14 +63,15 @@ export async function runApplication(
   const control = await startSupervisorControl(root, async (generationId) => {
     if (!active) throw new Error('PolyRoute is starting')
     return enqueue(async () => {
-    if (closed) throw new Error('PolyRoute is shutting down')
-    const target = generationId || await getPreviousGeneration(root)
-    const previous = active!.manifest.generationId
-    active = await manager.rollback(target, transactionSupervisor)
-    if (previous !== active.manifest.generationId) {
-      onReady(runtime.status(active))
-    }
-    return active.manifest.generationId
+      if (closed) throw new Error('PolyRoute is shutting down')
+      const target = generationId || await getPreviousGeneration(root)
+      try {
+        active = await manager.rollback(target, transactionSupervisor)
+        return active.manifest.generationId
+      } finally {
+        // A failed rollback can restore the same build in a new Gateway child.
+        announceActive()
+      }
     })
   })
 
@@ -82,8 +95,9 @@ export async function runApplication(
       await runtime.activate(starting, publicAddress(config, options))
       await commitGeneration(root, starting.manifest.generationId)
       active = starting
+      inputGeneration = starting
       inputFingerprints = watch ? await buildInputFingerprints(root, config, active, toolchain!) : undefined
-      onReady(runtime.status(active))
+      announceActive()
     } catch (error) {
       await Promise.allSettled([control.close(), runtime.close()])
       throw error
@@ -92,40 +106,51 @@ export async function runApplication(
 
   async function tick() {
     const current = active!
-    if (await runtime.recoverGateway(current)) onReady(runtime.status(current))
+    if (await runtime.recoverGateway(current)) announceActive()
     if (!watch) return
-    const previous = current.manifest.generationId
     const activeConfig = await readConfig(root)
-    const nextFingerprints = await buildInputFingerprints(root, activeConfig, current, toolchain!)
+    const nextFingerprints = await buildInputFingerprints(root, activeConfig, inputGeneration ?? current, toolchain!)
     const nodeChanged = nextFingerprints.node !== inputFingerprints?.node
     const gatewayChanged = nextFingerprints.gateway !== inputFingerprints?.gateway
     if (!nodeChanged && !gatewayChanged) return
     const mode = nodeChanged && gatewayChanged ? 'all' : gatewayChanged ? 'gateway' : 'node'
     try {
-      active = await buildWorkspace(root, async (scratch) => {
+      await buildWorkspace(root, async (scratch) => {
         const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, mode)
-        if (reusedGateway) return manager.publishNodeCandidate(candidate, transactionSupervisor)
-        return manager.publishGatewayCandidate(candidate, transactionSupervisor)
+        // Record the commit before workspace cleanup, which can itself fail.
+        active = reusedGateway
+          ? await manager.publishNodeCandidate(candidate, transactionSupervisor)
+          : await manager.publishGatewayCandidate(candidate, transactionSupervisor)
+        if (mode !== 'gateway') inputGeneration = active
       })
-      inputFingerprints = await buildInputFingerprints(root, activeConfig, active, toolchain!)
+      inputFingerprints = await buildInputFingerprints(root, activeConfig, inputGeneration ?? active!, toolchain!)
     } catch (error) {
+      // A post-commit fingerprint or scratch-cleanup failure is diagnostic only;
+      // the new runtime is already serving and must not be published a second time.
+      if (active !== current) throw error
       if (nodeChanged && gatewayChanged) {
-        active = await buildWorkspace(root, async (scratch) => {
-          const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, 'gateway')
-          if (reusedGateway) throw new Error('Go inputs changed without changing the Gateway identity')
-          return manager.publishGatewayCandidate(candidate, transactionSupervisor)
-        })
-        inputFingerprints = {
-          node: nextFingerprints.node,
-          gateway: (await buildInputFingerprints(root, activeConfig, active, toolchain!)).gateway,
+        try {
+          await buildWorkspace(root, async (scratch) => {
+            const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, 'gateway')
+            if (reusedGateway) throw new Error('Go inputs changed without changing the Gateway identity')
+            active = await manager.publishGatewayCandidate(candidate, transactionSupervisor)
+          })
+          inputFingerprints = {
+            node: nextFingerprints.node,
+            gateway: (await buildInputFingerprints(root, activeConfig, inputGeneration ?? active!, toolchain!)).gateway,
+          }
+        } catch (fallbackError) {
+          const detail = active !== current ? 'Go-only generation committed; input refresh failed: ' : 'Go-only update failed: '
+          throw new AggregateError([error, fallbackError], diagnostic(error) + '\n' + detail + diagnostic(fallbackError))
         }
       } else if (nodeChanged && !gatewayChanged) {
         inputFingerprints = { node: nextFingerprints.node, gateway: nextFingerprints.gateway }
       }
       throw error
-    }
-    if (previous !== active.manifest.generationId) {
-      onReady(runtime.status(active))
+    } finally {
+      // Include successful Go-only recovery even though the Node error is still
+      // reported by the caller. stdout and status() must describe the same build.
+      announceActive()
     }
   }
 

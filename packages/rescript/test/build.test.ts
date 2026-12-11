@@ -51,6 +51,8 @@ it('loads compiler-reported suffixes with shared modules and original relative a
   expect(result.entries.get(users)).toBe('src/routes/users/route_UsersRoute.route.mjs')
   expect(result.entries.get(posts)).toBe('src/routes/posts/route_PostsRoute.route.mjs')
   expect(result.files).toContain('src/Shared.route.mjs')
+  expect(result.inputFiles).toEqual(expect.arrayContaining([users, posts, 'src/Shared.res']))
+  expect(result.inputFiles).not.toContain('src/Shared.route.mjs')
   expect(result.toolchainVersion).toMatch(/^12\./)
   expect(await readFile(configPath, 'utf8')).toBe(configContents)
   expect(JSON.parse(load(result.entries, 'const modules = await Promise.all(process.argv.slice(1).map(path => import(path))); console.log(JSON.stringify(modules.map(module => module.get())))'))).toEqual([

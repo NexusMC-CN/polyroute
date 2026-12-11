@@ -1,11 +1,11 @@
 import type { GenerationSupervisor, ManagedGatewayProcess, ManagedNodeRuntime, StagedGeneration } from './build-generation.js'
-import { assertNodeReadiness } from './reload-node-generation.js'
+import { assertNodeReadiness, drainPreviousNode } from './reload-node-generation.js'
 
 interface RestartGatewayOptions {
   current: StagedGeneration
   next: StagedGeneration
   supervisor: GenerationSupervisor
-  writePointer(generationId: string): Promise<void>
+  writePointer(generationId: string): Promise<void | (() => Promise<void>)>
 }
 
 function assertGatewayIdentity(identity: Awaited<ReturnType<GenerationSupervisor['readGatewayReadiness']>>, generation: StagedGeneration): void {
@@ -45,12 +45,13 @@ export async function restartGatewayGeneration({ current, next, supervisor, writ
   const activeNode = await supervisor.getActiveNode()
   const candidateNode = await supervisor.startNode(next)
   let pointerCommitted = false
+  let undoPointer: void | (() => Promise<void>) = undefined
   let oldGatewayStopped = false
   let candidateGateway: ManagedGatewayProcess | undefined
   try {
     await assertNodeReadiness(supervisor, candidateNode, next)
     assertGatewayIdentity(await supervisor.checkGateway(next, candidateNode), next)
-    await writePointer(next.manifest.generationId)
+    undoPointer = await writePointer(next.manifest.generationId)
     pointerCommitted = true
     await supervisor.stopGateway(activeGateway)
     oldGatewayStopped = true
@@ -64,7 +65,8 @@ export async function restartGatewayGeneration({ current, next, supervisor, writ
   } catch (error) {
     if (pointerCommitted) {
       try {
-        await writePointer(current.manifest.generationId)
+        if (undoPointer) await undoPointer()
+        else await writePointer(current.manifest.generationId)
         let oldGatewayReady = false
         if (!oldGatewayStopped) {
           try {
@@ -92,6 +94,6 @@ export async function restartGatewayGeneration({ current, next, supervisor, writ
   }
   await supervisor.setActiveNode(candidateNode)
   await supervisor.setActiveGateway(candidateGateway)
-  await supervisor.drainNode(activeNode)
+  await drainPreviousNode(supervisor, activeNode)
   return next
 }

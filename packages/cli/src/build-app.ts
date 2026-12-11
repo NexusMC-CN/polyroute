@@ -60,16 +60,21 @@ export async function checkGoToolchain(root: string): Promise<string> {
   return version + '\n' + settings.stdout.trim()
 }
 
-async function nodeSourceFiles(root: string): Promise<string[]> {
+function pathKey(path: string): string {
+  return process.platform === 'win32' ? path.toLowerCase() : path
+}
+
+async function nodeSourceFiles(root: string, generated: ReadonlySet<string>): Promise<string[]> {
   const files: string[] = []
-  const excluded = new Set(['.git', '.polyroute', '.rescript', 'node_modules', 'dist', 'lib', 'build', 'coverage', 'polyroute_generated'])
+  const excluded = new Set(['.git', '.polyroute', '.rescript', 'node_modules', 'coverage', 'polyroute_generated'])
   async function visit(directory: string): Promise<void> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (excluded.has(entry.name)) continue
       const path = join(directory, entry.name)
       if (entry.isDirectory()) await visit(path)
-      else if (entry.isFile() && (entry.name.endsWith('.ts') || entry.name.endsWith('.res'))) {
-        files.push(projectPath(root, path))
+      else if (entry.isFile() && /\.(?:[cm]?[jt]sx?|resi?)$/i.test(entry.name)) {
+        const source = projectPath(root, path)
+        if (!generated.has(pathKey(source))) files.push(source)
       }
     }
   }
@@ -93,23 +98,22 @@ export async function buildInputFingerprints(
     goToolchainVersion,
   })
   const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node').map((route) => route.entry)
-  const artifacts = await collectNodeArtifacts(root, nodeEntries)
-  const hash = createHash('sha256')
-  for (const path of await nodeSourceFiles(root)) {
-    hash.update(path)
-    hash.update(await readFile(join(root, ...path.split('/'))))
-  }
-  for (const path of [
+  const generated = new Set((generation.generatedNodeFiles ?? nodeEntries).map(pathKey))
+  // Poll the recorded inputs, not mutable compiler outputs. A source edit must
+  // still be detected if the last emit is broken or an input has been deleted.
+  const dependencies = generation.nodeInputFiles
+    ?? (await collectNodeArtifacts(root, nodeEntries)).files.map(file => file.destinationPath)
+  const inputs = new Set([
+    ...await nodeSourceFiles(root, generated), ...dependencies,
     config.tsconfig, config.rescriptConfig, 'package.json',
     'polyroute.config.ts', 'polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.json',
     ...lockfiles,
-  ]) {
+  ])
+  const hash = createHash('sha256')
+  for (const path of [...inputs].sort()) {
+    if (generated.has(pathKey(path))) continue
     const source = await readOptionalFile(join(root, path))
-    if (source) hash.update(JSON.stringify([path, source.toString('base64')]))
-  }
-  const resourceFiles = artifacts.files.filter(({ destinationPath }) => !/\.(?:m?js|cjs)$/.test(destinationPath))
-  for (const { sourcePath, destinationPath } of resourceFiles) {
-    hash.update(JSON.stringify([destinationPath, createHash('sha256').update(await readFile(sourcePath)).digest('hex')]))
+    hash.update(JSON.stringify([path, source ? createHash('sha256').update(source).digest('hex') : null]))
   }
   return { node: hash.digest('hex'), gateway: JSON.stringify(identity) }
 }
@@ -162,6 +166,16 @@ export async function buildApp(
     digestFiles(root, lockfiles),
   ])
   const reuseNode = mode === 'gateway' && reuseGateway
+  const generatedNodeFiles = reuseNode
+    ? reuseGateway.generatedNodeFiles
+    : [...new Set([...ts?.files ?? [], ...rs?.files ?? []])].sort()
+  const generatedPaths = new Set((generatedNodeFiles ?? []).map(pathKey))
+  const nodeInputFiles = reuseNode
+    ? reuseGateway.nodeInputFiles
+    : [...new Set([
+      ...ts?.inputFiles ?? [], ...rs?.inputFiles ?? [],
+      ...artifacts.files.map(file => file.destinationPath),
+    ])].filter(path => !generatedPaths.has(pathKey(path))).sort()
   const nodeArtifactId = reuseNode
     ? reuseGateway.manifest.nodeArtifactId
     : deriveNodeArtifactId({
@@ -221,6 +235,8 @@ export async function buildApp(
   return {
     reusedGateway: reusable,
     candidate: {
+      generatedNodeFiles,
+      nodeInputFiles,
       manifest,
       files: [...nodeFiles, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
       gatewayExecutablePath: gatewayFilename,

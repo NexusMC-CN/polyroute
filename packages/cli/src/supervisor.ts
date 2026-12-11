@@ -128,6 +128,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
 
   const supervisor = {
     controlToken,
+    onDiagnostic,
     getActiveNode() {
       if (!activeNode) throw new Error('No active Node Runtime')
       return activeNode

@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parseManifest, type RouteManifest } from '@nexusmc/polyroute-core'
 import type { ReloadRequest, ReloadResponse } from '@nexusmc/polyroute-shared'
-import { assertSafeGenerationId, readCurrentGeneration, writeCurrentGeneration } from './current-generation.js'
+import { assertSafeGenerationId, commitGenerationPointer, readCurrentGeneration } from './current-generation.js'
 import { reloadNodeGeneration } from './reload-node-generation.js'
 import { restartGatewayGeneration } from './restart-gateway.js'
 import { rollbackGeneration } from './rollback-generation.js'
@@ -18,20 +18,26 @@ export interface GenerationFile {
   destinationPath: string
 }
 
-export interface GenerationCandidate {
+/** Compiler provenance and mutable project inputs, separate from runtime artifacts. */
+export interface NodeBuildInputs {
+  generatedNodeFiles?: readonly string[]
+  nodeInputFiles?: readonly string[]
+}
+
+export interface GenerationCandidate extends NodeBuildInputs {
   manifest: unknown
   files: readonly GenerationFile[]
   gatewayExecutablePath?: string
 }
 
-export interface StagedGeneration {
+export interface StagedGeneration extends NodeBuildInputs {
   manifest: RouteManifest
   directory: string
   manifestPath: string
   gatewayExecutablePath?: string
 }
 
-interface GenerationMetadata {
+interface GenerationMetadata extends NodeBuildInputs {
   gatewayExecutablePath?: string
   files: string[]
 }
@@ -69,7 +75,9 @@ export interface GenerationSupervisor {
   readGatewayReadiness(gateway: ManagedGatewayProcess): Promise<GatewayIdentity>
   setActiveNode(node: ManagedNodeRuntime): void | Promise<void>
   setActiveGateway(gateway: ManagedGatewayProcess): void | Promise<void>
-  writePointer?(pointerPath: string, generationId: string): Promise<void>
+  /** Return an undo action when the custom pointer contains additional history. */
+  writePointer?(pointerPath: string, generationId: string): Promise<void | (() => Promise<void>)>
+  onDiagnostic?(message: string): void
 }
 
 export interface GatewayIdentity {
@@ -104,6 +112,19 @@ function resolveGenerationPath(directory: string, destinationPath: string): stri
   return resolved
 }
 
+function nodeBuildInputs(value: NodeBuildInputs): NodeBuildInputs {
+  const result: NodeBuildInputs = {}
+  for (const key of ['generatedNodeFiles', 'nodeInputFiles'] as const) {
+    const paths = value[key]
+    if (paths === undefined) continue
+    if (!Array.isArray(paths) || paths.some(path => typeof path !== 'string')) {
+      throw new Error('Generation Node input metadata is invalid: ' + key)
+    }
+    result[key] = [...new Set(paths.map(normalizeDestination))].sort()
+  }
+  return result
+}
+
 async function verifyGenerationFiles(directory: string, metadata: GenerationMetadata): Promise<void> {
   for (const destination of metadata.files) {
     const path = resolveGenerationPath(directory, normalizeDestination(destination))
@@ -126,6 +147,7 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
     throw new Error('Generation metadata is invalid')
   }
   if (metadata.gatewayExecutablePath !== undefined) normalizeDestination(metadata.gatewayExecutablePath)
+  const inputs = nodeBuildInputs(metadata)
   await verifyGenerationFiles(directory, metadata)
   for (const route of manifest.routes) {
     if (route.runtime === 'node' && !metadata.files.includes(route.entry)) {
@@ -133,6 +155,7 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
     }
   }
   return {
+    ...inputs,
     manifest,
     directory,
     manifestPath,
@@ -142,6 +165,7 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
 
 async function stageGeneration(buildRoot: string, candidate: GenerationCandidate): Promise<StagedGeneration> {
   const manifest = parseManifest(candidate.manifest)
+  const inputs = nodeBuildInputs(candidate)
   assertSafeGenerationId(manifest.generationId)
   const temporaryDirectory = join(buildRoot, `${manifest.generationId}.tmp`)
   const directory = join(buildRoot, manifest.generationId)
@@ -159,7 +183,9 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
   if (existing) {
     const staged = await loadGeneration(buildRoot, manifest.generationId)
     if (!isDeepStrictEqual(staged.manifest, manifest)) throw new Error('Generation ID is already bound to a different Manifest')
-    return staged
+    // Old immutable generations may predate provenance metadata. Keep them
+    // immutable while retaining the fresh compiler's records for this watcher.
+    return { ...staged, ...inputs }
   }
   await mkdir(temporaryDirectory)
   try {
@@ -183,6 +209,7 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
       throw new Error('Go routes require a Gateway executable artifact')
     }
     const metadata: GenerationMetadata = {
+      ...inputs,
       files,
       ...(gatewayExecutablePath ? { gatewayExecutablePath } : {}),
     }
@@ -197,8 +224,8 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
   return loadGeneration(buildRoot, manifest.generationId)
 }
 
-async function writePointer(options: GenerationManagerOptions, supervisor: GenerationSupervisor, generationId: string): Promise<void> {
-  await (supervisor.writePointer ?? writeCurrentGeneration)(options.pointerPath, generationId)
+async function writePointer(options: GenerationManagerOptions, supervisor: GenerationSupervisor, generationId: string): Promise<void | (() => Promise<void>)> {
+  return (supervisor.writePointer ?? commitGenerationPointer)(options.pointerPath, generationId)
 }
 
 function serializeTransactions<T>(action: () => Promise<T>, state: { tail: Promise<void> }): Promise<T> {
@@ -223,6 +250,8 @@ export function createGenerationManager(options: GenerationManagerOptions) {
         const sourcePath = current.gatewayExecutablePath
         const destinationPath = sourcePath && relative(current.directory, sourcePath).split(sep).join('/')
         const next = await stageGeneration(options.buildRoot, sourcePath && destinationPath ? {
+          generatedNodeFiles: candidate.generatedNodeFiles,
+          nodeInputFiles: candidate.nodeInputFiles,
           manifest,
           files: [...candidate.files.filter((file) => file.destinationPath !== destinationPath), { sourcePath, destinationPath }],
           gatewayExecutablePath: destinationPath,

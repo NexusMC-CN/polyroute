@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReloadRequest } from '@nexusmc/polyroute-shared'
 import { createGenerationManager, loadGeneration, readCurrentGeneration, writeCurrentGeneration } from '../src/build-generation.js'
 import type { ManagedGatewayProcess, ManagedNodeRuntime, StagedGeneration } from '../src/build-generation.js'
+import { commitGeneration, getPreviousGeneration } from '../src/supervisor-control.js'
 
 const roots: string[] = []
 
@@ -109,6 +110,25 @@ describe('generation rollback transactions', () => {
     ])
     expect(context.deps.checkGateway).not.toHaveBeenCalled()
     expect(context.deps.startGateway).not.toHaveBeenCalled()
+  })
+
+  it.each(['publish', 'rollback'])('reports Node cleanup errors without hiding a committed %s', async operation => {
+    const context = await setup()
+    const onDiagnostic = vi.fn()
+    const supervisor = {
+      ...context.deps, onDiagnostic,
+      drainNode: async () => { throw new Error('old Node drain failed') },
+    }
+    const next = await candidate(context)
+    if (operation === 'rollback') await context.manager.stage(next)
+    const result = operation === 'publish'
+      ? await context.manager.publishNodeCandidate(next, supervisor)
+      : await context.manager.rollback('gen-b', supervisor)
+    expect(result.manifest.generationId).toBe('gen-b')
+    expect(await readCurrentGeneration(context.pointerPath)).toBe('gen-b')
+    expect(context.routeTable).toBe('gen-b')
+    expect(supervisor.setActiveNode).toHaveBeenCalledWith(expect.objectContaining({ generationId: 'gen-b' }))
+    expect(onDiagnostic).toHaveBeenCalledWith(expect.stringContaining('old Node drain failed'))
   })
 
   it('rejects Node readiness mismatch without exposing the candidate or changing the pointer', async () => {
@@ -243,7 +263,7 @@ describe('generation rollback transactions', () => {
     expect(context.calls).toEqual([])
   })
 
-  it.each(['startup', 'health check', 'pointer write', 'stop after exit', 'stop while serving', 'explicit rollback'] as const)('restores the previous Gateway binary and Manifest after %s', async (scenario) => {
+  it.each(['startup', 'health check', 'pointer write', 'stop after exit', 'stop while serving', 'explicit rollback', 'rollback startup', 'drain after commit'] as const)('restores the previous Gateway binary and Manifest after %s', async (scenario) => {
     const root = await mkdtemp(join(tmpdir(), 'polyroute-gateway-rollback-'))
     roots.push(root)
     const buildRoot = join(root, '.polyroute', 'builds')
@@ -272,7 +292,9 @@ describe('generation rollback transactions', () => {
       { sourcePath: binaryPath, destinationPath: 'gateway/server' },
     ]
     await manager.stage({ manifest: makeManifest('gen-a', 'gateway-a', 'node-a'), files: files(oldBinary), gatewayExecutablePath: 'gateway/server' })
-    await writeCurrentGeneration(pointerPath, 'gen-a')
+    await manager.stage({ manifest: makeManifest('gen-prior', 'gateway-prior', 'node-prior'), files: files(oldBinary), gatewayExecutablePath: 'gateway/server' })
+    await commitGeneration(root, 'gen-prior')
+    await commitGeneration(root, 'gen-a')
     const oldNode = { generationId: 'gen-a', nodeArtifactId: 'node-a', endpoint: 'http://127.0.0.1:3301', nodeToken: 'node-token', process: 'node-a' }
     let activeNode = oldNode
     const oldGateway = { process: 'gateway-a', publicAddress: '127.0.0.1:3300' }
@@ -283,12 +305,16 @@ describe('generation rollback transactions', () => {
     const candidateNode = { ...activeNode, generationId: 'gen-b', endpoint: 'http://127.0.0.1:3302', process: 'node-b' }
     const supervisor = {
       controlToken: 'control-token',
+      onDiagnostic: vi.fn(),
       getActiveNode: () => activeNode,
       getActiveGateway: () => activeGateway,
       startNode: vi.fn(async (generation: { manifest: { generationId: string } }) => generation.manifest.generationId === 'gen-b' ? candidateNode : oldNode),
       readNodeReadiness: vi.fn(async (node: typeof oldNode) => node),
       stopNode: vi.fn(),
-      drainNode: vi.fn(async () => { calls.push('drain-node') }),
+      drainNode: vi.fn(async () => {
+        calls.push('drain-node')
+        if (scenario === 'drain after commit') throw new Error('old Node drain failed')
+      }),
       reloadGateway: vi.fn(),
       checkGateway: async (generation: { manifest: ReturnType<typeof makeManifest> }) => ({
         generationId: generation.manifest.generationId, gatewayArtifactId: generation.manifest.gatewayArtifactId,
@@ -308,6 +334,7 @@ describe('generation rollback transactions', () => {
         if (servingGateway) throw new Error('public address already in use')
         expect(await readFile(executablePath, 'utf8')).toBe(generation.manifest.generationId === 'gen-b' ? 'gateway b' : 'gateway a')
         if (generation.manifest.generationId === 'gen-b' && scenario === 'startup') throw new Error('candidate gateway failed to start')
+        if (generation.manifest.generationId === 'gen-a' && scenario === 'rollback startup') throw new Error('rollback target failed to start')
         activeGateway = generation.manifest.generationId === 'gen-b'
           ? { process: 'gateway-b', publicAddress: '127.0.0.1:3300' }
           : { process: 'gateway-a-restored', publicAddress: '127.0.0.1:3300' }
@@ -324,14 +351,30 @@ describe('generation rollback transactions', () => {
       setActiveGateway: vi.fn(async (gateway: typeof oldGateway) => { activeGateway = gateway }),
       writePointer: async (path: string, id: string) => {
         if (id === 'gen-b' && scenario === 'pointer write') throw new Error('candidate pointer failure')
-        await writeCurrentGeneration(path, id)
+        return commitGeneration(root, id)
       },
     }
 
     const publication = manager.publishGatewayCandidate({
       manifest: makeManifest('gen-b', 'gateway-b', 'node-a'), files: files(nextBinary), gatewayExecutablePath: 'gateway/server',
-    }, supervisor)
-    if (scenario === 'explicit rollback') {
+    }, scenario === 'startup' ? { ...supervisor, writePointer: undefined } : supervisor)
+    if (scenario === 'rollback startup') {
+      await publication
+      await expect(manager.rollback('gen-a', supervisor)).rejects.toThrow('rollback target failed to start')
+      expect(await readCurrentGeneration(pointerPath)).toBe('gen-b')
+      expect(await getPreviousGeneration(root)).toBe('gen-a')
+      expect(activeNode).toBe(candidateNode)
+      expect((await supervisor.readGatewayReadiness(activeGateway)).generationId).toBe('gen-b')
+      return
+    } else if (scenario === 'drain after commit') {
+      const published = await publication
+      expect(published.manifest.generationId).toBe('gen-b')
+      expect(await readCurrentGeneration(pointerPath)).toBe('gen-b')
+      expect(await getPreviousGeneration(root)).toBe('gen-a')
+      expect(activeNode).toBe(candidateNode)
+      expect(supervisor.onDiagnostic).toHaveBeenCalledWith(expect.stringContaining('old Node drain failed'))
+      return
+    } else if (scenario === 'explicit rollback') {
       const published = await publication
       expect(published.manifest).toMatchObject(makeManifest('gen-b', 'gateway-b', 'node-a'))
       expect(await readCurrentGeneration(pointerPath)).toBe('gen-b')
@@ -354,6 +397,7 @@ describe('generation rollback transactions', () => {
     }
 
     expect(await readCurrentGeneration(pointerPath)).toBe('gen-a')
+    expect(await getPreviousGeneration(root)).toBe(scenario === 'explicit rollback' ? 'gen-b' : 'gen-prior')
     expect(activeNode).toBe(oldNode)
     expect(await supervisor.readGatewayReadiness(activeGateway)).toEqual(readinessIdentity)
     expect(activeGateway.process).toBe(scenario === 'pointer write' || scenario === 'stop while serving' ? 'gateway-a' : 'gateway-a-restored')

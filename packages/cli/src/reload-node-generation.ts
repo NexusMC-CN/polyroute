@@ -6,7 +6,7 @@ interface ReloadNodeOptions {
   current: StagedGeneration
   next: StagedGeneration
   supervisor: GenerationSupervisor
-  writePointer(generationId: string): Promise<void>
+  writePointer(generationId: string): Promise<void | (() => Promise<void>)>
 }
 
 function assertCompatibleNodeUpdate(current: StagedGeneration, next: StagedGeneration): void {
@@ -33,6 +33,16 @@ export async function assertNodeReadiness(supervisor: GenerationSupervisor, node
   if (readiness.generationId !== generation.manifest.generationId
     || readiness.nodeArtifactId !== generation.manifest.nodeArtifactId) {
     throw new Error('Node readiness does not match the candidate Manifest')
+  }
+}
+
+/** Publication already committed; cleanup failure must not hide the active ID. */
+export async function drainPreviousNode(supervisor: GenerationSupervisor, node: ManagedNodeRuntime): Promise<void> {
+  try {
+    await supervisor.drainNode(node)
+  } catch (error) {
+    supervisor.onDiagnostic?.('Generation committed, but the previous Node Runtime could not be drained: '
+      + (error instanceof Error ? error.message : String(error)))
   }
 }
 
@@ -102,6 +112,6 @@ export async function reloadNodeGeneration({ current, next, supervisor, writePoi
 
   if (!candidateNode) throw new Error('Node candidate did not start')
   await supervisor.setActiveNode(candidateNode)
-  await supervisor.drainNode(activeNode)
+  await drainPreviousNode(supervisor, activeNode)
   return next
 }

@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readCurrentGeneration, writeCurrentGeneration } from './current-generation.js'
+import { commitGenerationPointer, readCurrentGeneration, readGenerationPointer } from './current-generation.js'
 
 const activePath = (root: string) => join(root, '.polyroute', 'supervisor.json')
 
@@ -13,21 +13,23 @@ const previousPath = (root: string) => join(root, '.polyroute', 'previous.json')
 
 export async function getPreviousGeneration(root: string): Promise<string> {
   try {
-    return await readCurrentGeneration(previousPath(root))
+    const pointer = await readGenerationPointer(currentPath(root))
+    if ('previousGenerationId' in pointer) {
+      if (pointer.previousGenerationId) return pointer.previousGenerationId
+      throw new Error('No previous generation is available')
+    }
+    // Compatibility only: new publications never update a second pointer file.
+    const legacyId = await readCurrentGeneration(previousPath(root))
+    if (legacyId === pointer.generationId) throw new Error('No previous generation is available')
+    return legacyId
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     throw new Error('No previous generation is available')
   }
 }
 
-export async function commitGeneration(root: string, generationId: string): Promise<void> {
-  const previousId = await readCurrentGeneration(currentPath(root)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error
-    return undefined
-  })
-  if (previousId === generationId) return
-  if (previousId && previousId !== generationId) await writeCurrentGeneration(previousPath(root), previousId)
-  await writeCurrentGeneration(currentPath(root), generationId)
+export async function commitGeneration(root: string, generationId: string): Promise<(() => Promise<void>) | undefined> {
+  return commitGenerationPointer(currentPath(root), generationId)
 }
 
 async function readActiveSupervisor(root: string): Promise<ActiveSupervisor | undefined> {

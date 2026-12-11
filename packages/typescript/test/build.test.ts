@@ -45,12 +45,24 @@ it('loads the actual emitted module and dependency under the inherited outDir', 
   const result = await adapter.buildTypeScript(options)
   expect(result.entries.get(route)).toBe('output/routes/route.mjs')
   expect(result.files).toEqual(expect.arrayContaining(['output/routes/route.mjs', 'output/shared.js']))
+  expect(result.inputFiles).toEqual(expect.arrayContaining([route, 'src/shared.ts']))
+  expect(result.inputFiles).not.toContain('output/shared.js')
   expect(result.toolchainVersion).toMatch(/^7\./)
   const url = pathToFileURL(join(projectRoot, result.entries.get(route)!)).href
   const output = execFileSync(process.execPath, [
     '--input-type=module', '-e', 'console.log((await import(process.argv[1])).GET())', url,
   ], { encoding: 'utf8', cwd: projectRoot })
   expect(output.trim()).toBe('7 TS')
+}, 20_000)
+
+it('distinguishes an allowJs input from its emitted JavaScript copy', async () => {
+  const options = await setup({ allowJs: true })
+  await put('src/local-helper.js', 'export const label = "handwritten"')
+  await put(route, 'import { label } from "../local-helper.js"\nexport const GET = () => label')
+  const result = await adapter.buildTypeScript(options)
+  expect(result.inputFiles).toContain('src/local-helper.js')
+  expect(result.files).toContain('output/local-helper.js')
+  expect(result.files).not.toContain('src/local-helper.js')
 }, 20_000)
 
 it('maps the same paths on a second build of an incremental project', async () => {

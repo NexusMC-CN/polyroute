@@ -22,6 +22,7 @@ export interface BuildTypeScriptOptions {
 export interface TypeScriptBuildResult {
   entries: Map<string, string>
   files: string[]
+  inputFiles: string[]
   toolchainVersion: string
 }
 
@@ -205,6 +206,8 @@ export async function buildTypeScript(options: BuildTypeScriptOptions): Promise<
   return {
     entries,
     files: [...outputs.values()].map(path => relative(projectRoot, path).split(sep).join('/')).sort(),
+    inputFiles: inputs.filter(path => isWithin(projectRoot, path) && !nodeModules.test(path))
+      .map(path => relative(projectRoot, path).split(sep).join('/')).sort(),
     toolchainVersion,
   }
 }

@@ -16,6 +16,7 @@ export interface BuildReScriptOptions {
 export interface ReScriptBuildResult {
   entries: Map<string, string>
   files: string[]
+  inputFiles: string[]
   toolchainVersion: string
 }
 
@@ -167,5 +168,13 @@ export async function buildReScript(options: BuildReScriptOptions): Promise<ReSc
     }
   }
 
-  return { entries, files: files.sort(), toolchainVersion }
+  const inputFiles = [...compiledSources]
+  for (const source of compiledSources) {
+    const signature = source + 'i'
+    const details = await stat(join(projectRoot, signature)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (details?.isFile()) inputFiles.push(signature)
+  }
+  return { entries, files: files.sort(), inputFiles: inputFiles.sort(), toolchainVersion }
 }

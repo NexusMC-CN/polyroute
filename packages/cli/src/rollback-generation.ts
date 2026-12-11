@@ -8,7 +8,7 @@ interface RollbackOptions {
   options: GenerationManagerOptions
   generationId: string
   supervisor: GenerationSupervisor
-  writePointer(generationId: string): Promise<void>
+  writePointer(generationId: string): Promise<void | (() => Promise<void>)>
 }
 
 export async function rollbackGeneration({ options, generationId, supervisor, writePointer }: RollbackOptions): Promise<StagedGeneration> {

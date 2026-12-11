@@ -160,6 +160,12 @@ func GET(w http.ResponseWriter, r *http.Request) {
 - `.polyroute/builds/<generationId>/` 保存不可变构建，`.polyroute/current.json` 记录当前代次。不要提交运行令牌、指针或本机构建产物。
 - 内部监听仅使用回环地址，Node 代理、Gateway 控制和 Supervisor 控制使用不同的随机令牌。
 
+开发模式将 TypeScript / ReScript 编译器报告的实际输出与输入、相对 JS 依赖及资源路径写入代次元数据。手写 `.js`、`.mjs`、`.cjs` 会参与变更指纹；只有编译器实际生成的文件被排除，避免输出反过来触发更新。已记录依赖的删除与恢复同样参与指纹。
+
+新指针在 `.polyroute/current.json` 中一起保存 `generationId` 和 `previousGenerationId`，通过一次原子替换提交；首次发布的上一代次为 `null`。旧版独立的 `previous.json` 仅在读取旧格式时兼容使用。Go 切换失败会恢复完整指针快照，失败候选不会成为上一成功代次。
+
+组合更新中 Node 编译失败、Go 单独发布成功时，stdout 仍输出实际的新代次，stderr 保留编译诊断。失败更新恢复旧代次但更换 Gateway 进程时，也会输出新的进程信息；成功提交后清理旧 Node 失败只报告诊断。
+
 ## 包结构
 
 | 包 | 职责 |
