@@ -1,5 +1,7 @@
 export const NODE_PROBE_HEADER = 'x-polyroute-node-probe'
 export const NODE_TOKEN_HEADER = 'x-polyroute-node-token'
+export const NODE_MISS_HEADER = 'x-polyroute-node-miss'
+export const NODE_MISS_CHALLENGE_HEADER = 'x-polyroute-node-miss-challenge'
 export const ROUTE_ID_HEADER = 'x-polyroute-route-id'
 export const ROUTE_PARAMS_HEADER = 'x-polyroute-route-params'
 export const NODE_READY_PATH = '/__polyroute/ready'

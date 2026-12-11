@@ -377,6 +377,8 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 
 const maxRequestBody = @@MAX_REQUEST_BODY_BYTES@@
 const requestTimeout = @@REQUEST_TIMEOUT_MS@@ * time.Millisecond
+const nodeMissHeader = "x-polyroute-node-miss"
+const nodeMissChallengeHeader = "x-polyroute-node-miss-challenge"
 
 type headWriter struct{ http.ResponseWriter }
 
@@ -503,18 +505,26 @@ func matchPath(pattern string, segments []string) (map[string]string, bool) {
 
 func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, goAllowed map[string]bool) {
 	endpoint, _ := url.Parse(current.nodeEndpoint)
+	var challengeBytes [32]byte
+	if _, err := rand.Read(challengeBytes[:]); err != nil {
+		http.Error(w, "Node proxy unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	missChallenge := hex.EncodeToString(challengeBytes[:])
 	proxy := httputil.ReverseProxy{
 		Transport: nodeTransport,
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(endpoint)
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
 			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)
+			req.Out.Header.Set(nodeMissChallengeHeader, missChallenge)
 			var requestID [16]byte
 			_, _ = rand.Read(requestID[:])
 			req.Out.Header.Set("x-polyroute-request-id", hex.EncodeToString(requestID[:]))
 		},
 		ModifyResponse: func(response *http.Response) error {
-			routerMiss := response.Header.Get("x-polyroute-node-miss") == "1"
+			routerMiss := response.Header.Get(nodeMissHeader) == missChallenge
+			response.Header.Del(nodeMissHeader)
 			if routerMiss && (response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotFound) {
 				for _, header := range response.Header.Values("Allow") {
 					for _, method := range strings.Split(header, ",") {
@@ -523,7 +533,7 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 						}
 					}
 				}
-				if r.Method == http.MethodOptions {
+				if r.Method == http.MethodOptions && len(goAllowed) > 0 {
 					goAllowed[http.MethodOptions] = true
 					response.Header.Set("Allow", formatAllowedMethods(goAllowed))
 					_ = response.Body.Close()

@@ -1,5 +1,6 @@
 export {
-  NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER,
+  NODE_MISS_CHALLENGE_HEADER, NODE_MISS_HEADER, NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER,
+  ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER,
   encodeRouteId, encodeRouteParams, parseNodeReadiness, parseRouteId, parseRouteParams,
 } from './protocol/index.js'
 export type { NodeReadiness, RouteParams } from './protocol/index.js'

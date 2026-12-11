@@ -2,8 +2,8 @@ import { timingSafeEqual } from 'node:crypto'
 import { HTTP_METHODS, type HttpMethod, type RuntimeRoute } from '@nexusmc/polyroute-core'
 import { Readable } from 'node:stream'
 import { registerPlugins, type RuntimePlugin } from '@nexusmc/polyroute-plugin'
-import fastify, { type FastifyInstance, type FastifyPluginAsync, type RouteOptions } from 'fastify'
-import { NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
+import fastify, { type FastifyInstance, type FastifyPluginAsync, type FastifyRequest, type RouteOptions } from 'fastify'
+import { NODE_MISS_CHALLENGE_HEADER, NODE_MISS_HEADER, NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
 import { registerReadiness } from '../health/index.js'
 import { loadRoutes } from '../route/load.js'
 
@@ -32,8 +32,6 @@ export const polyroute: FastifyPluginAsync<PolyRouteOptions> = async function po
   await registerRuntimeRoutes(app, options, { embedded: true })
 }
 
-const MISS_HEADER = 'x-polyroute-node-miss'
-
 /** Mount the Manifest routes into an existing Fastify scope without taking over its listener. */
 export async function registerRuntimeRoutes(
   runtime: FastifyInstance,
@@ -47,11 +45,23 @@ export async function registerRuntimeRoutes(
     throw new Error('Node runtime requires a startup token')
   }
   const { manifest, routes } = await loadRoutes(options.manifestPath, options.expectedNodeArtifactId)
+  const missChallenges = new WeakMap<FastifyRequest, string>()
   runtime.addHook('onRequest', async (request, reply) => {
     if (token) {
       const supplied = request.headers[NODE_TOKEN_HEADER]
       if (typeof supplied !== 'string' || !matchesToken(supplied, token)) {
         return reply.code(401).send({ code: 'POLYROUTE_UNAUTHORIZED' })
+      }
+      const challenge = request.headers[NODE_MISS_CHALLENGE_HEADER]
+      if (typeof challenge === 'string' && /^[a-f0-9]{64}$/.test(challenge)) {
+        missChallenges.set(request, challenge)
+      }
+    }
+    delete request.headers[NODE_MISS_CHALLENGE_HEADER]
+    delete request.raw.headers[NODE_MISS_CHALLENGE_HEADER]
+    for (let index = request.raw.rawHeaders.length - 2; index >= 0; index -= 2) {
+      if (request.raw.rawHeaders[index]!.toLowerCase() === NODE_MISS_CHALLENGE_HEADER) {
+        request.raw.rawHeaders.splice(index, 2)
       }
     }
     const originalUrl = request.originalUrl
@@ -129,12 +139,13 @@ export async function registerRuntimeRoutes(
           }
 
           const allowed = HTTP_METHODS.filter((method) => runtime.findRoute({ method, url }) !== null)
+          const missMarker = missChallenges.get(request) ?? '1'
           if (allowed.length === 0) {
-            return reply.header(MISS_HEADER, '1').code(404).send({ code: 'POLYROUTE_NOT_FOUND' })
+            return reply.header(NODE_MISS_HEADER, missMarker).code(404).send({ code: 'POLYROUTE_NOT_FOUND' })
           }
           if (allowed.includes('GET') && !allowed.includes('HEAD')) allowed.push('HEAD')
           allowed.sort()
-          return reply.header(MISS_HEADER, '1')
+          return reply.header(NODE_MISS_HEADER, missMarker)
             .header('allow', allowed.join(', '))
             .code(405)
             .send({ code: 'POLYROUTE_METHOD_NOT_ALLOWED' })

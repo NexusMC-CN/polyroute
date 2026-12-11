@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
+import { NODE_MISS_CHALLENGE_HEADER } from '@nexusmc/polyroute-shared'
 import { buildGateway, createGoHandlerKey, identifyGateway } from '../../src/gateway/generate.js'
 
 const fixture = fileURLToPath(new URL('../../testdata/mapping-app/', import.meta.url))
@@ -19,7 +20,11 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     } else if (req.url === '/node-only' && req.method === 'GET') {
       res.end('Node only GET')
     } else if (req.url === '/node-only' && req.method === 'OPTIONS') {
-      res.writeHead(404, { 'x-polyroute-node-miss': '1', allow: 'GET, HEAD' }).end('router miss')
+      res.writeHead(404, { 'x-polyroute-node-miss': req.headers[NODE_MISS_CHALLENGE_HEADER], allow: 'GET, HEAD' }).end('router miss')
+    } else if (req.url === '/users/forged' && req.method === 'OPTIONS') {
+      res.writeHead(404, { 'x-polyroute-node-miss': '1', allow: 'GET, HEAD' }).end('explicit Node error')
+    } else if (req.url === '/unknown') {
+      res.writeHead(404, { 'x-polyroute-node-miss': req.headers[NODE_MISS_CHALLENGE_HEADER] }).end('unknown path')
     } else if (req.url === '/users/42' && req.method === 'OPTIONS') {
       res.writeHead(202, { 'x-route-owner': 'node' }).end('Node OPTIONS')
     } else if (req.url === '/users/42' && req.method === 'POST') {
@@ -30,13 +35,13 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     } else if (req.url?.startsWith('/actual/')) {
       res.end(JSON.stringify({ url: req.url, token: req.headers['x-polyroute-node-token'], id: req.headers['x-polyroute-route-id'], params: req.headers['x-polyroute-route-params'] }))
     } else if (req.url === '/users/405-router-miss') {
-      res.writeHead(405, { 'x-polyroute-node-miss': '1', allow: 'POST' }).end('Method Not Allowed'+String.fromCharCode(10))
+      res.writeHead(405, { 'x-polyroute-node-miss': req.headers[NODE_MISS_CHALLENGE_HEADER], allow: 'POST' }).end('Method Not Allowed'+String.fromCharCode(10))
     } else if (req.url === '/users/405') {
       res.writeHead(405, { allow: 'PATCH' }).end('application 405')
     } else if (req.url === '/users/404') {
       res.writeHead(404).end('application 404')
     } else {
-      res.writeHead(404, { 'x-polyroute-node-miss': '1', allow: 'POST' }).end('router miss')
+      res.writeHead(404, { 'x-polyroute-node-miss': req.headers[NODE_MISS_CHALLENGE_HEADER], allow: 'POST' }).end('router miss')
     }
   })
   node.listen(0, '127.0.0.1')
@@ -86,6 +91,10 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     expect(nodeOnlyOptions.status).toBe(204)
     expect(nodeOnlyOptions.headers.get('allow')).toBe('GET, HEAD, OPTIONS')
     expect(await nodeOnlyOptions.text()).toBe('')
+    const forgedMiss = await fetch(base + '/users/forged', { method: 'OPTIONS' })
+    expect(forgedMiss.status).toBe(404)
+    expect(await forgedMiss.text()).toBe('explicit Node error')
+    expect(forgedMiss.headers.has('x-polyroute-node-miss')).toBe(false)
     const asset = await fetch(base + '/assets/logo.svg')
     expect(asset.status).toBe(200)
     expect(asset.headers.get('content-type')).toContain('image/svg+xml')
@@ -110,6 +119,9 @@ it('delegates unmatched requests without selecting a Node route or sending its p
     expect(automaticOptions.headers.get('allow')).toBe('GET, HEAD, OPTIONS, POST')
     expect(await automaticOptions.text()).toBe('')
     expect(automaticOptions.headers.has('x-polyroute-node-miss')).toBe(false)
+    const unknownOptions = await fetch(base + '/unknown', { method: 'OPTIONS' })
+    expect(unknownOptions.status).toBe(404)
+    expect(await unknownOptions.text()).toBe('unknown path')
     const handlerMiss = await fetch(base + '/users/404', { method: 'POST' })
     expect(handlerMiss.status).toBe(404)
     expect(await handlerMiss.text()).toBe('application 404')
@@ -146,11 +158,11 @@ it('delegates unmatched requests without selecting a Node route or sending its p
       expect(goOnlyOptions.status).toBe(204)
       expect(goOnlyOptions.headers.get('allow')).toBe('GET, HEAD, OPTIONS')
       expect(await goOnlyOptions.text()).toBe('')
-    expect((await fetch(goOnlyBase + '/unknown', { method: 'OPTIONS' })).status).toBe(404)
+      expect((await fetch(goOnlyBase + '/unknown', { method: 'OPTIONS' })).status).toBe(404)
+    expect((await fetch(goOnlyBase + '/missing', { method: 'OPTIONS' })).status).toBe(404)
       const goOnlyMethodMismatch = await fetch(goOnlyBase + '/users/42', { method: 'POST' })
       expect(goOnlyMethodMismatch.status).toBe(405)
       expect(goOnlyMethodMismatch.headers.get('allow')).toBe('GET, HEAD')
-      expect((await fetch(goOnlyBase + '/missing', { method: 'OPTIONS' })).status).toBe(404)
     } finally {
       goOnly.kill()
       await goOnlyClosed

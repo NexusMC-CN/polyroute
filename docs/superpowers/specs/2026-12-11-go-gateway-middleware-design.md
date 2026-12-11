@@ -39,10 +39,10 @@ PolyRoute 配置只列出 Go package import path 和该包的导出函数名，�
 ## 请求顺序与路由归属
 
 1. loopback control listener 与 /livez、/readyz 等探针继续走现有 Gateway 专用处理，不进入应用 middleware；Node 私有 readiness URL 仍拒绝公网访问。
-2. 对公开请求严格验证原始 URL 和路径，清除所有大小写不敏感的 x-polyroute-* request headers，应用 body 上限与 request deadline。
-3. 按配置顺序运行 Go middleware 链。middleware 可以直接写响应并结束，也可以调用 next。它对 Go routes 和 Node/Fastify routes 一视同仁。
+2. 对公开请求严格验证原始 URL 和路径，清除所有大小写不敏感的 x-polyroute-* request headers，给原始 body 加 Gateway 限制，并创建继承客户端取消的 Gateway request deadline。
+3. 按配置顺序运行 Go middleware 链。middleware 可以直接写响应并结束，也可以调用 next。它对 Go routes 和 Node/Fastify routes 一视同仁。middleware 可以读取已受限的 body；如继续 dispatch，必须遵循 net/http 约定恢复未消费的受限 body。不得用未经限制的新 Body 取代 ingress Body，也不得用 context.Background/TODO 等丢失客户端取消或 Gateway deadline 的 Context 替换 request Context。增加 Context values 时要以当前 request.Context() 为父级。
 4. 链尾的唯一 Gateway dispatcher 再对 middleware 最终产生的 request path 做严格校验，然后按最终 method/path 选择 Go handler；没有 Go 命中时才把请求送到 Fastify。Node 404/handler failure 不会回退到 Go。Node Runtime 继续对实际匹配的 Route ID 和 params 执行自己的安全校验。
-5. Node 转发边界再清理 middleware 写入的私有 Header，并仅由 Gateway 注入 Node token、request ID 等内部数据。出站响应不得泄露 x-polyroute-*；响应过滤器需要保留普通 Go/Node streaming 和 Go ResponseWriter 的标准可选接口。
+5. Node 转发边界再清理 middleware 写入的私有 Header，并仅由 Gateway 注入 Node token、request ID 和一次性 miss challenge 等内部数据。Node 在执行应用 hooks/handlers 前从 headers 与 rawHeaders 同时删除 challenge，仅其 root-level 真实 router miss 处理器能将 challenge 写回私有响应标记；Gateway 只有在标记与本请求 challenge 精确匹配时才把它当作 router miss。出站响应不得泄露 x-polyroute-*；响应过滤器需要保留普通 Go/Node streaming 和 Go ResponseWriter 的标准可选接口。
 
 认证拒绝在 middleware 当前层直接返回 status/header/body，不会触发另一语言或另一条路由作为 fallback。middleware 链内由最后的 next dispatch 负责 method/path 最终匹配；框架不在 middleware 前冻结 Handler selection。
 
@@ -66,7 +66,8 @@ Middleware import path、函数顺序、对应 Go package 源码、其项目内�
 - 一个认证 middleware 对 Go 与 Fastify 请求都能拒绝并返回自定义 response；调用 next 时两个 Runtime 原有路由归属保持不变。
 - 设置、删除 headers 和 cookies 对两种 Runtime 一致生效；顺序严格为外到内，响应 unwind 顺序与 Go net/http 链一致。
 - Go handler 和 Go middleware 都无法将保留的 x-polyroute-* response headers 暴露给公网；Node request 以 Gateway 私有 token 转发，外部伪造和 middleware 伪造的内部 request headers 均不起作用。
-- body 由 Gateway 限制，request deadline/client cancellation 传至 Go 和 Node；middleware 读取 body 后按 net/http body 重置约定操作，不得无意关闭请求流。
+- 初始 request body 由 Gateway 限制，request deadline/client cancellation 传至 Go 和 Node；middleware 读取后若继续 dispatch，未消费内容仍受限，恢复方式符合 net/http body 约定；分离或无限重置 body/context 属于 middleware 契约违规。
+- 显式 Node handler 伪造旧 miss-marker 字面量或未获 challenge 时，不得被 Gateway 当成 router miss；未知 path 没有 Go/Node Allow methods 时 OPTIONS 继续返回 404。
 - 合法 /old → /new rewrite 对 Go 和 Fastify routes 都按新路径匹配，原 query/method/body 保留，Fastify Route ID/params 与最终 route 一致。
 - malformed、encoded-separator、dot-segment、保留路径 rewrite 不执行 handler；/readyz、/livez、私有 readiness 和 control listener 不能受 app middleware 接管。
 - Middleware source/order 变化更新 gatewayArtifactId，保持 goRegistryId 路由语义稳定；Node-only updates 不编译或重启 Go。

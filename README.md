@@ -213,7 +213,7 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 - 首轮自动 CI 已触发，但 GitHub 因账号付款状态或 Actions 支出上限阻止三个平台任务启动；需解除账号限制后重跑。具体运行记录见[开发进度](docs/progress.md)。
 
 - 这是开发预览快照，尚未宣称完成全部发布验收。
-- 2026-12-11 本地 Windows 验证：全仓顺序测试 33 个文件、382 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、静态资源代次更新与回滚；十个包构建、类型检查、目录规范检查和打包清单验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准。
+- 2026-12-11 本地 Windows 验证：全仓顺序测试 33 个文件、383 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、自动 OPTIONS、静态资源代次更新与回滚及 Gateway Node-miss challenge；十个包构建、类型检查、目录规范检查和打包清单验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准。
 - CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
 - Go 源码路由目录首版不支持 catch-all、可选段或正则路径；Fastify 插件可声明原生 wildcard。cgo、WebSocket 和无停机 Go 更新不在预览范围。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。

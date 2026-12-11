@@ -8,7 +8,7 @@
 
 公网请求先到 Go Gateway。Gateway 只在 Go 路由表匹配；命中 Go 有效方法时调用编译进 Gateway 的 Handler，其余请求转发到受令牌保护的 loopback Node Runtime，由 Fastify 自己选择 Node、用户应用或插件路由。Gateway 不为 Node 请求计算 Route ID/params；Node 不校验 Gateway 选出的 Node route。Fastify 返回 404/handler 错误后绝不回退到 Go。
 
-Go 路径命中但方法不匹配时，先让 Fastify 处理，避免挡住 Node 上同路径的其他方法。若没有 Go OPTIONS handler，且 Go path 存在有效 methods，Gateway 在 Fastify 路由 miss 后自动返回 204；Allow 合并 Go 与 Fastify methods、隐式 HEAD 及 OPTIONS。显式 Go 或 Fastify OPTIONS handler 和应用自定义错误响应优先。没有任何 route 的 path 仍返回 404。其他方法下，Fastify 返回 404/405 时，Gateway 将 Go 可用方法与 Fastify 的 Allow 合并，必要时把 404 改为 405。GET 的隐式 HEAD 计入有效方法；显式 HEAD 优先。Gateway 在分流前仍执行现有严格 URL 校验：segment 解码一次，拒绝坏编码、编码斜杠/反斜杠和点段，保留大小写与尾斜线规则。
+Go 路径命中但方法不匹配时，先让 Fastify 处理，避免挡住 Node 上同路径的其他方法。若没有 Go OPTIONS handler，且任一 Go/Fastify route 提供有效 methods，Gateway 在已验证的 Fastify router miss 后自动返回 204；Allow 合并 Go 与 Fastify methods、隐式 HEAD 及 OPTIONS。显式 Go 或 Fastify OPTIONS handler 和应用自定义错误响应优先。没有任何 route 的 path 仍返回 404。Node miss marker 必须与 Gateway 为当前 loopback 请求生成的一次性 challenge 完全相符；challenge 在 Node ingress 处从 headers 与 rawHeaders 删除，不可由普通 handler 偶然伪造。其他方法下，Fastify 返回 404/405 时，Gateway 将 Go 可用方法与 Fastify 的 Allow 合并，必要时把 404 改为 405。GET 的隐式 HEAD 计入有效方法；显式 HEAD 优先。Gateway 在分流前仍执行现有严格 URL 校验：segment 解码一次，拒绝坏编码、编码斜杠/反斜杠和点段，保留大小写与尾斜线规则。
 
 ## 跨 Runtime 冲突
 

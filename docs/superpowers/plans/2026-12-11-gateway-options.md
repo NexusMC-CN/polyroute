@@ -21,7 +21,7 @@
 - [x] 在 fallback 集成测试加入 Go-only GET route 的 OPTIONS，断言 204、Allow: GET, HEAD, OPTIONS 和空 body。
 - [x] 加入 Go 与 Node 有效方法并存但都没处理 OPTIONS 的路径，断言合并后的 Allow 和 204。
 - [x] 加入 Node-only GET route 的 router miss，断言 Fastify Allow 纳入 OPTIONS。
-- [x] 保留无 route OPTIONS 的 404、Node 显式 OPTIONS response，以及显式 Go OPTIONS handler 优先行为。
+- [x] 保留无 route OPTIONS 的 404、Node 显式 OPTIONS response，以及显式 Go OPTIONS handler 优先行为；Node miss challenge 防止业务 handler 伪造 router miss marker。
 - [x] 执行定向 Gateway 集成测试确认预期失败，再用 Go Gateway 自动应答/Node miss 转换实现通过。
 
 ## 实测
