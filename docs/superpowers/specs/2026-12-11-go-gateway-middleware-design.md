@@ -1,6 +1,6 @@
-# Go Gateway Middleware 设计提案
+# Go Gateway Middleware 设计
 
-**状态：** 等用户审阅；本提案目前只定义 API 和安全、构建契约，未实现 Gateway middleware。自动 OPTIONS 已另行实现。
+**状态：** 2026-12-11 用户已确认实施。本设计的配置、Go 编译与请求链已实现，本地完整验收记录见 docs/progress.md；实施计划为 docs/superpowers/plans/2026-12-11-gateway-middleware.md。
 
 **设计原则：** PolyRoute 遵循 Fastify 的设计哲学：“Make the simple things simple, and the complex things possible.” 常见处理直接使用 net/http handler 和 Fastify 原生插件；跨 Runtime 的复杂请求策略使用可组合的 net/http middleware，不另造 DSL、框架级 hook registry 或依赖 SDK。
 
@@ -15,9 +15,8 @@
 - 不支持动态装载 Go middleware、请求期间注册 hook、以 Go middleware 代替 Fastify 插件，或让 middleware 注册路由。
 - 不改变 route overlap/conflict 规则，不增加通用 matcher DSL，也不启用缓存或 ISR。
 - 不创建 nextjs.org/go 风格 SDK，不自动编辑用户的 go.mod / go.work。
-- 未经授权前不实现本提案。
 
-## 建议 API 与配置
+## API 与配置
 
 使用普通 Go 组合签名：
 
@@ -41,7 +40,7 @@ PolyRoute 配置只列出 Go package import path 和该包的导出函数名，�
 1. loopback control listener 与 /livez、/readyz 等探针继续走现有 Gateway 专用处理，不进入应用 middleware；Node 私有 readiness URL 仍拒绝公网访问。
 2. 对公开请求严格验证原始 URL 和路径，清除所有大小写不敏感的 x-polyroute-* request headers，给原始 body 加 Gateway 限制，并创建继承客户端取消的 Gateway request deadline。
 3. 按配置顺序运行 Go middleware 链。middleware 可以直接写响应并结束，也可以调用 next。它对 Go routes 和 Node/Fastify routes 一视同仁。middleware 可以读取已受限的 body；如继续 dispatch，必须遵循 net/http 约定恢复未消费的受限 body。不得用未经限制的新 Body 取代 ingress Body，也不得用 context.Background/TODO 等丢失客户端取消或 Gateway deadline 的 Context 替换 request Context。增加 Context values 时要以当前 request.Context() 为父级。
-4. 链尾的唯一 Gateway dispatcher 再对 middleware 最终产生的 request path 做严格校验，然后按最终 method/path 选择 Go handler；没有 Go 命中时才把请求送到 Fastify。Node 404/handler failure 不会回退到 Go。Node Runtime 继续对实际匹配的 Route ID 和 params 执行自己的安全校验。
+4. 链尾的唯一 Gateway dispatcher 再对 middleware 最终产生的 request path 做严格校验，然后按最终 method/path 选择 Go handler；没有 Go 命中时才把请求送到 Fastify。Node 404/handler failure 不会回退到 Go。Node Runtime 保留原生路由选择和 Manifest 路由注册对账。每个请求固定 ingress 时的 runtime snapshot，reload 不会使链内一次请求混用两个代次。
 5. Node 转发边界再清理 middleware 写入的私有 Header，并仅由 Gateway 注入 Node token、request ID 和一次性 miss challenge 等内部数据。Node 在执行应用 hooks/handlers 前从 headers 与 rawHeaders 同时删除 challenge，仅其 root-level 真实 router miss 处理器能将 challenge 写回私有响应标记；Gateway 只有在标记与本请求 challenge 精确匹配时才把它当作 router miss。出站响应不得泄露 x-polyroute-*；响应过滤器需要保留普通 Go/Node streaming 和 Go ResponseWriter 的标准可选接口。
 
 认证拒绝在 middleware 当前层直接返回 status/header/body，不会触发另一语言或另一条路由作为 fallback。middleware 链内由最后的 next dispatch 负责 method/path 最终匹配；框架不在 middleware 前冻结 Handler selection。
@@ -50,7 +49,7 @@ PolyRoute 配置只列出 Go package import path 和该包的导出函数名，�
 
 路径重写发生在 Go middleware 链中，之后由 Gateway dispatcher 按 rewrite 后的 path 重新匹配。第一版只支持应用内 path rewrite：必须是相对公开端口根的路径；保留原 HTTP method、query、host、headers、body 和 request context。重写后同步 URL.Path、RawPath（如果适用）与 RequestURI。
 
-对原始和重写后的路径均拒绝坏编码、编码 / 或反斜杠、点段、绝对 URI、控制字符，以及 Gateway health/readiness 和 internal control 保留路径。rewrite 不能跳过 Node Fastify 的 Route ID 校验、绕过 body/deadline 限制或访问 control listener。路径与 query 不允许暗中互换：query 默认原样保留；query 改写如被需求证明再单独定义。
+对原始和重写后的路径均拒绝坏编码、编码 / 或反斜杠、点段、绝对 URI、控制字符，以及 Gateway health/readiness 和 internal control 保留路径。rewrite 不能绕过 Fastify 原生路由与 Manifest 对账、body/deadline 限制或访问 control listener。路径与 query 不允许暗中互换：query 默认原样保留；query 改写如被需求证明再单独定义。
 
 http.Redirect 直接写响应，不属于内部 rewrite。标准 http.Request 也允许 middleware 修改其他 request 字段；改变 method 后 Gateway 按最终 method 重新选择 Route，不能在 middleware 前缓存旧 handler。
 
@@ -75,4 +74,8 @@ Middleware import path、函数顺序、对应 Go package 源码、其项目内�
 
 ## 实施边界
 
-只有本提案经用户审阅后，才为现有 implementation plan 添加独立 middleware 任务。自动 OPTIONS 无需该 API，单独实现和验收。
+middleware 已获得用户实施授权，按照独立 middleware 实施计划交付。Go package 由现有 module/workspace 解析，依赖文件、embed 资源和顺序均参与 Gateway identity；构建前检查 internal 根及嵌套 module，生成时使用独立 staging，Go 编译完成后再次核对输入身份。Go route registry 不混入 middleware 身份。
+
+依赖检查与实际编译使用相同 module 模式：保留 Go 的自动 vendor 选择和显式 GOFLAGS=-mod=vendor，其余使用 readonly 防止改写用户 module。vendored 源码和 vendor/modules.txt 参与 middleware 指纹，应用维护的 vendored 修改不会被 module cache 静默替代。
+
+入口在执行应用链之前应用 body limit 和继承客户端取消的 deadline；丢弃当前 Context 的请求在最终 dispatch 处被拒绝。入口 MaxBytesReader 使用原始 server writer，超限的未结束 chunked body 会标记连接关闭。query、host 与原始请求固定，框架在最终 dispatch 时同步 RequestURI。公网响应过滤保留 headers 和 trailers，保留 Flusher、Hijacker、Pusher、io.ReaderFrom、io.StringWriter 和 ResponseController 的常见使用方式，包括 FlushError 错误传递。应用直接接管 hijacked 连接后发送的原始字节由应用负责。

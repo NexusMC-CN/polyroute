@@ -302,13 +302,12 @@ func validParam(value string) bool {
 	return true
 }
 
-func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
+func dispatchGateway(current *runtimeState) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/livez" {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		current := state.Load()
 		if r.URL.Path == "/readyz" {
 			if current == nil || current.hasNode && checkNode(current) != nil {
 				http.Error(w, "not ready", 503)
@@ -516,6 +515,7 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(endpoint)
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
+			stripPrivateHeaders(req.Out.Header)
 			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)
 			req.Out.Header.Set(nodeMissChallengeHeader, missChallenge)
 			var requestID [16]byte

@@ -1,6 +1,6 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-11。当前为 0.1.0-preview.0 开发预览阶段，Fastify 原生插件、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。
+更新日期：2026-12-11。当前为 0.1.0-preview.0 开发预览阶段，Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。
 
 ## 已实现
 
@@ -11,18 +11,23 @@
 | TypeScript / ReScript | 项目本地编译器、实际输出映射、ReScript 唯一模块名方案 | 编译适配器与记录的 PoC 回归 |
 | Go Gateway | 唯一公网入口，只匹配并执行 Go routes；未命中交 Fastify；Node 404 不回退；Node miss 使用每请求 challenge | Go 构建、Fastify fallback、PathValue、Allow 合并、伪造 miss marker 拒绝回归 |
 | Go Gateway 方法处理 | 无显式 Go/Node OPTIONS handler 且路径有可用 methods 时合成 204 和合并 Allow；显式 handler 优先，无路由仍 404 | Gateway 公网集成覆盖 Go-only、混合、Node-only、显式 OPTIONS、伪造 miss marker 与无路由 |
+| Go Gateway middleware | 标准 net/http 链统一处理 Go/Fastify；认证、headers/cookies、短路、redirect、path/method rewrite；探针独立 | 真实 Go/Fastify HTTP、顺序与 unwind、流式接口/FlushError、超限未结束 chunked body、deadline/取消、危险 rewrite、vendor/workspace、更新失败和 rollback |
 | Node Runtime | Fastify 原生选 Node/application/plugin routes；可嵌入 app.register(polyroute)，支持原生 scope、hooks、decorators、CJS/ESM | Node/plugin tests、真实 Autoload _id 与 Static fixture、Host Fastify 挂载测试 |
 | CLI | init / build / start / dev / rollback；插件声明、资源快照/指纹/watch、子进程与 readiness 传递 | CLI 黑盒测试，包括 Static 资源更新、Node-only 复用 Gateway、rollback 旧资源 |
 | 开发输入跟踪 | 区分手写 JS 与编译输出；跟踪实际编译输入、JS 依赖和资源删除／恢复 | 输入指纹及编译适配器回归 |
 | 更新与回滚事务 | 当前／上一代单文件原子提交；失败 Go 切换精确恢复指针；发布通知与实际进程状态一致 | 指针故障注入、代次事务与运行通知回归 |
 | 构建管线加固 | routesDir 范围扫描、ReScript 实际编译范围检查、独立 Go staging、CommonJS 依赖、Gateway limits | scanner/compiler 回归、并行 Go 编译与失败恢复、Go/Node body/deadline HTTP 测试 |
 | 初始化与安装 | init 生成本地编译器依赖和 CLI scripts；真实十包 tarball 可独立安装 | 仓库外 npm install、公开 API、init/build/start 和三语言 HTTP |
-| 目录规范 | 源码与测试按功能归类；代码文件名使用功能目录而非连字符 | pnpm check:structure，当前检查 107 个代码文件 |
+| 目录规范 | 源码与测试按功能归类；代码文件名使用功能目录而非连字符 | pnpm check:structure，当前检查 113 个代码文件 |
 | CI 配置 | push / pull_request / workflow_dispatch；Windows、Linux、macOS 三平台 | 远端结果以 GitHub Actions 实际运行记录为准 |
 
-## 后续 Go Gateway middleware 设计
+## Go Gateway middleware
 
-遵循 Fastify 的“Make the simple things simple, and the complex things possible.”：单 Go route 直接使用 net/http handler；只有需要跨 Go/Fastify 统一策略时才组合标准 net/http middleware。设计提案位于 docs/superpowers/specs/2026-12-11-go-gateway-middleware-design.md，等待用户审阅后再实施。Go 设计原则已记录在 AGENTS.md 和用户级 polyroute-design-principles skill。
+遵循 Fastify 的“Make the simple things simple, and the complex things possible.”：单 Go route 直接使用 net/http handler；只有需要跨 Go/Fastify 统一策略时才组合标准 net/http middleware。gateway.middleware 已实现，配置按顺序列出 package 和 function，由 Go 编译器校验 func(http.Handler) http.Handler。
+
+实际 Go 依赖、embed、module/workspace 元数据和 vendor 修改参与 Gateway identity；Go route registry 保持自己的职责。构建保留 Go 自动或显式 vendor 模式，其余使用 readonly；不改写 go.mod/go.work。middleware/helper 更新重建 Gateway，Node-only 更新复用 Gateway，构建失败继续服务上一代，rollback 恢复旧策略。实现与边界见 docs/superpowers/specs/2026-12-11-go-gateway-middleware-design.md，执行记录见 docs/superpowers/plans/2026-12-11-gateway-middleware.md。
+
+全仓验收遇到一次 Windows 目录发布 EPERM；补充故障注入复现后，为原子目录重命名加入有上限的共享/权限错误重试，持续失败仍保留旧指针并清理 staging。复审发现的原始 body-limiter writer、vendor 模式和 FlushError 传递问题均先通过回归复现，再修正。
 
 ## 本地验证
 
@@ -31,13 +36,15 @@
 - pnpm check:structure：通过。
 - pnpm clean 与 pnpm build：十个包从清理后的输出重新构建，通过。
 - pnpm typecheck：通过。
-- pnpm --workspace-concurrency=1 -r test：33 个测试文件、383 个用例通过（顺序执行，避免 ReScript 实时编译争抢超时）。
+- pnpm --workspace-concurrency=1 -r test：37 个测试文件、409 个用例通过（顺序执行，避免 ReScript 实时编译争抢超时）。
 - pnpm verify:packages：检查十包名称、入口、类型声明、CLI shebang、Go 模板、ReScript bindings 和排除文件。
 - pnpm verify:install：十包真实 pnpm pack、仓库外 npm install、workspace 引用转换、公开入口、本地编译器和 init/build/start 三语言 HTTP；通过。不执行 npm publish。
 
 ## GitHub CI 实际状态
 
-构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。后续自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 设计继续使用原分支 codex/routes-staging-fastify-plugins-20261211，由[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。
+构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。后续自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 实现继续使用原分支 codex/routes-staging-fastify-plugins-20261211，由[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。
+
+本次 middleware 实现继续更新 PR #4；按用户要求仅执行本地测试和安装验收，不查询本次更新的远端 CI。下列远端运行记录为此前已经核查的历史证据。
 
 [已核查的 OPTIONS 代码 push 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48783238274)对应 fa264ff。Windows、Linux、macOS 三个平台均在启动前失败，steps 数组均为空；三个 check run 的 GitHub annotation 均明确指出账号付款失败或支出上限限制。后续[PR #4 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48784549322)对应 2959333，三个任务同样因该账号限制在执行前失败，均为 0 steps。macOS 已结束，不能再记为排队，也不能把未执行步骤记作测试通过。
 

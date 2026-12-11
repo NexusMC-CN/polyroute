@@ -38,4 +38,4 @@ pnpm --filter @nexusmc/polyroute-go test -- test/gateway/fallback.integration.te
 
 在原分支重新执行 pnpm check:structure、pnpm clean、pnpm build、pnpm typecheck、pnpm test、pnpm verify:packages、pnpm verify:install 和 git diff --check，全部通过。全仓测试为 33 个文件、383 个用例；十包真实 tarball 在仓库外完成安装，init/build/start 通过同一公开端口提供 TypeScript、ReScript 和 Go 响应。
 
-PR #3 已合入 main，本计划的自动 OPTIONS、安全 challenge 和 middleware 提案由同一开发分支的[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。middleware 本次仅完成设计，尚未实现；远端三平台 CI 的账号限制记录于 docs/progress.md。
+PR #3 已合入 main，本计划的自动 OPTIONS、安全 challenge 和 middleware 由同一开发分支的[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。OPTIONS 阶段先保存 middleware 设计，后续经用户授权完成实现与本地验收，见 2026-12-11-gateway-middleware.md；远端三平台 CI 的历史账号限制记录于 docs/progress.md。
