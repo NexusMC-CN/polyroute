@@ -4,7 +4,7 @@
 
 **目标：** 对具备 route methods、但没有显式 Go/Fastify OPTIONS handler 的路径返回 204 与合并后的 Allow。
 
-**架构：** Go Gateway 保留唯一 route selector。显式 Go handler 优先；未命中 Go 的请求先交给 Fastify。Fastify 明确处理、正常错误和无 route 的 404 均原样保留；只有 router miss 且存在有效 methods 才合成 OPTIONS。
+**架构：** Go Gateway 保留唯一公网入口并只选择 Go route；Node route 由 Fastify 原生选择。显式 Go handler 优先；未命中 Go 的请求先交给 Fastify。Fastify 明确处理、正常错误和无 route 的 404 均原样保留；只有 router miss 且存在有效 methods 才合成 OPTIONS。
 
 **技术栈：** Go 1.26、net/http、Fastify 5、Vitest、pnpm。
 
@@ -33,3 +33,9 @@ pnpm --filter @nexusmc/polyroute-go test -- test/gateway/fallback.integration.te
 - [x] 记录标准 net/http middleware composition、共享 request boundary、选择与执行顺序。
 - [x] 记录明确 path rewrite、二次严格校验、私有 header 和 immutable Gateway artifact 规则。
 - [x] 暂缓 middleware 实现，待用户审阅其设计规格。
+
+## 收尾验收（2026-12-11）
+
+在原分支重新执行 pnpm check:structure、pnpm clean、pnpm build、pnpm typecheck、pnpm test、pnpm verify:packages、pnpm verify:install 和 git diff --check，全部通过。全仓测试为 33 个文件、383 个用例；十包真实 tarball 在仓库外完成安装，init/build/start 通过同一公开端口提供 TypeScript、ReScript 和 Go 响应。
+
+PR #3 已合入 main，本计划的自动 OPTIONS、安全 challenge 和 middleware 提案由同一开发分支的后续 PR 交付。middleware 本次仅完成设计，尚未实现；远端三平台 CI 的账号限制记录于 docs/progress.md。

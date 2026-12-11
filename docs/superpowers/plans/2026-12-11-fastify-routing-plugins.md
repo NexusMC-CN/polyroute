@@ -62,4 +62,4 @@
 
 ## 执行结果（2026-12-11）
 
-五项任务已实现并完成本地验收：原生 Fastify 注册、Go-only Gateway、静态路由声明、Autoload/Static 资源快照、Node-only 更新和 rollback，以及宿主作用域、嵌套 prefix 与 onClose。补充回归覆盖 Node 原生 package exports/import conditions。完整验证为 33 个文件、382 个用例通过，并通过十包构建、类型检查、结构检查、打包清单和仓库外真实 tarball 安装。代码已推送到草稿 PR #3；远端 CI 账号限制见 docs/progress.md。
+五项任务已实现并完成本地验收：原生 Fastify 注册、Go-only Gateway、静态路由声明、Autoload/Static 资源快照、Node-only 更新和 rollback，以及宿主作用域、嵌套 prefix 与 onClose。补充回归覆盖 Node 原生 package exports/import conditions。本阶段完整验证为 33 个文件、382 个用例通过，并通过十包构建、类型检查、结构检查、打包清单和仓库外真实 tarball 安装。代码已通过 PR #3 合入 main，合并提交为 fc4c098（2026-12-11）；后续回归和远端 CI 账号限制见 docs/progress.md。
