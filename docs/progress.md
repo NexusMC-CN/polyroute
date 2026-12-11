@@ -30,6 +30,14 @@
 - pnpm verify:packages：检查十包名称、入口、类型声明、CLI shebang、Go 模板、ReScript bindings 和排除文件。
 - pnpm verify:install：十包真实 pnpm pack、仓库外 npm install、workspace 引用转换、公开入口、本地编译器和 init/build/start 三语言 HTTP；通过。不执行 npm publish。
 
+## GitHub CI 实际状态
+
+目录规范、代次事务修复与自动 CI 配置已通过 [PR #1](https://github.com/NexusMC-CN/polyroute/pull/1) 合并到 main。push 与 pull_request 都实际创建了三平台 CI 运行。
+
+[首轮 PR 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48717894523)的 Windows、Linux、macOS 任务均在启动前失败，steps 数组为空。GitHub 注释明确指出账号最近付款失败或支出上限需要提高；这不能被记为构建失败或测试失败的证据。仓库本身的 Actions 权限已开启。
+
+需要仓库所属账号在 Billing & plans 处理付款状态／Actions 支出限额后重新运行 CI。远端三平台验收仍未完成，不以本地 Windows 结果替代。
+
 ## 下一批工作
 
 | 优先级 | 工作 | 尚缺内容 |
