@@ -37,9 +37,9 @@
 
 ## GitHub CI 实际状态
 
-构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。后续自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 设计保留在原分支 codex/routes-staging-fastify-plugins-20261211，以独立 PR 交付。
+构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。后续自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 设计继续使用原分支 codex/routes-staging-fastify-plugins-20261211，由[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。
 
-[本分支最新已完成的 push 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48783238274)对应 fa264ff。Windows、Linux、macOS 三个平台均在启动前失败，steps 数组均为空；三个 check run 的 GitHub annotation 均明确指出账号付款失败或支出上限限制。macOS 已结束，不能再记为排队，也不能把未执行步骤记作测试通过。
+[已核查的 OPTIONS 代码 push 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48783238274)对应 fa264ff。Windows、Linux、macOS 三个平台均在启动前失败，steps 数组均为空；三个 check run 的 GitHub annotation 均明确指出账号付款失败或支出上限限制。后续[PR #4 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48784549322)对应 2959333，三个任务同样因该账号限制在执行前失败，均为 0 steps。macOS 已结束，不能再记为排队，也不能把未执行步骤记作测试通过。
 
 目录规范、代次事务修复与自动 CI 配置已通过 [PR #1](https://github.com/NexusMC-CN/polyroute/pull/1) 合并到 main。push 与 pull_request 都实际创建了三平台 CI 运行。
 
