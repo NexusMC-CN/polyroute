@@ -1,2 +1,2 @@
-export { scanRoutes, toBuildDescriptors } from './scan-routes.js'
-export type { BuildArtifactMappings, DiscoveredRoute, GoBuildPackage, ScanRoutesOptions } from './scan-routes.js'
+export { scanRoutes, toBuildDescriptors } from './route/scan.js'
+export type { BuildArtifactMappings, DiscoveredRoute, GoBuildPackage, ScanRoutesOptions } from './route/scan.js'

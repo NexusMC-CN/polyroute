@@ -47,6 +47,6 @@
 
 本次按用户要求不执行测试、类型检查或构建。待运行命令：
 
-    pnpm exec vitest run --config vitest.config.ts packages/cli/test/build-inputs.test.ts packages/cli/test/supervisor-control.test.ts packages/cli/test/run-application.test.ts packages/cli/test/generation-rollback.test.ts packages/cli/test/artifact-reuse.test.ts
+    pnpm exec vitest run --config vitest.config.ts packages/cli/test/build/inputs.test.ts packages/cli/test/runtime/control.test.ts packages/cli/test/runtime/application.test.ts packages/cli/test/generation/rollback.test.ts packages/cli/test/build/reuse.test.ts
     pnpm --filter @nexusmc/polyroute-cli typecheck
     pnpm --filter @nexusmc/polyroute-cli test -- commands.test.ts

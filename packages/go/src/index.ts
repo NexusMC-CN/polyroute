@@ -4,11 +4,11 @@ export {
   inspectGoRoutePackages,
   getGoRoutePackageFingerprints,
   readGoRouteMethods,
-} from './map-go-package.js'
-export type { GoRouteSource, MappedGoRoutePackage } from './map-go-package.js'
+} from './package/map.js'
+export type { GoRouteSource, MappedGoRoutePackage } from './package/map.js'
 export {
   buildGateway,
   createGoHandlerKey,
   identifyGateway,
-} from './generate-gateway.js'
-export type { BuildGatewayOptions, BuiltGateway, GatewayGoRoute, GatewayIdentity, GatewayManifest } from './generate-gateway.js'
+} from './gateway/generate.js'
+export type { BuildGatewayOptions, BuiltGateway, GatewayGoRoute, GatewayIdentity, GatewayManifest } from './gateway/generate.js'

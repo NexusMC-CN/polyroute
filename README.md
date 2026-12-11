@@ -2,7 +2,7 @@
 
 面向 TypeScript、ReScript 和 Go 的原生 API 路由框架。一个应用、一份运行期 Manifest、一个公开 HTTP 入口。
 
-> 当前版本：`0.1.0-preview.0`，处于开发预览阶段。接口与构建约定仍可能调整，完整 CLI 更新／回滚回归及跨平台验证尚未完成。本文以源码开发为入口，不代表 npm 发布已经完成。
+> 当前版本：`0.1.0-preview.0`，处于开发预览阶段。接口与构建约定仍可能调整。本地回归已覆盖三语言构建、开发更新和回滚；跨平台 CI 与真实 npm 安装仍需单独验收。本文以源码开发为入口，不代表 npm 发布已经完成。
 
 ## 工作方式
 
@@ -184,13 +184,28 @@ func GET(w http.ResponseWriter, r *http.Request) {
 ## 当前边界与验证状态
 
 - 这是开发预览快照，尚未宣称完成全部发布验收。
-- 已在 Windows 环境进行部分单元、语言 PoC 和真实三语言 HTTP 验证；最后的路由排序修复尚未完成整条 CLI 更新／回滚回归。Linux 和 macOS 尚待实际验证。
-- CI 定义包含 Windows、Linux、macOS，当前仅允许手动触发，不在推送时自动运行。仓库存在测试或 CI 文件不代表这些检查已全部通过。
+- 2026-12-11 本地 Windows 验证：26 个测试文件、311 个用例通过，包含三语言 HTTP、开发更新和运行中回滚；十个包构建及类型检查通过。Linux 和 macOS 以 GitHub CI 实际结果为准。
+- CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
 - 首版不支持 catch-all、可选段、正则路由、cgo、WebSocket、无停机 Go 更新或跨运行时插件。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
 - Go 指纹扫描采用轻量 import / embed 分析，复杂导入与少见 glob 边界仍需继续验证。
 
 ## 开发文档
+
+源码按功能放在各包的 `src/<功能>/`，测试放在 `test/<功能>/`。源码根目录只保留包入口；文件名使用简短单词，功能通过目录表达，例如 `generation/pointer.ts`。Go 平台后缀、ReScript 模块名等语言约定保留。
+
+目录迁移后可先清理旧输出，再执行与 CI 对应的验证：
+
+```sh
+pnpm check:structure
+pnpm clean
+pnpm build
+pnpm typecheck
+pnpm test
+pnpm verify:packages
+```
+
+- [当前开发进度与待办](docs/progress.md)
 
 - [预览版设计规格](docs/superpowers/specs/2026-12-10-polyroute-preview-design.md)
 - [实施计划](docs/superpowers/plans/2026-12-10-polyroute-preview.md)

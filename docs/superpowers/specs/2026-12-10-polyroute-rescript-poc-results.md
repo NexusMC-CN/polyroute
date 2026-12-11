@@ -44,7 +44,7 @@ fixture 保留自身 `rescript.json`：
 }
 ```
 
-两个路由都调用项目现有的 `src/Shared.res`。Users 路由从 `../../js/local-helper.js` 读取本机 JS 导出；Posts 路由通过同一 helper 使用 `new URL('../assets/schema.json', import.meta.url)` 和 `new URL('../assets/template.txt', import.meta.url)` 读取 JSON 与文本资源。Node 在新的进程中加载产物并得到：
+两个路由都调用项目现有的 `src/Shared.res`。Users 路由从 `../../js/local/helper.js` 读取本机 JS 导出；Posts 路由通过同一 helper 使用 `new URL('../assets/schema.json', import.meta.url)` 和 `new URL('../assets/template.txt', import.meta.url)` 读取 JSON 与文本资源。Node 在新的进程中加载产物并得到：
 
 ```json
 ["shared:users-local", "shared:posts-resource:posts-template"]
@@ -58,9 +58,9 @@ src/routes/users/route_UsersRoute.res.mjs
 src/routes/posts/route_PostsRoute.res.mjs
 ```
 
-实际 emitted Users entry 包含 `../../Shared.res.mjs` 和 `../../js/local-helper.js`，JS import 基准是原源码旁的 emitted entry 所在目录。helper 自己的资源 URL 仍以 helper 的 `import.meta.url` 为基准。fixture 编译不生成 `.map`，产物也没有 `sourceMappingURL`；没有据此宣称已验证 source map 配置。
+实际 emitted Users entry 包含 `../../Shared.res.mjs` 和 `../../js/local/helper.js`，JS import 基准是原源码旁的 emitted entry 所在目录。helper 自己的资源 URL 仍以 helper 的 `import.meta.url` 为基准。fixture 编译不生成 `.map`，产物也没有 `sourceMappingURL`；没有据此宣称已验证 source map 配置。
 
-候选映射将两个源文件移至 `src/polyroute_generated/Route_Users_ab12.res` 和 `Route_Posts_cd34.res`，保留配置及所有源码 import 字符串。compiler 退出 0，但 Node 报 `ERR_MODULE_NOT_FOUND`，查找的是项目根下不存在的 `js/local-helper.js`。该候选在 R03 失败，未用路径重写掩盖失败。
+候选映射将两个源文件移至 `src/polyroute_generated/Route_Users_ab12.res` 和 `Route_Posts_cd34.res`，保留配置及所有源码 import 字符串。compiler 退出 0，但 Node 报 `ERR_MODULE_NOT_FOUND`，查找的是项目根下不存在的 `js/local/helper.js`。该候选在 R03 失败，未用路径重写掩盖失败。
 
 ## 编译入口发现
 
@@ -124,7 +124,7 @@ But this function argument is expecting: string
 
 测试拒绝将失败 build 传给产物复制步骤，确认没有创建失败副本，并再次执行上一个成功副本。旧文件摘要、修改时间、路由输出保持不变。正式 CLI 的 active-generation 发布事务尚未由本 PoC 实现或测试。
 
-`packages/rescript/test/support/route-name-contract.ts` 是测试侧 acceptance helper，检查格式、全项目唯一名及实际 compiler module 冲突；它没有被导出为生产 adapter。非法名测试覆盖 `route.res`、`route_catalog.res`、`route_9Catalog.res`、`route_Catalog-route.res` 和 `route_.res`。重复名测试覆盖另一条同名路由、`Route_UsersRoute.res` compiler module 冲突及 `UsersRoute.res` 唯一名冲突。另一个实际 compiler 用例确认重复 `route_UsersRoute.res` 失败并同时报告两条源路径。
+`packages/rescript/test/support/route/name.ts` 是测试侧 acceptance helper，检查格式、全项目唯一名及实际 compiler module 冲突；它没有被导出为生产 adapter。非法名测试覆盖 `route.res`、`route_catalog.res`、`route_9Catalog.res`、`route_Catalog-route.res` 和 `route_.res`。重复名测试覆盖另一条同名路由、`Route_UsersRoute.res` compiler module 冲突及 `UsersRoute.res` 唯一名冲突。另一个实际 compiler 用例确认重复 `route_UsersRoute.res` 失败并同时报告两条源路径。
 
 ## Gate 判定
 

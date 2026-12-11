@@ -6,6 +6,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "clean": "node scripts/build/clean.mjs",
+    "check:structure": "node scripts/structure/check.mjs",
+    "verify:packages": "node scripts/packages/verify.mjs",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "tsc -b --pretty false"

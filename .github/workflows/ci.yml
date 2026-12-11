@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -27,7 +29,8 @@ jobs:
           go-version: '1.26.x'
           cache: false
       - run: pnpm install --frozen-lockfile
-      - run: pnpm -r test
-      - run: pnpm -r typecheck
+      - run: pnpm check:structure
       - run: pnpm -r build
-      - run: node scripts/verify-packages.mjs
+      - run: pnpm -r typecheck
+      - run: pnpm -r test
+      - run: pnpm verify:packages

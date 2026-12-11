@@ -1,2 +1,2 @@
-export type { Handler, PolyRouteRequest } from './handler.js'
-export { buildTypeScript, type BuildTypeScriptOptions, type TypeScriptBuildResult } from './build-typescript.js'
+export type { Handler, PolyRouteRequest } from './handler/index.js'
+export { buildTypeScript, type BuildTypeScriptOptions, type TypeScriptBuildResult } from './build/index.js'

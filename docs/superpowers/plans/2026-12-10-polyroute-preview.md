@@ -18,7 +18,7 @@
 - 创建：`pnpm-lock.yaml`，锁定所有 workspace tools。
 - 创建：`pnpm-workspace.yaml`，登记十个 npm workspace package。
 - 创建：`tsconfig.json`、`vitest.config.ts`、`.gitignore`，统一 TypeScript、测试、workspace source aliases 和生成目录规则。
-- 创建：`scripts/verify-packages.mjs`，逐 package 执行 npm pack dry-run 并检查 tarball 文件清单。
+- 创建：`scripts/packages/verify.mjs`，逐 package 执行 npm pack dry-run 并检查 tarball 文件清单。
 - 创建：`packages/core/`，路由路径、Route ID、Descriptor、Manifest、冲突规则。
 - 创建：`packages/shared/`，Gateway↔Node 内部协议 schema 与 health payload。
 - 创建：`packages/autoload/`，目录扫描与语言源码适配入口。
@@ -92,11 +92,11 @@ git commit -m "chore: scaffold polyroute workspaces"
 ### 任务 2：实现路径规范化与稳定 Route ID
 
 **文件：**
-- 创建：`packages/core/src/route-path.ts`
+- 创建：`packages/core/src/route/path.ts`
 - 修改：`packages/core/src/index.ts`
-- 创建：`packages/core/src/route-id.ts`
-- 创建：`packages/core/test/route-path.test.ts`
-- 创建：`packages/core/test/route-id.test.ts`
+- 创建：`packages/core/src/route/id.ts`
+- 创建：`packages/core/test/route/path.test.ts`
+- 创建：`packages/core/test/route/id.test.ts`
 
 - [ ] **步骤 1：先写路径映射失败测试**
 
@@ -148,15 +148,15 @@ describe('parseRouteDirectory', () => {
 - [ ] **步骤 6：提交 Core 路径与 ID**
 
 ```bash
-git add packages/core/src/route-path.ts packages/core/src/route-id.ts packages/core/test/route-path.test.ts packages/core/test/route-id.test.ts
+git add packages/core/src/route/path.ts packages/core/src/route/id.ts packages/core/test/route/path.test.ts packages/core/test/route/id.test.ts
 git commit -m "feat(core): normalize route paths and ids"
 ```
 
 ### 任务 3：实现路由冲突检查
 
 **文件：**
-- 创建：`packages/core/src/route-conflict.ts`
-- 创建：`packages/core/test/route-conflict.test.ts`
+- 创建：`packages/core/src/route/conflict.ts`
+- 创建：`packages/core/test/route/conflict.test.ts`
 
 - [ ] **步骤 1：写冲突矩阵测试**
 
@@ -181,7 +181,7 @@ git commit -m "feat(core): normalize route paths and ids"
 - [ ] **步骤 5：提交冲突校验**
 
 ```bash
-git add packages/core/src/route-conflict.ts packages/core/test/route-conflict.test.ts
+git add packages/core/src/route/conflict.ts packages/core/test/route/conflict.test.ts
 git commit -m "feat(core): reject ambiguous route registrations"
 ```
 
@@ -193,14 +193,14 @@ git commit -m "feat(core): reject ambiguous route registrations"
 - 创建：`fixtures/rescript-mapping/src/Shared.res`
 - 创建：`fixtures/rescript-mapping/src/routes/users/route.res`
 - 创建：`fixtures/rescript-mapping/src/routes/posts/route.res`
-- 创建：`fixtures/rescript-mapping/src/js/local-helper.js`
+- 创建：`fixtures/rescript-mapping/src/js/local/helper.js`
 - 创建：`fixtures/rescript-mapping/src/assets/schema.json`
-- 创建：`packages/rescript/test/mapping-poc.test.ts`
+- 创建：`packages/rescript/test/poc/mapping.test.ts`
 - 创建：`docs/superpowers/specs/2026-12-10-polyroute-rescript-poc-results.md`
 
 - [ ] **步骤 1：创建最小 ReScript fixture**
 
-两个 `route.res` 都引用 `Shared.res`；`src/routes/users/route.res` 用 `@module("../../js/local-helper.js")` 绑定本机 JS 模块，另一个通过本机 JS helper 读取 JSON 资源。`rescript.json` 保持 fixture 自身项目配置。
+两个 `route.res` 都引用 `Shared.res`；`src/routes/users/route.res` 用 `@module("../../js/local/helper.js")` 绑定本机 JS 模块，另一个通过本机 JS helper 读取 JSON 资源。`rescript.json` 保持 fixture 自身项目配置。
 
 - [ ] **步骤 2：运行官方 compiler 建立基线**
 
@@ -229,7 +229,7 @@ git commit -m "feat(core): reject ambiguous route registrations"
 - [ ] **步骤 6：提交 ReScript 验证结果**
 
 ```bash
-git add fixtures/rescript-mapping packages/rescript/test/mapping-poc.test.ts docs/superpowers/specs/2026-12-10-polyroute-rescript-poc-results.md
+git add fixtures/rescript-mapping packages/rescript/test/poc/mapping.test.ts docs/superpowers/specs/2026-12-10-polyroute-rescript-poc-results.md
 git commit -m "test(rescript): verify route source mapping"
 ```
 
@@ -245,8 +245,8 @@ git commit -m "test(rescript): verify route source mapping"
 - 创建：`packages/go/testdata/mapping-app/src/routes/users/[id]/assets/schema.json`
 - 创建：`packages/go/testdata/mapping-app/src/routes/users/[id]/schema_embed.go`
 - 创建：`packages/go/testdata/mapping-app/probe/main.go`
-- 创建：`packages/go/test/poc/map-go-package.ts`
-- 创建：`packages/go/test/poc/go-mapping-poc.test.ts`
+- 创建：`packages/go/test/poc/package/map.ts`
+- 创建：`packages/go/test/poc/mapping.test.ts`
 - 创建：`docs/superpowers/specs/2026-12-10-polyroute-go-poc-results.md`
 
 - [ ] **步骤 1：写 Go mapping integration test**
@@ -267,7 +267,7 @@ git commit -m "test(rescript): verify route source mapping"
 
 - [ ] **步骤 4：实现 package mirror 与路径推导**
 
-在 `packages/go/test/poc/map-go-package.ts` 实现 PoC-only `projectRoutePackage({ moduleRoot, modulePath, sourceDir, routeId })`。生成 `route_<sha256(routeId)[0:16]>` 形式的合法 `goPackageKey` 并检测碰撞；递归复制 routeDir 同目录生产 `.go` 文件和嵌套 embed 资源，保留原文件名并排除 `_test.go`；按所有本地 `internal` imports 计算允许根：相同或彼此为祖先时选择最深根，无 internal 依赖时使用 Module 根，互不包含时拒绝。输出至该目录下 `polyroute_generated/routes/<goPackageKey>` 并计算 Import Path。routeDir 下存在 `.go` 子目录时视作独立 Package；若需重写非法 import path，PoC 明确拒绝。PoC helper 不作为生产 API 发布。
+在 `packages/go/test/poc/package/map.ts` 实现 PoC-only `projectRoutePackage({ moduleRoot, modulePath, sourceDir, routeId })`。生成 `route_<sha256(routeId)[0:16]>` 形式的合法 `goPackageKey` 并检测碰撞；递归复制 routeDir 同目录生产 `.go` 文件和嵌套 embed 资源，保留原文件名并排除 `_test.go`；按所有本地 `internal` imports 计算允许根：相同或彼此为祖先时选择最深根，无 internal 依赖时使用 Module 根，互不包含时拒绝。输出至该目录下 `polyroute_generated/routes/<goPackageKey>` 并计算 Import Path。routeDir 下存在 `.go` 子目录时视作独立 Package；若需重写非法 import path，PoC 明确拒绝。PoC helper 不作为生产 API 发布。
 
 - [ ] **步骤 5：构建最小 Go probe 并测试失败边界**
 
@@ -278,21 +278,21 @@ git commit -m "test(rescript): verify route source mapping"
 - [ ] **步骤 6：提交 Go mapping PoC**
 
 ```bash
-git add packages/go/testdata/mapping-app packages/go/test/poc/map-go-package.ts packages/go/test/poc/go-mapping-poc.test.ts docs/superpowers/specs/2026-12-10-polyroute-go-poc-results.md
+git add packages/go/testdata/mapping-app packages/go/test/poc/package/map.ts packages/go/test/poc/mapping.test.ts docs/superpowers/specs/2026-12-10-polyroute-go-poc-results.md
 git commit -m "test(go): verify in-module route package mapping"
 ```
 
 ### 任务 6：实现 Descriptor、Manifest 与 Artifact ID
 
 **文件：**
-- 创建：`packages/core/src/descriptor.ts`
-- 创建：`packages/core/src/manifest.ts`
-- 创建：`packages/core/src/artifact-id.ts`
-- 创建：`packages/core/test/manifest.test.ts`
-- 创建：`packages/shared/src/protocol.ts`
-- 创建：`packages/shared/src/control.ts`
-- 创建：`packages/shared/test/protocol.test.ts`
-- 创建：`packages/shared/test/control.test.ts`
+- 创建：`packages/core/src/route/descriptor.ts`
+- 创建：`packages/core/src/route/manifest.ts`
+- 创建：`packages/core/src/artifact/id.ts`
+- 创建：`packages/core/test/route/manifest.test.ts`
+- 创建：`packages/shared/src/protocol/index.ts`
+- 创建：`packages/shared/src/control/index.ts`
+- 创建：`packages/shared/test/protocol/index.test.ts`
+- 创建：`packages/shared/test/control/index.test.ts`
 
 - [ ] **步骤 1：先写 Manifest 合同测试**
 
@@ -333,18 +333,18 @@ Artifact ID 输入包含编译后产物摘要、相关配置摘要、对应 lock
 - [ ] **步骤 6：提交公共契约**
 
 ```bash
-git add packages/core/src/descriptor.ts packages/core/src/manifest.ts packages/core/src/artifact-id.ts packages/core/test/manifest.test.ts packages/shared/src/protocol.ts packages/shared/test/protocol.test.ts
+git add packages/core/src/route/descriptor.ts packages/core/src/route/manifest.ts packages/core/src/artifact/id.ts packages/core/test/route/manifest.test.ts packages/shared/src/protocol/index.ts packages/shared/test/protocol/index.test.ts
 git commit -m "feat(core): define versioned runtime manifest"
 ```
 
 ### 任务 7：实现 autoload 与跨语言冲突扫描
 
 **文件：**
-- 创建：`packages/autoload/src/scan-routes.ts`
+- 创建：`packages/autoload/src/route/scan.ts`
 - 创建：`packages/autoload/src/adapters/typescript.ts`
 - 创建：`packages/autoload/src/adapters/rescript.ts`
 - 创建：`packages/autoload/src/adapters/go.ts`
-- 创建：`packages/autoload/test/scan-routes.test.ts`
+- 创建：`packages/autoload/test/route/scan.test.ts`
 
 - [ ] **步骤 1：写三语言 scanner fixture 测试**
 
@@ -369,19 +369,19 @@ scanner 只遍历已配置 routes root，排除 `.polyroute`、`node_modules`、
 - [ ] **步骤 5：提交 scanner**
 
 ```bash
-git add packages/autoload/src packages/autoload/test/scan-routes.test.ts
+git add packages/autoload/src packages/autoload/test/route/scan.test.ts
 git commit -m "feat(autoload): discover and validate routes"
 ```
 
 ### 任务 8：实现 Node/Fastify Runtime 与 TypeScript adapter
 
 **文件：**
-- 创建：`packages/typescript/src/handler.ts`
-- 创建：`packages/node/src/create-runtime.ts`
-- 创建：`packages/node/src/load-routes.ts`
-- 创建：`packages/node/src/health.ts`
-- 创建：`packages/node/test/runtime.test.ts`
-- 创建：`packages/node/test/route-semantics.test.ts`
+- 创建：`packages/typescript/src/handler/index.ts`
+- 创建：`packages/node/src/runtime/create.ts`
+- 创建：`packages/node/src/route/load.ts`
+- 创建：`packages/node/src/health/index.ts`
+- 创建：`packages/node/test/runtime/create.test.ts`
+- 创建：`packages/node/test/route/semantics.test.ts`
 
 - [ ] **步骤 1：先写 Fastify.inject 行为测试**
 
@@ -417,14 +417,14 @@ git commit -m "feat(node): serve manifest routes with fastify"
 ### 任务 9：实现 Go Gateway 模板与 Handler Registry
 
 **文件：**
-- 创建：`packages/go/src/map-go-package.ts`
-- 创建：`packages/go/src/generate-gateway.ts`
+- 创建：`packages/go/src/package/map.ts`
+- 创建：`packages/go/src/gateway/generate.ts`
 - 创建：`packages/go/templates/gateway/main.go`
 - 创建：`packages/go/templates/gateway/registry.go`
 - 创建：`packages/go/templates/gateway/control.go`
-- 创建：`packages/go/test/map-go-package.test.ts`
-- 创建：`packages/go/test/go-gateway.integration.test.ts`
-- 创建：`packages/go/test/route-parity.integration.test.ts`
+- 创建：`packages/go/test/package/map.test.ts`
+- 创建：`packages/go/test/gateway/runtime.integration.test.ts`
+- 创建：`packages/go/test/route/parity.integration.test.ts`
 - 创建：`packages/go/test/control-plane.integration.test.ts`
 - 修改：Go mapping PoC 通过的 fixture 文件
 
@@ -466,13 +466,13 @@ git commit -m "feat(go): generate gateway with in-process handlers"
 ### 任务 10：实现 generation staging 与 last-good 回退
 
 **文件：**
-- 创建：`packages/cli/src/build-generation.ts`
-- 创建：`packages/cli/src/current-generation.ts`
-- 创建：`packages/cli/src/reload-node-generation.ts`
-- 创建：`packages/cli/src/restart-gateway.ts`
-- 创建：`packages/cli/src/rollback-generation.ts`
-- 创建：`packages/cli/test/generation-rollback.test.ts`
-- 创建：`packages/cli/test/artifact-reuse.test.ts`
+- 创建：`packages/cli/src/generation/build.ts`
+- 创建：`packages/cli/src/generation/pointer.ts`
+- 创建：`packages/cli/src/generation/node.ts`
+- 创建：`packages/cli/src/generation/gateway.ts`
+- 创建：`packages/cli/src/generation/rollback.ts`
+- 创建：`packages/cli/test/generation/rollback.test.ts`
+- 创建：`packages/cli/test/build/reuse.test.ts`
 
 - [ ] **步骤 1：写 Node-only 与失败回退测试**
 
@@ -509,18 +509,18 @@ git commit -m "feat(go): generate gateway with in-process handlers"
 - [ ] **步骤 8：提交 generation manager**
 
 ```bash
-git add packages/cli/src/build-generation.ts packages/cli/src/current-generation.ts packages/cli/src/reload-node-generation.ts packages/cli/src/restart-gateway.ts packages/cli/src/rollback-generation.ts packages/cli/test
+git add packages/cli/src/generation/build.ts packages/cli/src/generation/pointer.ts packages/cli/src/generation/node.ts packages/cli/src/generation/gateway.ts packages/cli/src/generation/rollback.ts packages/cli/test
 git commit -m "feat(cli): stage and roll back runtime generations"
 ```
 
 ### 任务 11：实现 Plugin API 与公开 Facade
 
 **文件：**
-- 创建：`packages/plugin/src/plugin.ts`
-- 创建：`packages/plugin/src/resolve-dependencies.ts`
-- 创建：`packages/plugin/test/resolve-dependencies.test.ts`
+- 创建：`packages/plugin/src/plugin/index.ts`
+- 创建：`packages/plugin/src/dependency/resolve.ts`
+- 创建：`packages/plugin/test/dependency/resolve.test.ts`
 - 创建：`packages/polyroute/src/index.ts`
-- 创建：`packages/polyroute/test/public-api.test.ts`
+- 创建：`packages/polyroute/test/api/public.test.ts`
 
 - [ ] **步骤 1：写 Node plugin dependency tests**
 
@@ -556,13 +556,13 @@ git commit -m "feat(plugin): add node plugin registry and facade"
 ### 任务 12：完成 CLI、混合应用与跨平台发布校验
 
 **文件：**
-- 创建：`packages/cli/src/commands/init.ts`
-- 创建：`packages/cli/src/commands/build.ts`
-- 创建：`packages/cli/src/commands/dev.ts`
-- 创建：`packages/cli/src/commands/start.ts`
-- 创建：`packages/cli/src/commands/rollback.ts`
+- 创建：`packages/cli/src/command/init.ts`
+- 创建：`packages/cli/src/command/build.ts`
+- 创建：`packages/cli/src/command/dev.ts`
+- 创建：`packages/cli/src/command/start.ts`
+- 创建：`packages/cli/src/command/rollback.ts`
 - 创建：`packages/cli/src/cli.ts`，作为 `polyroute` bin 的生成入口
-- 创建：`packages/cli/test/commands.test.ts`
+- 创建：`packages/cli/test/command/integration.test.ts`
 - 创建：`fixtures/polyglot-app/polyroute.config.ts`
 - 创建：`fixtures/polyglot-app/src/routes/users/me/route.ts`
 - 创建：`fixtures/polyglot-app/src/routes/users/[id]/route.go`
@@ -570,7 +570,7 @@ git commit -m "feat(plugin): add node plugin registry and facade"
 - 创建：`fixtures/polyglot-app/src/routes/go-health/route.go`
 - 创建：`.github/workflows/ci.yml`
 - 修改：`README.md`
-- 修改：`scripts/verify-packages.mjs`
+- 修改：`scripts/packages/verify.mjs`
 
 - [ ] **步骤 1：写 CLI smoke tests**
 
@@ -598,9 +598,9 @@ TS/ReScript 变化走 Node-only update；Go source/helper/embed/config 变化走
 
 - [ ] **步骤 6：构建与 pack 所有 npm packages**
 
-运行：`pnpm -r test && pnpm -r typecheck && pnpm -r build && node scripts/verify-packages.mjs`
+运行：`pnpm -r test && pnpm -r typecheck && pnpm -r build && node scripts/packages/verify.mjs`
 
-预期：十包均生成 tarball；`scripts/verify-packages.mjs` 在每个 package 工作目录分别调用 `npm pack --dry-run --json` 并断言 Go package 包含 Gateway templates、ReScript package 包含 bindings、fixture secrets/临时 generation/测试私钥未进入任一 tarball。
+预期：十包均生成 tarball；`scripts/packages/verify.mjs` 在每个 package 工作目录分别调用 `npm pack --dry-run --json` 并断言 Go package 包含 Gateway templates、ReScript package 包含 bindings、fixture secrets/临时 generation/测试私钥未进入任一 tarball。
 
 - [ ] **步骤 7：运行 Go 与跨平台 CI**
 
