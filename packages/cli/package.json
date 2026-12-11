@@ -24,9 +24,11 @@
     "@nexusmc/polyroute-core": "workspace:*",
     "@nexusmc/polyroute-go": "workspace:*",
     "@nexusmc/polyroute-node": "workspace:*",
+    "@nexusmc/polyroute-plugin": "workspace:*",
     "@nexusmc/polyroute-rescript": "workspace:*",
     "@nexusmc/polyroute-shared": "workspace:*",
     "@nexusmc/polyroute-typescript": "workspace:*",
+    "acorn": "8.15.0",
     "es-module-lexer": "2.3.2"
   }
 }

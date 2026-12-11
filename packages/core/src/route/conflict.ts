@@ -1,15 +1,17 @@
-import { parseRouteDirectory, type RouteSegment } from './path.js'
+import { parseRoutePattern, type ParsedRoutePattern, type RoutePatternSegment } from './path.js'
 
 export const HTTP_METHODS = Object.freeze(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const)
 export type HttpMethod = (typeof HTTP_METHODS)[number]
 
 export interface RouteRegistration {
   id: string
-  /** Canonical URL pattern, for example /users/:id. */
+  /** Canonical URL pattern, for example /users/:id or /assets/*. */
   path: string
   methods: readonly HttpMethod[]
   /** Non-empty project-relative source path required for build diagnostics. */
   source: string
+  /** Runtime ownership is optional for compatibility with legacy callers. */
+  runtime?: 'go' | 'node'
 }
 
 export interface RouteConflict {
@@ -21,42 +23,26 @@ export interface RouteConflict {
   routeIds: [string, string]
 }
 
-interface ParsedPattern {
-  segments: RouteSegment[]
-  trailingSlash: boolean
-}
-
-function parsePattern(path: string): ParsedPattern {
-  if (!path.startsWith('/') || path.startsWith('//')) {
-    throw new Error(`Invalid route path ${JSON.stringify(path)}: expected one leading slash`)
-  }
-  if (path === '/') return { segments: [], trailingSlash: false }
-
-  const trailingSlash = path.endsWith('/')
-  const body = path.slice(1, trailingSlash ? -1 : undefined)
-  if (/[\[\]]/.test(body)) throw new Error(`Invalid route path ${JSON.stringify(path)}: use :name parameters`)
-  const directory = body.split('/').map((segment) => segment.startsWith(':') ? `[${segment.slice(1)}]` : segment).join('/')
-  return { segments: parseRouteDirectory(directory).segments, trailingSlash }
-}
-
-function canonicalPath(pattern: ParsedPattern): string {
-  const path = '/' + pattern.segments.map((segment) => segment.kind === 'static' ? segment.value : ':param').join('/')
+function canonicalPath(pattern: ParsedRoutePattern): string {
+  const path = '/' + pattern.segments.map((segment) => {
+    if (segment.kind === 'static') return segment.value
+    if (segment.kind === 'param') return ':param'
+    return '*'
+  }).join('/')
   return path + (pattern.trailingSlash ? '/' : '')
 }
 
-/**
- * Compares full patterns from left to right. At the first differing segment,
- * a static segment precedes a parameter, including crossing patterns such as
- * /users/:id and /:group/me. Only fully matching routes are candidates.
- */
 export function compareRouteSpecificity(left: { path: string }, right: { path: string }): number {
-  const a = parsePattern(left.path)
-  const b = parsePattern(right.path)
+  const a = parseRoutePattern(left.path)
+  const b = parseRoutePattern(right.path)
   const length = Math.min(a.segments.length, b.segments.length)
   for (let index = 0; index < length; index++) {
     const first = a.segments[index]!
     const second = b.segments[index]!
-    if (first.kind !== second.kind) return first.kind === 'static' ? -1 : 1
+    if (first.kind !== second.kind) {
+      const rank = { static: 0, param: 1, wildcard: 2 } as const
+      return rank[first.kind] - rank[second.kind]
+    }
     if (first.kind === 'static' && second.kind === 'static' && first.value !== second.value) {
       return first.value < second.value ? -1 : 1
     }
@@ -66,9 +52,79 @@ export function compareRouteSpecificity(left: { path: string }, right: { path: s
   return 0
 }
 
+function fixedLength(pattern: ParsedRoutePattern): number {
+  return pattern.segments.at(-1)?.kind === 'wildcard' ? pattern.segments.length - 1 : pattern.segments.length
+}
+
+function compatibleSegments(left: RoutePatternSegment, right: RoutePatternSegment): boolean {
+  return left.kind !== 'static' || right.kind !== 'static' || left.value === right.value
+}
+
+function patternsIntersect(left: ParsedRoutePattern, right: ParsedRoutePattern): boolean {
+  const leftWildcard = left.segments.at(-1)?.kind === 'wildcard'
+  const rightWildcard = right.segments.at(-1)?.kind === 'wildcard'
+  if (!leftWildcard && !rightWildcard) {
+    return left.trailingSlash === right.trailingSlash && left.segments.length === right.segments.length
+      && left.segments.every((segment, index) => compatibleSegments(segment, right.segments[index]!))
+  }
+  if (!leftWildcard && left.segments.length <= fixedLength(right)) return false
+  if (!rightWildcard && right.segments.length <= fixedLength(left)) return false
+  const overlapLength = Math.min(fixedLength(left), fixedLength(right))
+  for (let index = 0; index < overlapLength; index++) {
+    if (!compatibleSegments(left.segments[index]!, right.segments[index]!)) return false
+  }
+  return true
+}
+
+function patternIsSubset(candidate: ParsedRoutePattern, container: ParsedRoutePattern): boolean {
+  const containerWildcard = container.segments.at(-1)?.kind === 'wildcard'
+  const candidateWildcard = candidate.segments.at(-1)?.kind === 'wildcard'
+  if (!containerWildcard) {
+    if (candidateWildcard || candidate.trailingSlash !== container.trailingSlash
+      || candidate.segments.length !== container.segments.length) return false
+    return candidate.segments.every((segment, index) => {
+      const expected = container.segments[index]!
+      return expected.kind !== 'static' || (segment.kind === 'static' && segment.value === expected.value)
+    })
+  }
+  const containerPrefix = fixedLength(container)
+  if (candidateWildcard) {
+    if (fixedLength(candidate) < containerPrefix) return false
+  } else if (candidate.segments.length <= containerPrefix) return false
+  return container.segments.slice(0, containerPrefix).every((expected, index) => {
+    const actual = candidate.segments[index]!
+    return expected.kind !== 'static' || (actual.kind === 'static' && actual.value === expected.value)
+  })
+}
+
+function effectiveMethods(methods: readonly HttpMethod[]): Set<HttpMethod> {
+  const result = new Set(methods)
+  if (result.has('GET')) result.add('HEAD')
+  return result
+}
+
+function crossRuntimeConflict(
+  left: RouteRegistration,
+  leftPath: ParsedRoutePattern,
+  right: RouteRegistration,
+  rightPath: ParsedRoutePattern,
+): boolean {
+  if (!patternsIntersect(leftPath, rightPath)) return false
+  const hasDeclaredMethodOverlap = left.methods.some((method) => right.methods.includes(method))
+  const goRoute = left.runtime === 'go' ? left : right
+  const nodeRoute = left.runtime === 'node' ? left : right
+  const nodeHeadShadowsGoGet = nodeRoute.methods.includes('HEAD') && goRoute.methods.includes('GET')
+  if (!hasDeclaredMethodOverlap && !nodeHeadShadowsGoGet) return false
+  const leftSubset = patternIsSubset(leftPath, rightPath)
+  const rightSubset = patternIsSubset(rightPath, leftPath)
+  if (leftSubset && !rightSubset) return left.runtime === 'node'
+  if (rightSubset && !leftSubset) return right.runtime === 'node'
+  return true
+}
+
 /** Checks method/pattern registrations; one Route ID can expose several methods of the same path. */
 export function validateRouteSet(routes: readonly RouteRegistration[]): RouteConflict[] {
-  const registrations = new Map<string, RouteRegistration[]>()
+  const registrations: { route: RouteRegistration; pattern: ParsedRoutePattern; canonical: string }[] = []
   const pathById = new Map<string, string>()
   const conflicts: RouteConflict[] = []
 
@@ -77,11 +133,15 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
     if (typeof source !== 'string' || source.trim().length === 0) {
       throw new Error(`Invalid route ${JSON.stringify(route.id)}: source must be a non-empty source path`)
     }
-    let path: string
+    let pattern: ParsedRoutePattern
     try {
-      path = canonicalPath(parsePattern(route.path))
+      pattern = parseRoutePattern(route.path)
     } catch (error) {
       throw new Error(`Invalid route from ${JSON.stringify(source)}: ${(error as Error).message}`, { cause: error })
+    }
+    const path = canonicalPath(pattern)
+    if (['/livez', '/readyz', '/__polyroute/ready'].includes(route.path)) {
+      throw new Error('Invalid route from ' + JSON.stringify(source) + ': path ' + JSON.stringify(route.path) + ' is reserved by the Gateway')
     }
     const priorPath = pathById.get(route.id)
     if (priorPath !== undefined && priorPath !== route.path) {
@@ -89,6 +149,7 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
     }
     pathById.set(route.id, route.path)
     const methods = new Set<HttpMethod>()
+    const registration = { route, pattern, canonical: path }
     for (const method of route.methods) {
       if (!HTTP_METHODS.includes(method)) {
         throw new Error(`Unsupported HTTP method ${JSON.stringify(method)} from ${JSON.stringify(source)}`)
@@ -101,17 +162,29 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
         continue
       }
       methods.add(method)
-      const key = JSON.stringify([method, path])
-      const priors = registrations.get(key) ?? []
-      for (const prior of priors) {
+    }
+    for (const prior of registrations) {
+      if (route.runtime !== undefined && prior.route.runtime !== undefined && route.runtime !== prior.route.runtime) {
+        if (crossRuntimeConflict(route, pattern, prior.route, prior.pattern)) {
+          const method = ([...effectiveMethods(route.methods)].find((candidate) => effectiveMethods(prior.route.methods).has(candidate)))!
+          conflicts.push({
+            kind: 'route-collision', method, canonicalPath: path,
+            sources: [prior.route.source, source], routeIds: [prior.route.id, route.id],
+          })
+        }
+        continue
+      }
+      const overlap = route.methods.some((method) => prior.route.methods.includes(method))
+      const sameStructure = canonicalPath(pattern) === prior.canonical
+      if (overlap && sameStructure) {
+        const method = route.methods.find((candidate) => prior.route.methods.includes(candidate))!
         conflicts.push({
           kind: 'route-collision', method, canonicalPath: path,
-          sources: [prior.source, source], routeIds: [prior.id, route.id],
+          sources: [prior.route.source, source], routeIds: [prior.route.id, route.id],
         })
       }
-      priors.push(route)
-      registrations.set(key, priors)
     }
+    registrations.push(registration)
   }
   return conflicts
 }

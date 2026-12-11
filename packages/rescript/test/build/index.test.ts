@@ -93,6 +93,22 @@ it('preserves original source locations from compiler failure', async () => {
   await expect(adapter.buildReScript(options)).rejects.toThrow(/route_UsersRoute\.res:1:.*expecting: string/s)
 }, 30_000)
 
+it('rejects a route module name that conflicts with another actually compiled source', async () => {
+  const options = await setup()
+  await writeFile(join(projectRoot, 'src/UsersRoute.res'), 'let label = "other"')
+  await expect(adapter.buildReScript(options)).rejects.toThrow(/route_UsersRoute\.res.*UsersRoute\.res/s)
+}, 30_000)
+
+it('ignores unrelated ReScript files excluded from the compiler project', async () => {
+  const options = await setup()
+  await mkdir(join(projectRoot, 'uncompiled'))
+  await writeFile(join(projectRoot, 'uncompiled/UsersRoute.res'), 'invalid ReScript')
+  await writeFile(join(projectRoot, 'uncompiled/route.res'), 'invalid ReScript')
+  const result = await adapter.buildReScript(options)
+  expect(result.entries.get(users)).toBe('src/routes/users/route_UsersRoute.route.mjs')
+  expect(result.inputFiles).not.toContain('uncompiled/UsersRoute.res')
+}, 30_000)
+
 it('rejects a route omitted from the compiler project even if its expected output exists', async () => {
   const options = await setup({ sources: [{ dir: 'src', subdirs: [{ dir: 'routes/posts' }] }] })
   await writeFile(join(projectRoot, 'src/routes/users/route_UsersRoute.route.mjs'), 'export const get = () => "stale"')

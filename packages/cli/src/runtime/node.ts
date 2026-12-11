@@ -1,11 +1,18 @@
+import { readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { startRuntime } from '@nexusmc/polyroute-node'
+import { loadPluginModules, validatePluginDescriptors } from '@nexusmc/polyroute-plugin'
 
-const [manifestPath, expectedNodeArtifactId] = process.argv.slice(2)
+const [manifestPath, expectedNodeArtifactId, pluginsArgument] = process.argv.slice(2)
 const token = process.env.POLYROUTE_NODE_TOKEN
 if (!manifestPath || !expectedNodeArtifactId || !token || !process.send) throw new Error('Invalid Node Runtime launch')
 delete process.env.POLYROUTE_NODE_TOKEN
 
-const { runtime, endpoint } = await startRuntime({ manifestPath, expectedNodeArtifactId, token })
+const generationRoot = dirname(manifestPath)
+const pluginsPath = pluginsArgument ?? join(generationRoot, 'node', 'plugins.json')
+const descriptors = validatePluginDescriptors(JSON.parse(await readFile(pluginsPath, 'utf8')))
+const plugins = await loadPluginModules(descriptors, process.cwd(), generationRoot)
+const { runtime, endpoint } = await startRuntime({ manifestPath, expectedNodeArtifactId, token, plugins })
 const close = () => { void runtime.close().catch((error: unknown) => { console.error(error); process.exitCode = 1 }) }
 process.once('disconnect', close)
 process.once('SIGINT', close)

@@ -7,7 +7,8 @@ import { createGenerationManager, loadGeneration } from '../../src/generation/bu
 import { readConfig } from '../../src/config/index.js'
 
 vi.mock('@nexusmc/polyroute-autoload', () => ({ scanRoutes: async () => [], toBuildDescriptors: vi.fn() }))
-vi.mock('@nexusmc/polyroute-go', () => ({
+vi.mock('@nexusmc/polyroute-go', async importOriginal => ({
+  ...await importOriginal<typeof import('@nexusmc/polyroute-go')>(),
   identifyGateway: async () => ({ gatewayArtifactId: 'gateway-a', goRegistryId: 'registry-a' }),
   buildGateway: vi.fn(), createGoHandlerKey: vi.fn(),
 }))
@@ -100,4 +101,39 @@ it('detects deletion and restoration of non-code dependency resources', async ()
   await writeFile(join(root, path), '{"value":2}')
   const restored = await fingerprint()
   expect(new Set([original.node, missing.node, restored.node]).size).toBe(3)
+})
+
+it('tracks plugin include trees as Node inputs without changing the Gateway fingerprint', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'polyroute-plugin-assets-'))
+  roots.push(root)
+  await mkdir(join(root, 'public'), { recursive: true })
+  await writeFile(join(root, 'public/index.html'), '<main>one</main>')
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({
+    plugins: [{
+      name: 'static',
+      module: '@fastify/static',
+      options: { root: 'public', prefix: '/assets/' },
+      routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
+      includes: { root: 'public' },
+    }],
+  }))
+  const config = await readConfig(root)
+  const manager = createGenerationManager({ buildRoot: join(root, '.polyroute/builds'), pointerPath: join(root, '.polyroute/current.json') })
+  const generation = await manager.stage({
+    manifest: {
+      manifestVersion: 1, generationId: 'gen-plugin-assets', gatewayArtifactId: 'gateway-a',
+      nodeArtifactId: 'node-a', goRegistryId: 'registry-a', routes: [],
+    },
+    files: [],
+  })
+  const fingerprint = () => buildInputFingerprints(root, config, generation, 'test-go')
+  const initial = await fingerprint()
+  await writeFile(join(root, 'public/index.html'), '<main>two</main>')
+  const edited = await fingerprint()
+  await writeFile(join(root, 'public/site.css'), 'body{color:red}')
+  const added = await fingerprint()
+
+  expect(edited.node).not.toBe(initial.node)
+  expect(added.node).not.toBe(edited.node)
+  expect(added.gateway).toBe(initial.gateway)
 })

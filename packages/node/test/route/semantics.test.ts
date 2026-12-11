@@ -32,7 +32,9 @@ describe('Fastify route semantics', () => {
     expect(explicit.headers['x-executed-handler']).toBe('explicit-head')
     expect(explicit.body).toBe('')
     const shared = await runtime.inject({ method: 'HEAD', url: '/shared/a', headers: headers('node-shared', { id: 'a' }) })
-    expect(shared.statusCode).toBe(502)
+    expect(shared.statusCode).toBe(405)
+    expect(shared.headers.allow).toBe('GET, HEAD')
+    expect(shared.headers['x-polyroute-node-miss']).toBe('1')
     expect(shared.headers['x-executed-handler']).toBeUndefined()
   })
 
@@ -74,10 +76,10 @@ describe('Fastify route semantics', () => {
     expect(explicit.headers['x-executed-handler']).toBe('options')
     for (const method of ['OPTIONS', 'POST'] as const) {
       const unknown = await runtime.inject({ method, url: '/get', headers: { [NODE_TOKEN_HEADER]: token } })
-      expect(unknown.statusCode).toBe(404)
-      expect(unknown.headers.allow).toBeUndefined()
-    }
-  })
+      expect(unknown.statusCode).toBe(405)
+      expect(unknown.headers.allow).toBe('GET, HEAD')
+      expect(unknown.headers['x-polyroute-node-miss']).toBe('1')
+    }  })
 
   it('matches once-decoded path segments and preserves the original HTTP target', async ({ onTestFinished }) => {
     const fixture = await generation([

@@ -26,12 +26,13 @@ async function fixture(files: Record<string, string>) {
 describe('route discovery', () => {
   it('discovers all three languages, with static segments before parameters', async () => {
     const options = await fixture({
-      'src/routes/users/me/route.ts': `// export function FAKE() {}
+      'src/routes/users/me/route.go': goHandler,
+      'src/routes/users/[id]/route.ts': `// export function FAKE() {}
         const get = () => 'export const FAKE = true'
         export { get as GET }
         export type { Handler } from '../helper.js'
         export async function PUT() {}`,
-      'src/routes/users/[id]/route.go': goHandler + `
+      'src/routes/groups/[id]/route.go': goHandler + `
         // func FAKE() {}
         type Helpers struct{}
         func (Helpers) POST() {}
@@ -49,12 +50,27 @@ describe('route discovery', () => {
     })
     const routes = await scanRoutes({ ...options, routesDir: 'src/routes' })
     expect(routes.map(({ id: _id, ...route }) => route)).toEqual([
+      { path: '/groups/:id', source: 'src/routes/groups/[id]/route.go', language: 'go', methods: ['GET'], exports: { GET: 'GET' }, packageName: 'account' },
       { path: '/posts', source: 'src/routes/posts/route_PostsRoute.res', language: 'rescript', methods: ['GET', 'POST'], exports: { GET: 'get', POST: 'post' } },
-      { path: '/users/me', source: 'src/routes/users/me/route.ts', language: 'typescript', methods: ['GET', 'PUT'], exports: { GET: 'GET', PUT: 'PUT' } },
-      { path: '/users/:id', source: 'src/routes/users/[id]/route.go', language: 'go', methods: ['GET'], exports: { GET: 'GET' }, packageName: 'account' },
+      { path: '/users/me', source: 'src/routes/users/me/route.go', language: 'go', methods: ['GET'], exports: { GET: 'GET' }, packageName: 'account' },
+      { path: '/users/:id', source: 'src/routes/users/[id]/route.ts', language: 'typescript', methods: ['GET', 'PUT'], exports: { GET: 'GET', PUT: 'PUT' } },
     ])
-    expect(new Set(routes.map((route) => route.id)).size).toBe(3)
+    expect(new Set(routes.map((route) => route.id)).size).toBe(4)
     expect(await scanRoutes({ ...options, routesDir: 'src/routes' })).toEqual(routes)
+  })
+
+  it('maps underscore directories when routeParams is enabled', async () => {
+    const options = await fixture({ 'src/routes/users/_id/route.ts': tsHandler })
+    expect(await scanRoutes({ ...options, routeParams: true })).toMatchObject([{ path: '/users/:id' }])
+    expect(await scanRoutes(options)).toMatchObject([{ path: '/users/_id' }])
+  })
+
+  it('rejects a Node static route shadowed by a Go parameter route', async () => {
+    const options = await fixture({
+      'src/routes/users/me/route.ts': tsHandler,
+      'src/routes/users/[id]/route.go': goHandler,
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/GET \/users\/:param route collision.*route\.ts.*route\.go/i)
   })
 
   it('reports both project-relative sources in a same-method parameter conflict', async () => {
@@ -127,7 +143,7 @@ describe('route discovery', () => {
     await expect(scanRoutes(options)).rejects.toThrow(/route_<UniqueModuleName>\.res/)
   })
 
-  it.each(['src/routes/other/route_Posts.res', 'src/shared/Posts.res', 'src/shared/Route_Posts.res'])(
+  it.each(['src/routes/other/route_Posts.res', 'src/routes/shared/Posts.res', 'src/routes/shared/Route_Posts.res'])(
     'reports both sources when a ReScript module collides with %s', async (secondSource) => {
       const options = await fixture({
         'src/routes/posts/route_Posts.res': rescriptHandler,
@@ -143,6 +159,25 @@ describe('route discovery', () => {
   it('identifies the source file of an invalid directory parameter', async () => {
     const options = await fixture({ 'src/routes/[bad-id]/route.ts': tsHandler })
     await expect(scanRoutes(options)).rejects.toThrow(/src\/routes\/\[bad-id\]\/route\.ts.*parameter/)
+  })
+
+  it('ignores unrelated invalid ReScript modules and links outside the route tree', async () => {
+    const options = await fixture({
+      'src/routes/health/route.ts': tsHandler,
+      'uncompiled/route.res': rescriptHandler,
+      'uncompiled/route_bad.res': rescriptHandler,
+    })
+    const outside = await fixture({ 'route.ts': 'invalid route' })
+    await symlink(outside.projectRoot, join(options.projectRoot, 'unrelated'), 'junction')
+    await expect(scanRoutes(options)).resolves.toMatchObject([{ path: '/health' }])
+  })
+
+  it('defers non-route-tree module validation to the ReScript compiler adapter', async () => {
+    const options = await fixture({
+      'src/routes/posts/route_Posts.res': rescriptHandler,
+      'uncompiled/Posts.res': rescriptHandler,
+    })
+    await expect(scanRoutes(options)).resolves.toMatchObject([{ path: '/posts' }])
   })
 })
 

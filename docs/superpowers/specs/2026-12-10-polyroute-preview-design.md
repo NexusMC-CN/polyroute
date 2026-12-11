@@ -1,5 +1,7 @@
 # PolyRoute 三语言预览版设计规格
 
+> 路由所有权、Fastify 插件和动态目录约定已由 2026-12-11-fastify-native-routing-design.md 更新。本文件其余部分保留预览版基础架构约束。
+
 **状态：** 设计基线已由用户确认；ReScript 源码映射以 PoC 结果作为首版验收门槛。
 
 **目标：** 发布一个可在同一应用中运行 TypeScript、ReScript 和 Go API 路由的 PolyRoute 预览版，并为全部路由提供统一发现、冲突检查、构建描述、运行期分发和失败回退。
@@ -45,13 +47,13 @@ CLI 为 Node Runtime 绑定 loopback 地址和随机启动令牌；外部请求�
 
 CLI 另为 Gateway 配置独立的 loopback control listener 和随机控制令牌。`@nexusmc/polyroute-shared` 定义 reload 消息：候选 `generationId`、Manifest 相对路径、`nodeArtifactId`、`goRegistryId`、候选 Node endpoint 和 Node token。Gateway 校验来源地址、控制令牌、Manifest schema、构建目录 containment、`goRegistryId` 和 Node readiness，再构建候选路由表并原子切换。成功响应返回实际启用的 `generationId` 与 Artifact ID；校验失败时旧路由表不变。Gateway 进程自行 health check 时使用启动参数提供的控制 listener 配置，不读取外部可伪造 Header。
 
-Gateway 是公开路由的权威选择器，选中目标 Node route 后向 Fastify 转发原始 Method/URL，并在删除所有同名外部 Header 后注入随机 Node token、预期 Route ID 和 Gateway 已解码的 params。Node Runtime 使用自身的 Fastify pattern 对相同 Manifest 再匹配；若匹配 Route ID 或 params 与 Gateway 选择不同，返回内部不匹配错误，Gateway 对外返回 502 并记录两侧 Route ID，不尝试其它 Handler。
+Gateway 只匹配 Go route；若未命中 Go 有效 method/path，则删除外部伪造的 PolyRoute 内部 Header，注入 Node token 后把原始请求交给 Fastify。Fastify 自己选择 TypeScript、ReScript、应用和插件路由。Node 返回 404/405 或 Handler 错误后不回退到 Go。只有 Fastify 的 router miss marker 可让 Gateway 将 Go 可用 method 与 Fastify Allow 合并。
 
 Go Handler 编译为 Gateway 二进制的一部分，通过生成的 Go 注册函数绑定 `handlerKey`。不会有独立 Go worker，也不会为单个请求启动子进程。Gateway 使用自己的监听器提供唯一公开端口。
 
 ## 4. 路由规则
 
-Route Scanner 将 `src/routes` 下的源码文件转换为规范化路径。首版语法限定为静态段及单段动态目录 `[name]`，例如 `users/[id]/route.go` 映射为 `/users/:id`。Catch-all、可选段、正则段和路由级前缀变换暂不进入首版。
+Route Scanner 将 src/routes 下的源码文件转换为规范化路径。静态段及 [name] 单段动态目录映射到 Fastify :name；显式启用 routeParams 后兼容 Autoload 的 _name 目录。Go 路由仍只支持单段动态目录；插件 routes 可声明 Fastify 原生末尾 wildcard。Next.js 方括号 catch-all 目录不属于 PolyRoute 目录规范。
 
 文件名不额外携带语言前缀，语言由扩展名/Adapter 判定。TypeScript 与 Go 使用目录中的 `route.ts` / `route.go`；ReScript 通过 PoC 验证的 `route.res` 投影识别。若重复 `route.res` 的投影失败，ReScript Adapter 只接受 `route_<UniqueModuleName>.res`；`UniqueModuleName` 在整个 ReScript project 内唯一且以大写字母开头，该文件所在目录仍单独决定 URL 路径。
 
@@ -66,11 +68,11 @@ Route Scanner 将 `src/routes` 下的源码文件转换为规范化路径。首�
 - `GET` 可用于 `HEAD`；显式 `HEAD` Handler 优先；`HEAD` 响应不包含 Body。
 - `OPTIONS` 只由显式 `OPTIONS` Handler 处理；首版不生成通配 OPTIONS 响应。
 - URL path segment 按 UTF-8 percent-decode 一次；query string 不参与路径匹配。非法百分号编码、编码 `/` 或 `\\`、解码后完整 `.` / `..` segment 返回 400；`%252F` 只解码一层，不能被第二次作为分隔符处理。
-- 规范化后尾斜线仍有意义，例如 `/users` 与 `/users/` 是不同路径。Go Gateway 和 Fastify 使用同一组 conformance fixtures；Go Gateway 依据 Manifest 选定目标 Route ID/params，Node Runtime 回报的 Fastify Route ID/params 必须相同。
+- 规范化后尾斜线仍有意义，例如 /users 与 /users/ 是不同路径；Gateway 的 Go matcher 和 Fastify 使用共同的 conformance fixtures，但 Node 请求只由 Fastify 选择 Route ID/params。
 
-`HEAD` fallback 由 Gateway 路由表显式选择 GET Handler；Fastify 自动 HEAD 暴露关闭后，Node adapter 为 GET Handler 注册一个 HEAD alias，除非已声明显式 HEAD Handler。Go Gateway 也将 HEAD 选到 GET `handlerKey`，并用 suppressing `ResponseWriter` 丢弃响应 Body。两种 Runtime 均保留原始外部 Method=`HEAD`。
+Go Gateway 只在 Go GET Handler 上实现 HEAD fallback：选中 Go GET 时用 suppressing ResponseWriter 丢弃响应 Body；显式 Go HEAD 优先。Node GET 的 HEAD 行为及 route 优先级由 Fastify 原生处理。两边保留外部 Method=HEAD。
 
-Gateway 依据 Manifest 判定公开路由和目标 Runtime；Fastify 对 Node 路由也按相同的静态/动态定义注册。集成测试逐请求比较选中的 Route ID、参数、方法、状态码与约定 Header。出现匹配偏差时拒绝发布该构建，不做跨语言 fallback。
+Gateway 仅依据 Manifest 匹配 Go 路由；未命中时 Fastify 自己匹配 Node 路由。Core 构建检查禁止更具体或同等优先的 Node 路由被 Go pattern 遮蔽；Go 更具体 pattern 可以优先于 Node fallback。双方使用共同的 HTTP conformance fixtures 验证静态、参数、wildcard、HEAD、405/Allow 和 URL 编码行为。
 
 ## 5. 源码映射与构建契约
 
@@ -150,7 +152,7 @@ Gateway 为请求生成唯一 `requestId`，外部相同名称的内部 Header �
 
 ## 9. 插件边界
 
-路由必须在构建期进入 Manifest。Node 插件只能在 Node Runtime 启动时静态注册 Fastify hooks/decorators/服务和作用域路由组；首版不允许插件在 Gateway readiness 后添加 Manifest 之外的公开 Route。插件的依赖图只作用于 Node Runtime。Go Middleware 维持原生 `net/http` Handler 包装；不伪造全语言统一 Hook API。
+Node 插件以原生 Fastify plugin 签名通过 fastify.register 加载，保留 Fastify 顺序、scope、decorators、hooks 和依赖机制。新增公开 routes 必须静态声明在 Manifest，Runtime 通过 onRoute 对账。配置声明的 include 文件和目录被复制到不可变 Node generation，支持 @fastify/autoload 和 @fastify/static 的目录/资源输入与 rollback。插件兼容受其 Fastify/Node/peer dependency 前提约束。Go Middleware 维持原生 net/http Handler 包装。
 
 ## 10. 质量门槛
 

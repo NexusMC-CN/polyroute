@@ -4,11 +4,16 @@ import { assertUniqueRouteIds, routeIdPattern } from './id.js'
 
 export type RuntimeRoute = RouteBase & (
   | {
-      language: Extract<RouteBuildDescriptor, { runtime: 'node' }>['language']
+      language: Extract<RouteBuildDescriptor, { language: 'typescript' | 'rescript' }>['language']
       runtime: 'node'
       /** Forward-slash JavaScript artifact path relative to the generation directory. */
       entry: string
       exportName: string
+    }
+  | {
+      language: 'plugin'
+      runtime: 'node'
+      pluginName: string
     }
   | {
       language: 'go'
@@ -66,6 +71,13 @@ const nodeRoute = objectSchema({
   exportName: nonEmpty,
 })
 
+const pluginRoute = objectSchema({
+  ...routeBase,
+  language: { const: 'plugin' },
+  runtime: { const: 'node' },
+  pluginName: { ...nonEmpty, pattern: '\\S' },
+})
+
 const goRoute = objectSchema({
   ...routeBase,
   language: { const: 'go' },
@@ -82,7 +94,7 @@ export const routeManifestSchema = {
     gatewayArtifactId: nonBlank,
     nodeArtifactId: nonBlank,
     goRegistryId: nonBlank,
-    routes: { type: 'array', items: { oneOf: [nodeRoute, goRoute] } },
+    routes: { type: 'array', items: { oneOf: [nodeRoute, goRoute, pluginRoute] } },
   }),
 }
 
@@ -107,7 +119,7 @@ function schemaError(schema: Schema, value: unknown, at: string): string | undef
     const selected = schema.oneOf.find((variant) => !schemaError(variant.properties.language!, language, 'language'))
     return selected
       ? schemaError(selected, value, at)
-      : `${at}.language must be typescript, rescript, or go`
+      : `${at}.language must be typescript, rescript, go, or plugin`
   }
   switch (schema.type) {
     case 'string':
@@ -149,6 +161,8 @@ export function parseManifest(value: unknown, expected: ManifestExpectations = {
   }
 
   assertUniqueRouteIds(manifest.routes.map(({ id, source, language }) => ({ id, sourceFile: source, language })))
+  const goWildcard = manifest.routes.find((route) => route.runtime === 'go' && route.path.split('/').includes('*'))
+  if (goWildcard) throw new Error(`Manifest route path for ${JSON.stringify(goWildcard.id)} uses a wildcard unsupported by Go`)
   let conflicts: ReturnType<typeof validateRouteSet>
   try {
     conflicts = validateRouteSet(manifest.routes.map((route) => ({ ...route, methods: [route.method] })))

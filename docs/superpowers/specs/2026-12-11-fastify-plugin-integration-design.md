@@ -1,5 +1,7 @@
 # PolyRoute Fastify 插件集成设计
 
+> `2026-12-11-fastify-native-routing-design.md` supersedes this draft on Gateway/Node routing ownership and plugin routing behavior. Current contract: Go Gateway matches only Go routes; Fastify matches all Node and plugin routes; Node 404 never falls back to Go.
+
 ## 背景与目标
 
 PolyRoute Node Runtime 已经使用 Fastify，但现有 `PolyRoutePlugin.register(context)` 是一个自定义的精简接口：hooks 与 decorators 直接写到同一个 Fastify instance 上，CLI 配置没有插件入口，Node 子进程也没有加载应用插件。因此它既没有原生 `fastify.register()` 行为，也没有真实 Fastify encapsulation。

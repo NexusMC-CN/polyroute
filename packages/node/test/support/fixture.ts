@@ -39,6 +39,7 @@ export function handler(request, reply) {
     method: request.method,
     params: request.params,
     query: request.query,
+    routeId: request.routeOptions.config.polyrouteRouteId,
     originalUrl: request.originalUrl,
   })
 }

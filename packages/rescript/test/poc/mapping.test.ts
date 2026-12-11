@@ -299,7 +299,7 @@ describe('ReScript 12.3.1 mapping PoC (real compiler)', () => {
     expect(await Promise.all([usersEntry, postsEntry, 'src/Shared.res.mjs'].map(path => readFile(join(project, path), 'utf8')))).toEqual(incrementalEntries)
     expect((await loadRoutes(project)).values).toEqual(['shared-v2:users-js-v2', 'shared-v2:posts-resource-v2:posts-template-v2'])
     console.log(JSON.stringify({ artifactIds: { initial: firstId, shared: sharedId, js: jsId, resource: resourceId, text: textId }, sharedBuild: sharedChanged.output.trim(), jsBuild: jsChanged.output.trim(), resourceBuild: resourceChanged.output.trim(), textBuild: textChanged.output.trim() }))
-  })
+  }, 120_000)
 
   it('reports the original unique-name source location and keeps the staged last-good artifact runnable', async () => {
     const project = await supportedProject()

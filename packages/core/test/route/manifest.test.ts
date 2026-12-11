@@ -10,6 +10,10 @@ const go: RuntimeRoute = {
   id: 'user', path: '/users/:id', method: 'GET', source: 'go/users/route.go',
   language: 'go', runtime: 'go', handlerKey: 'handler_1234',
 }
+const plugin: RuntimeRoute = {
+  id: 'files', path: '/files/*', method: 'GET', source: 'polyroute.config.mjs',
+  language: 'plugin', runtime: 'node', pluginName: 'files-plugin',
+}
 const manifest = {
   manifestVersion: 1,
   generationId: 'gen-a',
@@ -20,6 +24,27 @@ const manifest = {
 } as const
 
 describe('RouteManifest', () => {
+  it('round trips a plugin wildcard declaration without handler module fields', () => {
+    const descriptor: RouteBuildDescriptor = plugin
+    const input = { ...manifest, routes: [descriptor, go] }
+    expect(core.parseManifest(JSON.parse(JSON.stringify(input)))).toEqual(input)
+  })
+
+  it.each([
+    [{ ...plugin, runtime: 'go' }, /runtime/],
+    [{ ...plugin, pluginName: '  ' }, /pluginName/],
+    [{ ...plugin, pluginName: undefined }, /pluginName/],
+    [{ ...plugin, entry: 'node/files.js' }, /entry/],
+    [{ ...plugin, exportName: 'GET' }, /exportName/],
+  ])('rejects an invalid plugin declaration (%j)', (route, error) => {
+    expect(() => core.parseManifest({ ...manifest, routes: [route] })).toThrow(error)
+  })
+
+  it('checks plugin declarations against overlapping Go effective methods', () => {
+    const head = { ...plugin, path: '/users/me', method: 'HEAD' }
+    expect(() => core.parseManifest({ ...manifest, routes: [go, head] })).toThrow(/HEAD.*\/users\/me.*go\/users\/route\.go.*polyroute\.config\.mjs/)
+  })
+
   it('round trips all runtime variants and keeps Go build metadata out of its runtime contract', () => {
     const { handlerKey, ...base } = go
     const goDescriptor: RouteBuildDescriptor = {
@@ -166,5 +191,11 @@ describe('build identities', () => {
     const reversed = Object.fromEntries(Object.entries(go).reverse()) as RuntimeRoute
     expect(core.deriveGenerationId({ ...ids, routes: [reversed, node] })).toBe(expected)
     expect(core.deriveGenerationId({ ...ids, routes: [go, { ...node, method: 'HEAD' }] })).not.toBe(expected)
+  })
+
+  it('includes a route declaration’s plugin association in the generation ID', () => {
+    const ids = deriveBuild()
+    expect(core.deriveGenerationId({ ...ids, routes: [plugin] }))
+      .not.toBe(core.deriveGenerationId({ ...ids, routes: [{ ...plugin, pluginName: 'other-plugin' }] }))
   })
 })

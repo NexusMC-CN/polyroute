@@ -1,5 +1,7 @@
 # PolyRoute 构建管线安全设计
 
+> 2026-12-11：本设计已落地，包含实际编译范围验证、独立 staging、静态 CommonJS 闭包和 Gateway limits；回归证据见 docs/progress.md。下文背景描述加固前状态。
+
 ## 背景与范围
 
 当前源码仍有三个可复现的边界问题：路由扫描遍历整个应用后才筛选 `routesDir`；Go generated package 依赖正常返回路径中的 `finally` 清理，进程被强制终止后固定目标路径会挡住下一次构建；Node artifact closure 追踪 ESM 静态模块导入和字面量 `new URL(..., import.meta.url)`，但不发现 CommonJS 相对 `require()`。Gateway 的请求体限制 1 MiB、请求处理 deadline 30 秒，目前是硬编码值。

@@ -121,6 +121,7 @@ func checkNode(state *runtimeState) error {
 		return err
 	}
 	request.Header.Set("x-polyroute-node-token", state.nodeToken)
+	request.Header.Set("x-polyroute-node-probe", "1")
 	client := http.Client{Timeout: 2 * time.Second}
 	response, err := client.Do(request)
 	if err != nil {

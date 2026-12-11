@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import * as core from '@nexusmc/polyroute-core'
 
 describe('parseRouteDirectory', () => {
+  it('maps underscore directories only when routeParams is enabled', () => {
+    expect(core.parseRouteDirectory('users/_id', { routeParams: true }).path).toBe('/users/:id')
+    expect(core.parseRouteDirectory('users/_id').path).toBe('/users/_id')
+    expect(core.parseRouteDirectory('users/[id]', { routeParams: true }).path).toBe('/users/:id')
+  })
+
+  it('rejects repeated names across the two directory parameter forms', () => {
+    expect(() => core.parseRouteDirectory('users/_id/[id]', { routeParams: true })).toThrow(/duplicate parameter.*id/)
+  })
+
   it('maps a dynamic directory into a single URL parameter', () => {
     expect(core.parseRouteDirectory('users/[id]')).toEqual({
       path: '/users/:id',

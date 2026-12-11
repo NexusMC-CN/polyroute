@@ -4,6 +4,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, realpath, rm } from 'node:fs
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { createGoBuildId, prepareGoStagingDirectory, validateGoBuildId } from './staging.js'
 
 const exec = promisify(execFile)
 const readGoImports = fileURLToPath(new URL('../../templates/go-inspect/main.go', import.meta.url))
@@ -97,7 +98,7 @@ function allowedRoot(modulePath: string, imports: Record<string, string[]>): str
   return root
 }
 
-async function planPackage({ moduleRoot, modulePath }: ModuleContext, sourceDir: string, routePath: string, goPackageKey: string) {
+async function planPackage({ moduleRoot, modulePath }: ModuleContext, sourceDir: string, routePath: string, goPackageKey: string, buildId: string) {
   const sourceSegments = sourceDir.split('/')
   if (!sourceSegments.every(safeDirectorySegment)) {
     throw new Error('Unsafe route source path: ' + sourceDir)
@@ -113,14 +114,16 @@ async function planPackage({ moduleRoot, modulePath }: ModuleContext, sourceDir:
   if (rootSegments.some((segment) => segment.startsWith('.'))) {
     throw new Error('Unsafe generated Go package path: ' + root)
   }
-  const generatedParent = [...rootSegments, 'polyroute_generated', 'routes']
+  const generatedParent = [...rootSegments, 'polyroute_generated', 'staging', buildId, 'routes']
   await checkDirectories(moduleRoot, rootSegments, 'Unsafe generated Go package directory')
   await checkDirectories(moduleRoot, generatedParent, 'Unsafe generated Go package directory', true)
   const relativePackageDir = [...generatedParent, goPackageKey]
   const packageDir = join(moduleRoot, ...relativePackageDir)
   if (await pathEntry(packageDir)) throw new Error('Go package target already exists: ' + packageDir)
   const importPath = [modulePath, ...relativePackageDir].join('/')
-  return { source, files, inspection, result: { goPackageKey, packageDir, importPath } }
+  const stagingRoot = join(moduleRoot, ...rootSegments)
+  const stagingDirectory = join(stagingRoot, 'polyroute_generated', 'staging', buildId)
+  return { source, files, inspection, stagingRoot, result: { goPackageKey, packageDir, importPath, stagingDirectory } }
 }
 
 async function writePackage(plan: Awaited<ReturnType<typeof planPackage>>, created: string[]) {
@@ -148,6 +151,7 @@ export interface MappedGoRoutePackage {
   importPath: string
   goPackageKey: string
   packageDir: string
+  stagingDirectory: string
   destination: string
   packageDigest: string
 }
@@ -364,6 +368,7 @@ async function rootGoModule(projectRoot: string, sourcePath: string) {
   throw new Error('Unable to determine a valid Go module for route: ' + sourcePath)
 }
 export async function removeGeneratedDirectories(root: string, paths: string[]) {
+  root = await realpath(root)
   for (const path of paths) {
     const directory = await realpath(path)
     const within = relative(root, directory)
@@ -374,7 +379,8 @@ export async function removeGeneratedDirectories(root: string, paths: string[]) 
 }
 
 /** Discover the owning module and project one Go route package into its valid internal-aware location. */
-export async function mapGoRoutePackages(projectRoot: string, routes: readonly GoRouteSource[]): Promise<MappedGoRoutePackage[]> {
+export async function mapGoRoutePackages(projectRoot: string, routes: readonly GoRouteSource[], buildId = createGoBuildId()): Promise<MappedGoRoutePackage[]> {
+  validateGoBuildId(buildId)
   if (!isAbsolute(projectRoot) || !(await pathEntry(projectRoot))?.isDirectory()) {
     throw new Error('Unsafe project directory: ' + projectRoot)
   }
@@ -394,17 +400,24 @@ export async function mapGoRoutePackages(projectRoot: string, routes: readonly G
     keyOwners.set(key, route.routeId)
     const discovered = await routeModule(projectRoot, route.sourcePath)
     const routePath = join(await realpath(projectRoot), ...route.sourcePath.split(/[\\/]/))
-    const planned = await planPackage(discovered, discovered.sourceDir, routePath, key)
+    const planned = await planPackage(discovered, discovered.sourceDir, routePath, key, buildId)
     const packageFiles = planned.files.filter((file) => file.endsWith('.go')).map((file) => join(planned.source, file))
     if (!packageFiles.includes(routePath)) throw new Error(`Route source is not in the mapped Go package: ${route.sourcePath}`)
     const packageDigest = await packageFingerprint(projectRoot, discovered.moduleRoot, planned.source, planned.files)
     plans.push({ routeId: route.routeId, module: discovered, plan: planned, packageDigest })
   }
   const created: string[] = []
+  const owned = new Set<string>()
   try {
-    for (const { plan } of plans) await writePackage(plan, created)
+    for (const { plan } of plans) {
+      if (!owned.has(plan.result.stagingDirectory)) {
+        const directory = await prepareGoStagingDirectory(plan.stagingRoot, buildId)
+        owned.add(directory)
+      }
+      await writePackage(plan, created)
+    }
   } catch (error) {
-    await removeGeneratedDirectories(await realpath(projectRoot), created)
+    await removeGeneratedDirectories(await realpath(projectRoot), [...owned])
     throw error
   }
   return plans.map(({ routeId, module, plan, packageDigest }) => ({

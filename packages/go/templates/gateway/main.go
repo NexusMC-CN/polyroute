@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -41,6 +40,7 @@ type route struct {
 	HandlerKey string `json:"handlerKey,omitempty"`
 	Entry      string `json:"entry,omitempty"`
 	ExportName string `json:"exportName,omitempty"`
+	PluginName string `json:"pluginName,omitempty"`
 }
 type manifest struct {
 	ManifestVersion   int     `json:"manifestVersion"`
@@ -52,6 +52,7 @@ type manifest struct {
 }
 type runtimeState struct {
 	manifest     manifest
+	hasNode      bool
 	routes       []route
 	headPatterns map[string]bool
 	nodeEndpoint string
@@ -177,7 +178,12 @@ func loadState(manifestPath, buildRoot, endpoint, token string) (*runtimeState, 
 			return nil, errors.New("Node endpoint must be a loopback HTTP origin")
 		}
 	}
-	routes := append([]route(nil), value.Routes...)
+	routes := make([]route, 0, registered)
+	for _, item := range value.Routes {
+		if item.Runtime == "go" {
+			routes = append(routes, item)
+		}
+	}
 	sort.SliceStable(routes, func(i, j int) bool { return routePrecedes(routes[i].Path, routes[j].Path) })
 	headPatterns := make(map[string]bool)
 	for _, item := range routes {
@@ -185,7 +191,7 @@ func loadState(manifestPath, buildRoot, endpoint, token string) (*runtimeState, 
 			headPatterns[structuralPath(item.Path)] = true
 		}
 	}
-	return &runtimeState{manifest: value, routes: routes, headPatterns: headPatterns, nodeEndpoint: strings.TrimRight(endpoint, "/"), nodeToken: token}, nil
+	return &runtimeState{manifest: value, hasNode: hasNodeRoutes(value), routes: routes, headPatterns: headPatterns, nodeEndpoint: strings.TrimRight(endpoint, "/"), nodeToken: token}, nil
 }
 func inside(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
@@ -217,11 +223,13 @@ func validateRoutes(routes []route) error {
 		}
 		ids[r.ID] = r
 		if r.Runtime == "go" {
-			if r.Language != "go" || !validHandlerKey.MatchString(r.HandlerKey) || r.Entry != "" || r.ExportName != "" {
+			if r.Language != "go" || !validHandlerKey.MatchString(r.HandlerKey) || r.Entry != "" || r.ExportName != "" || r.PluginName != "" {
 				return errors.New("invalid Go route shape")
 			}
 		} else if r.Runtime == "node" {
-			if (r.Language != "typescript" && r.Language != "rescript") || r.HandlerKey != "" || !validRelativePath(r.Entry, true) || !nodeEntryPattern.MatchString(r.Entry) || r.ExportName == "" {
+			validPlugin := r.Language == "plugin" && strings.TrimSpace(r.PluginName) != "" && r.Entry == "" && r.ExportName == ""
+			validSource := (r.Language == "typescript" || r.Language == "rescript") && r.PluginName == "" && validRelativePath(r.Entry, true) && nodeEntryPattern.MatchString(r.Entry) && r.ExportName != ""
+			if r.HandlerKey != "" || (!validPlugin && !validSource) {
 				return errors.New("invalid Node route shape")
 			}
 		} else {
@@ -234,7 +242,9 @@ func validateRoutes(routes []route) error {
 		normalized := make([]string, len(parts))
 		params := make(map[string]bool)
 		for i, part := range parts {
-			if strings.HasPrefix(part, ":") {
+			if part == "*" && r.Runtime == "node" && i == len(parts)-1 {
+				normalized[i] = "*"
+			} else if strings.HasPrefix(part, ":") {
 				name := strings.TrimPrefix(part, ":")
 				if !validParam(name) || params[name] {
 					return errors.New("invalid route parameter")
@@ -300,19 +310,34 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 		}
 		current := state.Load()
 		if r.URL.Path == "/readyz" {
-			if current == nil || hasNodeRoutes(current.manifest) && checkNode(current) != nil {
+			if current == nil || current.hasNode && checkNode(current) != nil {
 				http.Error(w, "not ready", 503)
 				return
 			}
-			w.WriteHeader(200)
+			w.WriteHeader(http.StatusOK)
 			return
 		}
-		selected, status, allow := selectRoute(current, r.Method, r.URL.EscapedPath())
-		if status != 0 {
-			if status == http.StatusMethodNotAllowed {
-				w.Header().Set("Allow", allow)
+		if r.URL.Path == nodeReadyPath {
+			http.NotFound(w, r)
+			return
+		}
+		if current == nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		segments, valid := decodePath(r.URL.EscapedPath())
+		if !valid {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		selected, goAllowed := selectGoRoute(current, r.Method, segments)
+		if selected.route.ID == "" && !current.hasNode {
+			if len(goAllowed) > 0 {
+				w.Header().Set("Allow", formatAllowedMethods(goAllowed))
+				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			} else {
+				http.NotFound(w, r)
 			}
-			http.Error(w, http.StatusText(status), status)
 			return
 		}
 		for name := range r.Header {
@@ -327,10 +352,10 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 		if r.Body != http.NoBody {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		r = r.WithContext(ctx)
-		if selected.route.Runtime == "go" {
+		if selected.route.ID != "" {
 			handler := handlerRegistry[selected.route.HandlerKey]
 			for key, value := range selected.params {
 				r.SetPathValue(key, value)
@@ -342,47 +367,44 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 			handler.ServeHTTP(w, r)
 			return
 		}
-		proxyNode(w, r, current, selected)
+		proxyNode(w, r, current, goAllowed)
 	})
 }
 
-const maxRequestBody = 1 << 20
+const maxRequestBody = @@MAX_REQUEST_BODY_BYTES@@
+const requestTimeout = @@REQUEST_TIMEOUT_MS@@ * time.Millisecond
 
 type headWriter struct{ http.ResponseWriter }
 
 func (w headWriter) Write(p []byte) (int, error) { return len(p), nil }
 
-func selectRoute(state *runtimeState, method, escapedPath string) (matchedRoute, int, string) {
-	segments, ok := decodePath(escapedPath)
-	if !ok {
-		return matchedRoute{}, 400, ""
-	}
-	allowSet := map[string]bool{}
+func selectGoRoute(state *runtimeState, method string, segments []string) (matchedRoute, map[string]bool) {
+	allowed := map[string]bool{}
 	for _, candidate := range state.routes {
 		params, matched := matchPath(candidate.Path, segments)
 		if !matched {
 			continue
 		}
-		allowSet[candidate.Method] = true
 		headAlias := method == http.MethodHead && candidate.Method == http.MethodGet && !state.headPatterns[structuralPath(candidate.Path)]
 		if candidate.Method == method || headAlias {
-			return matchedRoute{candidate, params}, 0, ""
+			return matchedRoute{candidate, params}, nil
 		}
+		allowed[candidate.Method] = true
 	}
-	if len(allowSet) == 0 {
-		return matchedRoute{}, 404, ""
+	if allowed[http.MethodGet] {
+		allowed[http.MethodHead] = true
 	}
-	if allowSet[http.MethodGet] {
-		allowSet[http.MethodHead] = true
-	}
-	methods := make([]string, 0, len(allowSet))
-	for item := range allowSet {
-		methods = append(methods, item)
-	}
-	sort.Strings(methods)
-	return matchedRoute{}, 405, strings.Join(methods, ", ")
+	return matchedRoute{}, allowed
 }
 
+func formatAllowedMethods(allowed map[string]bool) string {
+	methods := make([]string, 0, len(allowed))
+	for method := range allowed {
+		methods = append(methods, method)
+	}
+	sort.Strings(methods)
+	return strings.Join(methods, ", ")
+}
 func routePrecedes(first, second string) bool {
 	a := routeSegments(first)
 	b := routeSegments(second)
@@ -469,7 +491,7 @@ func matchPath(pattern string, segments []string) (map[string]string, bool) {
 	return params, true
 }
 
-func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, selected matchedRoute) {
+func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, goAllowed map[string]bool) {
 	endpoint, _ := url.Parse(current.nodeEndpoint)
 	proxy := httputil.ReverseProxy{
 		Transport: nodeTransport,
@@ -477,14 +499,33 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, se
 			req.SetURL(endpoint)
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
 			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)
-			req.Out.Header.Set("x-polyroute-route-id", base64.RawURLEncoding.EncodeToString([]byte(selected.route.ID)))
-			params, _ := json.Marshal(selected.params)
-			req.Out.Header.Set("x-polyroute-route-params", base64.RawURLEncoding.EncodeToString(params))
 			var requestID [16]byte
 			_, _ = rand.Read(requestID[:])
 			req.Out.Header.Set("x-polyroute-request-id", hex.EncodeToString(requestID[:]))
 		},
 		ModifyResponse: func(response *http.Response) error {
+			routerMiss := response.Header.Get("x-polyroute-node-miss") == "1"
+			if routerMiss && len(goAllowed) > 0 && (response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotFound) {
+				for _, header := range response.Header.Values("Allow") {
+					for _, method := range strings.Split(header, ",") {
+						if trimmed := strings.TrimSpace(method); trimmed != "" {
+							goAllowed[trimmed] = true
+						}
+					}
+				}
+				response.Header.Set("Allow", formatAllowedMethods(goAllowed))
+				if response.StatusCode == http.StatusNotFound {
+					body := http.StatusText(http.StatusMethodNotAllowed) + "\n"
+					_ = response.Body.Close()
+					response.Body = io.NopCloser(strings.NewReader(body))
+					response.ContentLength = int64(len(body))
+					response.Header.Set("Content-Length", fmt.Sprint(len(body)))
+					response.Header.Del("Transfer-Encoding")
+					response.TransferEncoding = nil
+					response.StatusCode = http.StatusMethodNotAllowed
+					response.Status = "405 Method Not Allowed"
+				}
+			}
 			for key := range response.Header {
 				if strings.HasPrefix(strings.ToLower(key), "x-polyroute-") {
 					response.Header.Del(key)

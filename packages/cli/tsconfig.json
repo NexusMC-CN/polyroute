@@ -21,6 +21,9 @@
       "path": "../node"
     },
     {
+      "path": "../plugin"
+    },
+    {
       "path": "../rescript"
     },
     {

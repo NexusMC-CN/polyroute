@@ -5,7 +5,7 @@ export type { HttpMethod, RouteLanguage }
 
 export interface SourceRoute {
   source: string
-  language: RouteLanguage
+  language: Exclude<RouteLanguage, 'plugin'>
   methods: HttpMethod[]
   exports: Partial<Record<HttpMethod, string>>
   packageName?: string

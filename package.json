@@ -9,8 +9,9 @@
     "clean": "node scripts/build/clean.mjs",
     "check:structure": "node scripts/structure/check.mjs",
     "verify:packages": "node scripts/packages/verify.mjs",
+    "verify:install": "node scripts/packages/install.mjs",
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "pnpm --workspace-concurrency=1 -r test",
     "typecheck": "tsc -b --pretty false"
   },
   "devDependencies": {

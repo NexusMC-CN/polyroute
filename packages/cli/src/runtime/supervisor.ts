@@ -2,9 +2,10 @@ import { fork, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  CONTROL_TOKEN_HEADER, GATEWAY_READY_PATH, NODE_READY_PATH, NODE_TOKEN_HEADER, RELOAD_PATH,
+  CONTROL_TOKEN_HEADER, GATEWAY_READY_PATH, NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, RELOAD_PATH,
   parseGatewayReadiness, parseNodeReadiness, parseReloadResponse,
 } from '@nexusmc/polyroute-shared'
 import type {
@@ -139,7 +140,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     },
     async startNode(generation) {
       const nodeToken = createToken()
-      const child = fork(fileURLToPath(new URL('./node.js', import.meta.url)), [generation.manifestPath, generation.manifest.nodeArtifactId], {
+      const child = fork(fileURLToPath(new URL('./node.js', import.meta.url)), [generation.manifestPath, generation.manifest.nodeArtifactId, join(generation.directory, 'node', 'plugins.json')], {
         cwd: root, env: { ...process.env, POLYROUTE_NODE_TOKEN: nodeToken }, execArgv: [], silent: true,
       })
       track(child)
@@ -154,7 +155,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     },
     async readNodeReadiness(node) {
       return parseNodeReadiness(await requestJson(node.endpoint + NODE_READY_PATH, {
-        headers: { [NODE_TOKEN_HEADER]: node.nodeToken },
+        headers: { [NODE_TOKEN_HEADER]: node.nodeToken, [NODE_PROBE_HEADER]: '1' },
       }))
     },
     stopNode(node) {

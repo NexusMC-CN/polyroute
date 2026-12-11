@@ -25,13 +25,14 @@ export interface ScanRoutesOptions {
   routesDir?: string
   namespace: string
   excludedDirs?: readonly string[]
+  routeParams?: boolean
 }
 
 export interface DiscoveredRoute {
   id: string
   path: string
   source: string
-  language: RouteLanguage
+  language: Exclude<RouteLanguage, 'plugin'>
   methods: HttpMethod[]
   exports: Partial<Record<HttpMethod, string>>
   packageName?: string
@@ -76,7 +77,7 @@ async function walk(root: string, absoluteRoot: string, excluded: ReadonlySet<st
     const entries = await readdir(directory, { withFileTypes: true })
     for (const entry of entries) {
       const absolutePath = resolve(directory, entry.name)
-      const relativePath = relative(rootPath, absolutePath).split(sep).join('/')
+      const relativePath = relative(absoluteRoot, absolutePath).split(sep).join('/')
       if (isExcluded(entry.name, relativePath, excluded)) continue
       const metadata = await lstat(absolutePath)
       if (metadata.isSymbolicLink()) {
@@ -128,12 +129,17 @@ function validateRescriptFilenames(files: readonly WalkFile[]): Map<string, stri
   return routeModuleBySource
 }
 
-async function mapRoute(file: WalkFile, routeRoot: string, namespace: string): Promise<DiscoveredRoute> {
+async function mapRoute(
+  file: WalkFile,
+  routeRoot: string,
+  namespace: string,
+  routeParams: boolean,
+): Promise<DiscoveredRoute> {
   const source = normalizeSourcePath(file.source)
   const relativeDirectory = relative(routeRoot, dirname(file.absolutePath)).split(sep).join('/')
   let parsedPath: string
   try {
-    parsedPath = parseRouteDirectory(relativeDirectory === '.' ? '' : relativeDirectory).path
+    parsedPath = parseRouteDirectory(relativeDirectory === '.' ? '' : relativeDirectory, { routeParams }).path
   } catch (error) {
     sourceError(source, error)
   }
@@ -158,6 +164,7 @@ export async function scanRoutes({
   routesDir = 'src/routes',
   namespace,
   excludedDirs = [],
+  routeParams = false,
 }: ScanRoutesOptions): Promise<DiscoveredRoute[]> {
   if (!namespace.trim()) throw new Error('Route namespace must not be empty')
   if (isAbsolute(routesDir)) throw new Error('routesDir must be relative to projectRoot')
@@ -167,15 +174,21 @@ export async function scanRoutes({
   const absoluteRoot = await realpath(projectRoot)
   const routeRootCandidate = resolve(absoluteRoot, routesDir)
   if (!containedPath(absoluteRoot, routeRootCandidate)) throw new Error(`Route root ${JSON.stringify(routesDir)} resolves outside the project`)
-  const projectFiles = await walk(absoluteRoot, absoluteRoot, new Set([...DEFAULT_EXCLUDED_DIRECTORIES, ...excludedDirs]))
-  const routeFiles = projectFiles.filter(({ absolutePath }) => containedPath(routeRootCandidate, absolutePath))
+  for (let directory = routeRootCandidate; directory !== absoluteRoot; directory = dirname(directory)) {
+    if ((await lstat(directory)).isSymbolicLink()) {
+      throw new Error(`${routesDir}: symbolic links are not supported in route source trees`)
+    }
+  }
   const routeRoot = await realpath(routeRootCandidate)
   if (!containedPath(absoluteRoot, routeRoot)) throw new Error(`Route root ${JSON.stringify(routesDir)} resolves outside the project`)
-  const rescriptModules = validateRescriptFilenames(projectFiles)
+  const routeFiles = await walk(routeRoot, absoluteRoot, new Set([...DEFAULT_EXCLUDED_DIRECTORIES, ...excludedDirs]))
+  const rescriptModules = validateRescriptFilenames(routeFiles)
   const selected = routeFiles.filter(({ name }) => name === 'route.ts' || name === 'route.go' || (name.startsWith('route') && name.endsWith('.res')))
-  const routes = await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace)))
+  const routes = await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace, routeParams)))
   assertUniqueRouteIds(routes.map(({ id, source, language }) => ({ id, sourceFile: source, language })))
-  const conflicts = validateRouteSet(routes.map(({ id, path, methods, source }) => ({ id, path, methods, source })))
+  const conflicts = validateRouteSet(routes.map(({ id, path, methods, source, language }) => ({
+    id, path, methods, source, runtime: language === 'go' ? 'go' : 'node',
+  })))
   if (conflicts.length > 0) {
     const conflict = conflicts[0]!
     throw new Error(`${conflict.method} ${conflict.canonicalPath} route collision between ${JSON.stringify(conflict.sources[0])} and ${JSON.stringify(conflict.sources[1])}`)

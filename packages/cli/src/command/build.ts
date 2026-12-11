@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises'
 import { createGenerationManager, type StagedGeneration } from '../generation/build.js'
 import { buildApp, buildWorkspace, checkGoToolchain, projectState } from '../build/app.js'
 import { readConfig } from '../config/index.js'
@@ -20,6 +21,7 @@ export async function buildCommand(
   projectRoot: string,
   options: { publish?: boolean; onDiagnostic?: (message: string) => void } = {},
 ): Promise<BuildResult> {
+  projectRoot = await realpath(projectRoot)
   await assertNoActiveSupervisor(projectRoot)
   const config = await readConfig(projectRoot)
   const state = projectState(projectRoot)

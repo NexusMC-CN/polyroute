@@ -1,3 +1,4 @@
+export const NODE_PROBE_HEADER = 'x-polyroute-node-probe'
 export const NODE_TOKEN_HEADER = 'x-polyroute-node-token'
 export const ROUTE_ID_HEADER = 'x-polyroute-route-id'
 export const ROUTE_PARAMS_HEADER = 'x-polyroute-route-params'

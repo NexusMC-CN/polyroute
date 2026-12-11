@@ -17,6 +17,7 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
+    "@nexusmc/polyroute-core": "workspace:*",
     "fastify": "^5.12.8"
   }
 }

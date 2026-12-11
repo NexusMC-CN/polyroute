@@ -2,19 +2,19 @@
 
 面向 TypeScript、ReScript 和 Go 的原生 API 路由框架。一个应用、一份运行期 Manifest、一个公开 HTTP 入口。
 
-> 当前版本：`0.1.0-preview.0`，处于开发预览阶段。接口与构建约定仍可能调整。本地回归已覆盖三语言构建、开发更新和回滚；跨平台 CI 与真实 npm 安装仍需单独验收。本文以源码开发为入口，不代表 npm 发布已经完成。
+> 当前版本：`0.1.0-preview.0`，处于开发预览阶段。接口与构建约定仍可能调整。本地已验收三语言构建、开发更新、回滚和十包真实 tarball 的独立安装；远端跨平台 CI 与 npm 发布仍未完成。本文以源码开发为入口。
 
 ## 工作方式
 
 ```text
 PolyRoute CLI / Supervisor
-  ├─ Go Gateway：唯一公开监听端口、路由匹配和健康检查
+  ├─ Go Gateway：唯一公开监听端口；只匹配 Go 路由
   │    ├─ Go Handler：编译到 Gateway，在同一进程直接执行
-  │    └─ Node 路由：经带令牌的回环 HTTP 通道代理
-  └─ Fastify Node Runtime：共享运行 TypeScript 和 ReScript Handler
+  │    └─ 未命中 Go 的请求经回环通道交给 Node
+  └─ Fastify Node Runtime：原生选择 TypeScript、ReScript 和 Fastify 插件路由
 ```
 
-TypeScript 和 ReScript 复用 Fastify 的原生 request / reply；Go 使用原生 `net/http`。框架统一路由发现、冲突检查、构建代次和分发，不提供跨语言共享内存或通用 RPC。
+TypeScript、ReScript 和 Fastify 社区插件都在 Fastify 中运行，使用原生 request/reply、hooks、decorators 和 encapsulation；Go 使用原生 net/http。Gateway 只负责选择并执行 Go 路由，其余请求由 Fastify 自己匹配，Node 404 不会回退到 Go。
 
 ## 环境要求
 
@@ -39,7 +39,7 @@ node ../../packages/cli/dist/cli.js dev
 
 | 请求 | Handler |
 | --- | --- |
-| `GET /users/me` | TypeScript 静态路由 |
+| `GET /profiles/me` | TypeScript 静态路由 |
 | `GET /users/42` | Go 动态路由，`id = 42` |
 | `GET /catalog` | ReScript 路由 |
 | `GET /go-health` | Go 健康示例路由 |
@@ -63,7 +63,7 @@ polyroute rollback <generationId>
 
 | 命令 | 行为 |
 | --- | --- |
-| `init` | 写入最小配置和三语言示例，不覆盖已有文件，不自动安装依赖 |
+| `init` | 生成三语言示例、本地编译器依赖和 dev/build/start/rollback 脚本；不覆盖已有文件，不自动安装依赖 |
 | `build` | 编译并校验候选代次，成功后更新当前代次指针 |
 | `start` | 启动当前已构建代次；没有构建时尝试构建 |
 | `dev` | 轮询输入变化，构建成功后切换代次；失败时保留上一成功代次 |
@@ -84,12 +84,31 @@ export default {
   tsconfig: 'tsconfig.json',
   rescriptConfig: 'rescript.json',
   goModuleDir: '.',
+  gateway: { maxRequestBodyBytes: 1048576, requestTimeoutMs: 30000 },
+  routeParams: false, // true 时，src/routes 下的 _id 目录映射为 :id
 }
 ```
+
+
+安装 Fastify 插件到应用自己的依赖后，可按 Fastify 原生顺序注册：
+
+    plugins: [
+      {
+        name: 'public-files',
+        module: '@fastify/static',
+        options: { root: 'public', prefix: '/assets/' },
+        includes: { root: 'public' },
+        routes: [{ id: 'public-assets', path: '/assets/*', methods: ['GET'] }],
+      },
+    ]
+
+includes 将插件 options 中的文件或目录路径绑定到不可变构建代次，并进入开发模式的变更跟踪。每条新增公开路由都必须声明稳定 ID、方法和最终 URL。应用自己创建 Fastify 实例时，可从 @nexusmc/polyroute 导入 polyroute 并用已构建代次的 manifestPath 调用 app.register(polyroute, options)。嵌入模式不要求 Gateway token，也不创建监听器；宿主应用控制 listen、数据库初始化和 onClose，PolyRoute handlers 继承宿主 decorators/hooks，并继续使用 Fastify 插件 scope。
 
 `namespace` 缺省时使用应用 `package.json` 的名称，再缺省为 `app`。路径配置相对于项目根目录，不能越出项目。TypeScript 配置文件通过 Node 加载，配置自身应使用可直接擦除的类型语法；业务 TypeScript 路由仍由应用自己的 `tsc` 编译。
 
 ## 路由约定
+
+路由扫描只遍历 routesDir，树外的 symlink 和无关 ReScript 文件不影响发现；树内 symlink 仍拒绝。ReScript 唯一模块名检查覆盖编译器实际选择的全部源码，编译器排除的路由不能发布。
 
 ```text
 src/routes/
@@ -101,27 +120,25 @@ src/routes/
 
 目录决定 URL，文件类型决定语言。默认稳定 Route ID 由命名空间、语言和项目相对源码路径派生，内容变化不改变源码身份。
 
-- 支持静态路径和单段 `[name]` 参数；参数名为 ASCII 标识符，例如 `[id]`、`[user_id]`。
+- 支持静态路径和单段 [name] 参数；routeParams: true 时也接受 Autoload 风格的 _name 目录。Go 源码目录只支持单段参数。
 - 首版方法为 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`、`OPTIONS`。
 - 同一方法的同形路径冲突会在构建时拒绝，参数名称不同不能绕过冲突。
-- 静态段优先；大小写敏感，尾斜线精确匹配，查询字符串不参与路由选择。
-- 未知路径返回 404，已知路径的不支持方法返回 405 和 `Allow`。
+- Fastify 自己处理 Node 路由的静态、参数和 wildcard 优先级；Go 更具体时由 Gateway 执行。跨 Runtime 的 Node 更具体/同等优先冲突会在构建时拒绝。
+- Gateway 未匹配 Go 时把请求交给 Fastify；Fastify 的真实 router miss 返回 404/405，必要时与 Go 的 Allow 合并。应用 Handler 返回的 404/405 原样保留。
 - GET 提供 HEAD 回退，显式 HEAD 优先且响应不含正文；OPTIONS 需要显式声明。
 - URL 参数只解码一次；非法编码、编码分隔符和点段被拒绝。
 
 ### TypeScript
 
-在 `route.ts` 中以大写方法名导出 Handler：
+在 route.ts 中以大写方法名导出 Handler，使用原生 Fastify request/reply：
 
 ```ts
 import type { Handler } from '@nexusmc/polyroute-typescript'
 
-export const GET: Handler = async (_request, reply) => {
-  return reply.send({ message: 'Hello from TypeScript' })
+export const GET: Handler = async (request, reply) => {
+  return reply.send({ id: request.params.id })
 }
 ```
-
-适配器读取项目本地 `tsc` 的有效配置与实际 emit 结果，不猜测运行入口。当前支持可由 Node 加载的 ESM 输出；`noEmit`、仅声明输出和 CommonJS 路由构建会明确拒绝。
 
 ### ReScript
 
@@ -173,20 +190,30 @@ func GET(w http.ResponseWriter, r *http.Request) {
 | `@nexusmc/polyroute` | 用户入口、配置及 CLI facade |
 | `@nexusmc/polyroute-core` | 路由规则、身份、Descriptor 与 Manifest |
 | `@nexusmc/polyroute-cli` | 命令、构建代次、更新和子进程管理 |
-| `@nexusmc/polyroute-node` | Fastify 私有运行时 |
+| `@nexusmc/polyroute-node` | Fastify Node Runtime 与可嵌入的 polyroute 插件 |
 | `@nexusmc/polyroute-typescript` | TypeScript 类型与编译适配器 |
 | `@nexusmc/polyroute-rescript` | ReScript bindings 与编译适配器 |
 | `@nexusmc/polyroute-go` | Go package 映射、Gateway 模板及构建器 |
 | `@nexusmc/polyroute-autoload` | 三语言路由发现与构建入口关联 |
-| `@nexusmc/polyroute-plugin` | Node 静态插件依赖和 hooks / decorators |
+| `@nexusmc/polyroute-plugin` | Fastify 原生插件类型、配置验证和模块加载 |
 | `@nexusmc/polyroute-shared` | 内部 HTTP Header、readiness 和 reload 协议 |
 
 ## 当前边界与验证状态
 
+### 构建管线
+
+Go 包始终位于所属 module 和 internal imports 允许的位置，每次构建使用独立的 polyroute_generated/staging/build_<随机标识> namespace。成功或失败只清理当前构建的 namespace；强制结束留下的目录不阻塞下次构建，也不会被另一个构建自动删除。不改写用户 go.mod / go.work。
+
+Node 产物收集支持静态 ESM import、字符串动态 import、字面量 new URL 资源及静态相对 CommonJS require，包括目录 package main、无扩展名模块和 JSON。模块和 package metadata 纳入不可变代次和输入指纹；不执行依赖模块来发现文件。计算出的 import/require、任意 fs 路径、原生 addon 和外部下载代码不在自动收集范围；npm 依赖由应用 lockfile/node_modules 提供，插件文件可用 includes 显式声明。
+
+gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTimeoutMs 范围为 1..3600000 毫秒，默认分别为 1 MiB 和 30 秒。非法值在构建写入前拒绝；修改上限改变 Gateway artifact identity，Node-only 更新仍复用 Gateway。deadline 传给 Go request context 和 Node proxy；Go handler 应响应 request.Context()。内部 control listener 的限制保持独立。
+
+### 验证与范围
+
 - 这是开发预览快照，尚未宣称完成全部发布验收。
-- 2026-12-11 本地 Windows 验证：26 个测试文件、311 个用例通过，包含三语言 HTTP、开发更新和运行中回滚；十个包构建及类型检查通过。Linux 和 macOS 以 GitHub CI 实际结果为准。
+- 2026-12-11 本地 Windows 验证：全仓顺序测试 33 个文件、382 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、静态资源代次更新与回滚；十个包构建、类型检查、目录规范检查和打包清单验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准。
 - CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
-- 首版不支持 catch-all、可选段、正则路由、cgo、WebSocket、无停机 Go 更新或跨运行时插件。
+- Go 源码路由目录首版不支持 catch-all、可选段或正则路径；Fastify 插件可声明原生 wildcard。cgo、WebSocket 和无停机 Go 更新不在预览范围。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
 - Go 指纹扫描采用轻量 import / embed 分析，复杂导入与少见 glob 边界仍需继续验证。
 
@@ -203,9 +230,13 @@ pnpm build
 pnpm typecheck
 pnpm test
 pnpm verify:packages
+pnpm verify:install
 ```
 
 - [当前开发进度与待办](docs/progress.md)
+
+- [构建管线安全设计](docs/superpowers/specs/2026-12-11-preview-build-pipeline-hardening-design.md)
+- [Fastify 原生路由与插件设计](docs/superpowers/specs/2026-12-11-fastify-native-routing-design.md)
 
 - [预览版设计规格](docs/superpowers/specs/2026-12-10-polyroute-preview-design.md)
 - [实施计划](docs/superpowers/plans/2026-12-10-polyroute-preview.md)
@@ -213,3 +244,13 @@ pnpm verify:packages
 - [ReScript PoC 结果](docs/superpowers/specs/2026-12-10-polyroute-rescript-poc-results.md)
 - [Go PoC 结果](docs/superpowers/specs/2026-12-10-polyroute-go-poc-results.md)
 - [仓库开发约定](AGENTS.md)
+
+## Fastify 插件
+
+PolyRoute 使用 Fastify 5 的原生插件注册机制，配置中的 plugins 按声明顺序通过 FastifyInstance.register 加载。插件可使用 Fastify hooks、decorators、fastify-plugin 依赖与封装作用域；插件模块支持应用 package scope 中的 CommonJS 默认导出、ESM 默认导出和具名导出。
+
+嵌入已有 Fastify 应用时，PolyRoute 继承宿主 decorators/hooks、嵌套 prefix 与关闭生命周期，不接管监听器；Manifest 路径相对于挂载位置。npm 插件使用 Node 原生 ESM import conditions 解析，保留 package exports 的条件顺序和限制。
+
+新增公开路由需要在配置中静态声明稳定 ID、method 和最终路径。运行时会把声明与 onRoute 实际注册结果逐条核对。@fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式会跟踪文件增删改，rollback 恢复对应代次的文件快照。
+
+Fastify 的插件生态按其自身的 Fastify/Node peer dependency 和外部服务要求工作。PolyRoute 不承诺任意第三方包无条件兼容；当前真实验收包含 @fastify/autoload 的 _id 动态目录和 @fastify/static 的 wildcard 文件服务。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。

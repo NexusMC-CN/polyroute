@@ -1,5 +1,7 @@
 # PolyRoute 三语言预览版实现计划
 
+> 路由和 Fastify 插件的当前实现增量见 2026-12-11-fastify-routing-plugins.md，它覆盖本计划中早期 Gateway 全量选路与插件实现假设。
+
 > **面向 AI 代理的工作者：** 使用 `superpowers:subagent-driven-development` 逐任务执行并审查本计划；每个生产行为先按 `superpowers:test-driven-development` 写失败测试，完成前按 `superpowers:verification-before-completion` 验证。实现从独立 Git worktree 开始。步骤使用复选框跟踪。
 
 **目标：** 在同一应用中提供 TypeScript、ReScript 和 Go 路由，通过单一 Go Gateway 提供 HTTP 服务，并以可回退的构建代次管理各 Runtime。
@@ -160,7 +162,7 @@ git commit -m "feat(core): normalize route paths and ids"
 
 - [ ] **步骤 1：写冲突矩阵测试**
 
-用 `import * as core from '@nexusmc/polyroute-core'` 写测试，断言以下行为：同 Method 的相同静态路径冲突；不同 Method 可共存；参数名不同的同形动态路径冲突；静态 `/users/me` 与动态 `/users/[id]` 共存且静态优先；catch-all 被拒绝；重复 Method 不被忽略。
+用 `import * as core from '@nexusmc/polyroute-core'` 写测试，断言以下行为：同 Method 的相同静态路径冲突；不同 Method 可共存；参数名不同的同形动态路径冲突；静态 `/profiles/me` 与动态 `/users/[id]` 共存且静态优先；catch-all 被拒绝；重复 Method 不被忽略。
 
 - [ ] **步骤 2：运行测试确认失败**
 
@@ -348,7 +350,7 @@ git commit -m "feat(core): define versioned runtime manifest"
 
 - [ ] **步骤 1：写三语言 scanner fixture 测试**
 
-fixture 包含 `/users/me` TypeScript 静态路由、`/users/[id]` Go 动态路由、`/posts` ReScript 路由，以及同形参数冲突和 `polyroute_generated` 目录。
+fixture 包含 `/profiles/me` TypeScript 静态路由、`/users/[id]` Go 动态路由、`/posts` ReScript 路由，以及同形参数冲突和 `polyroute_generated` 目录。
 
 - [ ] **步骤 2：运行测试确认发现行为缺失**
 
@@ -454,7 +456,7 @@ git commit -m "feat(node): serve manifest routes with fastify"
 
 - [ ] **步骤 6：验证路由 parity 与 control plane**
 
-对 `GET /users/me` 运行 Gateway 与生产 Fastify 双边验证；对 `/users/42` 运行 Gateway Go matcher，并在 shadow Fastify instance 装入同一 Route Descriptor 验证 Route ID/params。对 HEAD fallback、显式 HEAD、显式 OPTIONS、405/Allow、未知路径 404、尾斜线和编码路径运行同一表格用例。模拟 control token 错误、Manifest 越出 build root、goRegistryId 或 gatewayArtifactId 不匹配、Node readiness 不匹配；所有拒绝都保持旧 route table 与 Node process。
+对 `GET /profiles/me` 运行 Gateway 与生产 Fastify 双边验证；对 `/users/42` 运行 Gateway Go matcher，并在 shadow Fastify instance 装入同一 Route Descriptor 验证 Route ID/params。对 HEAD fallback、显式 HEAD、显式 OPTIONS、405/Allow、未知路径 404、尾斜线和编码路径运行同一表格用例。模拟 control token 错误、Manifest 越出 build root、goRegistryId 或 gatewayArtifactId 不匹配、Node readiness 不匹配；所有拒绝都保持旧 route table 与 Node process。
 
 - [ ] **步骤 7：提交 Gateway、Registry 与 control plane**
 
@@ -564,7 +566,7 @@ git commit -m "feat(plugin): add node plugin registry and facade"
 - 创建：`packages/cli/src/cli.ts`，作为 `polyroute` bin 的生成入口
 - 创建：`packages/cli/test/command/integration.test.ts`
 - 创建：`fixtures/polyglot-app/polyroute.config.ts`
-- 创建：`fixtures/polyglot-app/src/routes/users/me/route.ts`
+- 创建：`fixtures/polyglot-app/src/routes/profiles/me/route.ts`
 - 创建：`fixtures/polyglot-app/src/routes/users/[id]/route.go`
 - 创建：`fixtures/polyglot-app/src/routes/catalog/route.res`；若 ReScript PoC 不支持重复 basename，文件名固定为 `route_CatalogRoute.res`
 - 创建：`fixtures/polyglot-app/src/routes/go-health/route.go`
@@ -574,7 +576,7 @@ git commit -m "feat(plugin): add node plugin registry and facade"
 
 - [ ] **步骤 1：写 CLI smoke tests**
 
-从 fixture root 执行 CLI build/dev/start；一次构建产出有效 Manifest、Node artifact、Go registry 和 Gateway artifact；curl 同一公开端口的 `GET /users/me`、`GET /users/42`、`GET /catalog`、`GET /go-health`；检查 `/livez` 和 `/readyz`。
+从 fixture root 执行 CLI build/dev/start；一次构建产出有效 Manifest、Node artifact、Go registry 和 Gateway artifact；curl 同一公开端口的 `GET /profiles/me`、`GET /users/42`、`GET /catalog`、`GET /go-health`；检查 `/livez` 和 `/readyz`。
 
 - [ ] **步骤 2：运行测试确认 CLI command 缺失**
 
@@ -594,7 +596,7 @@ TS/ReScript 变化走 Node-only update；Go source/helper/embed/config 变化走
 
 运行：`pnpm --filter @nexusmc/polyroute-cli test -- commands.test.ts`
 
-预期：静态 `GET /users/me` 走 TS；`GET /users/42` 走 Go 且 `id=42`；Node 请求由 Gateway 与 Fastify 选中同 Route ID/params。另测 HEAD fallback、显式 HEAD、显式 OPTIONS、405/Allow、404、大小写、尾斜线、查询串和非法编码；Node unavailable 返回 503/502 而不会落到 Go；Go restart 后恢复原公开端口。
+预期：静态 `GET /profiles/me` 走 TS；`GET /users/42` 走 Go 且 `id=42`；Node 请求由 Gateway 与 Fastify 选中同 Route ID/params。另测 HEAD fallback、显式 HEAD、显式 OPTIONS、405/Allow、404、大小写、尾斜线、查询串和非法编码；Node unavailable 返回 503/502 而不会落到 Go；Go restart 后恢复原公开端口。
 
 - [ ] **步骤 6：构建与 pack 所有 npm packages**
 
