@@ -15,7 +15,7 @@
 | 开发输入跟踪 | 区分手写 JS 与编译输出；跟踪实际编译输入、JS 依赖和资源删除／恢复 | 输入指纹及编译适配器回归 |
 | 更新与回滚事务 | 当前／上一代单文件原子提交；失败 Go 切换精确恢复指针；发布通知与实际进程状态一致 | 指针故障注入、代次事务与运行通知回归 |
 | 目录规范 | 69 个文件迁移到功能目录；测试按功能归类；代码文件名去除连字符 | pnpm check:structure，当前检查 95 个代码文件 |
-| CI 配置 | push / pull_request / workflow_dispatch；Windows、Linux、macOS 三平台 | 远端结果以 GitHub Actions 实际运行记录为准 |
+| CI 配置 | push / pull_request / workflow_dispatch；Windows、Linux、macOS 三平台 | push 与 PR 已实际触发；GitHub 因账号付款或支出上限阻止任务启动 |
 
 ## 本地验证
 
@@ -27,6 +27,14 @@
 - pnpm -r --no-bail test：26 个测试文件、311 个用例通过。
 - pnpm verify:packages：检查十个 npm 包的名称、入口、类型声明、CLI shebang、Go 模板、ReScript bindings 和排除文件；这是 npm pack dry-run，不是独立安装验收。
 
+## GitHub CI 实际状态
+
+目录规范、代次事务修复与自动 CI 配置已通过 [PR #1](https://github.com/NexusMC-CN/polyroute/pull/1) 合并到 main。push 与 pull_request 都实际创建了三平台 CI 运行。
+
+[首轮 PR 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48717894523)的 Windows、Linux、macOS 任务均在启动前失败，steps 数组为空。GitHub 注释明确指出账号最近付款失败或支出上限需要提高；这不能被记为构建失败或测试失败的证据。仓库本身的 Actions 权限已开启。
+
+需要仓库所属账号在 Billing & plans 处理付款状态／Actions 支出限额后重新运行 CI。远端三平台验收仍未完成，不以本地 Windows 结果替代。
+
 ## 下一批工作
 
 | 优先级 | 工作 | 尚缺内容 |
@@ -35,6 +43,6 @@
 | P1 | init 开箱即用 | 最小配置和三语言示例已生成；仍需补编译器依赖与 dev/build/start 脚本、独立新项目安装验收 |
 | P1 | 资源与构建追溯 | 当前收集静态相对模块和字面量 new URL 资源；复杂动态依赖的声明／拒绝策略、Descriptor 落盘仍需完善 |
 | 发布前 | npm 发布流程 | 包元数据、许可证、版本联动、发布顺序，以及真实 tarball 在独立项目安装使用 |
-| 验收 | 三平台 CI | 等待实际运行结果，并修复平台差异；本地 Windows 通过不能替代 Linux / macOS 证据 |
+| 验收 | 三平台 CI | 先解除 GitHub 账号账单／支出限制，再重新运行；当前远端未执行构建或测试 |
 
 catch-all、cgo、WebSocket、Go 无停机更新和跨运行时插件继续处于预览范围之外。

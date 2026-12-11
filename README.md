@@ -186,6 +186,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 - 这是开发预览快照，尚未宣称完成全部发布验收。
 - 2026-12-11 本地 Windows 验证：26 个测试文件、311 个用例通过，包含三语言 HTTP、开发更新和运行中回滚；十个包构建及类型检查通过。Linux 和 macOS 以 GitHub CI 实际结果为准。
 - CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
+- 首轮自动 CI 已触发，但 GitHub 因账号付款状态或 Actions 支出上限阻止三个平台任务启动；需解除账号限制后重跑。具体运行记录见[开发进度](docs/progress.md)。
 - 首版不支持 catch-all、可选段、正则路由、cgo、WebSocket、无停机 Go 更新或跨运行时插件。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
 - Go 指纹扫描采用轻量 import / embed 分析，复杂导入与少见 glob 边界仍需继续验证。
