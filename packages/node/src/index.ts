@@ -2,3 +2,7 @@ export { createRuntime, polyroute, registerRuntimeRoutes, startRuntime } from '.
 export type { PolyRouteOptions, RuntimeOptions, RuntimeRegistrationOptions } from './runtime/create.js'
 export { loadPluginModules, registerPlugins, validatePluginDescriptors } from '@nexusmc/polyroute-plugin'
 export type { PluginDescriptor, PluginRouteDeclaration, PolyRoutePlugin, RuntimePlugin } from '@nexusmc/polyroute-plugin'
+export { createGoBridgeClient, GoBridgeError } from './bridge/client.js'
+export type { GoBridgeClient, GoBridgeRequest } from './bridge/client.js'
+export type { GoBridgeConnection, GoBridgeErrorKind } from '@nexusmc/polyroute-shared'
+export { updateRuntimeBridge } from './bridge/runtime.js'

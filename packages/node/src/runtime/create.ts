@@ -6,6 +6,8 @@ import fastify, { type FastifyInstance, type FastifyPluginAsync, type FastifyReq
 import { NODE_MISS_CHALLENGE_HEADER, NODE_MISS_HEADER, NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
 import { registerReadiness } from '../health/index.js'
 import { loadRoutes } from '../route/load.js'
+import { installRuntimeBridge } from '../bridge/runtime.js'
+import type { GoBridgeConnection } from '@nexusmc/polyroute-shared'
 
 type NodeRoute = Extract<RuntimeRoute, { runtime: 'node' }> & {
   language: 'typescript' | 'rescript'
@@ -16,6 +18,7 @@ type PlannedRoute = { route: NodeRoute; method: RouteOptions['method'] }
 type ManifestRouteRegistration = { method: RouteOptions['method']; url: string }
 
 export interface RuntimeOptions {
+  goBridge?: GoBridgeConnection
   manifestPath: string
   expectedNodeArtifactId?: string
   token?: string
@@ -45,6 +48,10 @@ export async function registerRuntimeRoutes(
     throw new Error('Node runtime requires a startup token')
   }
   const { manifest, routes } = await loadRoutes(options.manifestPath, options.expectedNodeArtifactId)
+  if (options.goBridge) {
+    if (options.goBridge.gatewayArtifactId !== manifest.gatewayArtifactId) throw new Error('Go bridge does not match the Node Manifest Gateway artifact')
+    installRuntimeBridge(runtime, options.goBridge)
+  }
   const missChallenges = new WeakMap<FastifyRequest, string>()
   runtime.addHook('onRequest', async (request, reply) => {
     if (token) {
