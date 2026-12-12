@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { startRuntime } from '@nexusmc/polyroute-node'
+import { once } from 'node:events'
+import { startRuntime, updateRuntimeBridge, getRuntimeCatalog } from '@nexusmc/polyroute-node'
+import { freezeNodeRouteCatalog } from '@nexusmc/polyroute-core'
+import { parseGoBridgeConnection } from '@nexusmc/polyroute-shared'
 import { loadPluginModules, validatePluginDescriptors } from '@nexusmc/polyroute-plugin'
 
 const [manifestPath, expectedNodeArtifactId, pluginsArgument] = process.argv.slice(2)
@@ -8,14 +11,38 @@ const token = process.env.POLYROUTE_NODE_TOKEN
 if (!manifestPath || !expectedNodeArtifactId || !token || !process.send) throw new Error('Invalid Node Runtime launch')
 delete process.env.POLYROUTE_NODE_TOKEN
 
+const launchMessage = once(process, 'message')
+process.send({ type: 'polyroute:boot' })
+const [launch] = await launchMessage as [{ type?: string; bridge?: unknown; routeMode?: 'strict' | 'discover' }]
+if (!launch || launch.type !== 'polyroute:launch') throw new Error('Invalid Node Runtime private launch message')
+if (launch.routeMode !== 'strict' && launch.routeMode !== 'discover') throw new Error('Invalid Node Runtime route mode')
+const goBridge = launch.bridge === null ? undefined : parseGoBridgeConnection(launch.bridge)
+
 const generationRoot = dirname(manifestPath)
 const pluginsPath = pluginsArgument ?? join(generationRoot, 'node', 'plugins.json')
 const descriptors = validatePluginDescriptors(JSON.parse(await readFile(pluginsPath, 'utf8')))
 const plugins = await loadPluginModules(descriptors, process.cwd(), generationRoot)
-const { runtime, endpoint } = await startRuntime({ manifestPath, expectedNodeArtifactId, token, plugins })
+const catalogFile = await readFile(join(generationRoot, 'node/catalog.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+  if (error.code !== 'ENOENT') throw error
+})
+const expectedCatalog = catalogFile ? freezeNodeRouteCatalog(JSON.parse(catalogFile)) : undefined
+const { runtime, endpoint } = await startRuntime({ manifestPath, expectedNodeArtifactId, token, plugins, goBridge, expectedCatalog,
+  routeMode: launch.routeMode })
+process.on('message', (message: unknown) => {
+  const value = message as { type?: string; requestId?: string; bridge?: unknown } | null
+  if (value?.type !== 'polyroute:bridge' || typeof value.requestId !== 'string') return
+  try {
+    updateRuntimeBridge(runtime, value.bridge)
+    process.send?.({ type: 'polyroute:bridge-updated', requestId: value.requestId, ok: true })
+  } catch {
+    process.send?.({ type: 'polyroute:bridge-updated', requestId: value.requestId, ok: false })
+  }
+})
 const close = () => { void runtime.close().catch((error: unknown) => { console.error(error); process.exitCode = 1 }) }
 process.once('disconnect', close)
 process.once('SIGINT', close)
 process.once('SIGTERM', close)
-if (process.connected) process.send({ endpoint })
+if (process.connected) process.send({ type: 'polyroute:ready', endpoint,
+  generationId: JSON.parse(await readFile(manifestPath, 'utf8')).generationId, nodeArtifactId: expectedNodeArtifactId,
+  ...(launch.routeMode === 'discover' ? { catalog: getRuntimeCatalog(runtime) } : {}) })
 else close()

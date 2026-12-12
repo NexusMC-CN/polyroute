@@ -125,6 +125,31 @@ it.each([
   await expect(adapter.buildReScript(options)).rejects.toThrow(diagnostic)
 })
 
+it('compiles typed Go bridge cancellation against the shared Node client', async () => {
+  const options = await setup()
+  const compilerRequire = createRequire(require.resolve('rescript/package.json'))
+  await mkdir(join(projectRoot, 'node_modules/@rescript'), { recursive: true })
+  await symlink(dirname(compilerRequire.resolve('@rescript/runtime/package.json')), join(projectRoot, 'node_modules/@rescript/runtime'), 'junction')
+  for (const name of ['PolyRoute.res', 'PolyRouteGo.res']) {
+    await cp(fileURLToPath(new URL('../../bindings/' + name, import.meta.url)), join(projectRoot, 'src', name))
+  }
+  await writeFile(join(projectRoot, users), [
+    'let get = (client: PolyRouteGo.t) => {',
+    ' let controller = PolyRouteGo.abortController()',
+    ' controller->PolyRouteGo.abort',
+    ' client->PolyRouteGo.request({method: "GET", path: "/quote", signal: controller->PolyRouteGo.signal})',
+    '}',
+  ].join('\n'))
+  const result = await adapter.buildReScript({ ...options, sourceFiles: [users] })
+  const nodeEntry = pathToFileURL(fileURLToPath(new URL('../../../node/dist/index.js', import.meta.url))).href
+  const output = load(result.entries, [
+    'const {createGoBridgeClient}=await import(' + JSON.stringify(nodeEntry) + ')',
+    'const client=createGoBridgeClient({protocolVersion:1,endpoint:"http://127.0.0.1:1",token:"private-token",gatewayArtifactId:"gateway-a",maxRequestBodyBytes:1024,maxResponseBodyBytes:1024,requestTimeoutMs:1000})',
+    'try { await (await import(process.argv[1])).get(client); throw new Error("Expected cancellation") } catch(error) { console.log(JSON.stringify({kind:error.kind,name:error.name,message:error.message})) } finally { await client.close() }',
+  ].join('\n'))
+  expect(JSON.parse(output)).toMatchObject({ kind: 'cancelled' })
+}, 30000)
+
 it('rejects the ambiguous route.res name before building', async () => {
   const options = await setup()
   await expect(adapter.buildReScript({ ...options, sourceFiles: ['src/routes/users/route.res'] })).rejects.toThrow(

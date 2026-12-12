@@ -9,6 +9,8 @@ it('generates a runnable three-language application with local compilers and CLI
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await initCommand(root)
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+  expect(manifest.devDependencies['@types/node']).toBe('24.10.15')
+  expect(manifest.dependencies['@rescript/runtime']).toBe('12.3.1')
   expect(manifest).toMatchObject({
     type: 'module', engines: { node: '>=24' },
     dependencies: { '@nexusmc/polyroute': '0.1.0-preview.0' },

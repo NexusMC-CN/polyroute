@@ -82,6 +82,10 @@ func controlGateway(state *atomic.Pointer[runtimeState], token, buildRoot string
 			http.Error(w, "missing candidate fields", 400)
 			return
 		}
+		if !tokenPattern.MatchString(candidate.NodeToken) || candidate.NodeToken == token || candidate.NodeToken == bridgeCredential {
+			http.Error(w, "distinct Node credential required", 400)
+			return
+		}
 		endpoint, err := url.Parse(candidate.NodeEndpoint)
 		if err != nil || endpoint.Scheme != "http" || !isLoopback(endpoint.Hostname()) || endpoint.Port() == "" || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" {
 			http.Error(w, "Node endpoint must be loopback HTTP", 400)

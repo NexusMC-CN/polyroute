@@ -70,6 +70,7 @@ export function parseRoutePattern(path: string): ParsedRoutePattern {
   const fail = (reason: string): never => {
     throw new Error(`Invalid route path ${JSON.stringify(path)}: ${reason}`)
   }
+  if (path === '*') return { path, segments: [{ kind: 'wildcard' }], trailingSlash: false }
   if (!path.startsWith('/') || path.startsWith('//')) fail('expected one leading slash')
   if (path === '/') return { path, segments: [], trailingSlash: false }
   const trailingSlash = path.endsWith('/')

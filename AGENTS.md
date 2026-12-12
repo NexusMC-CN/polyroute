@@ -18,11 +18,13 @@
 - Go generated package paths must be valid paths inside the owning Go module. Never put `.polyroute` in a Go Import Path or concatenate a user Route ID into a path; derive a validated `goPackageKey`.
 - Do not rewrite a user's `go.mod` or `go.work`. Map a complete route package, preserve build constraints and embed resources, and check `internal` visibility before publishing a generation.
 - ReScript duplicate `route.res`, imports, relative resources, project configuration, cache reuse, and source diagnostics remain a verification gate. Enforce only behavior demonstrated by the recorded PoC.
-- Go Gateway is the unique public ingress and matches only Go routes. Unmatched requests are sent to the Node Runtime, where Fastify selects Node, application, and declared plugin routes. Node requests do not carry a Gateway-selected Route ID or params.
+- Go Gateway is the unique public ingress and matches only Go routes. Unmatched requests are sent to the Node Runtime, where Fastify selects Node, application, and frozen discovered plugin routes. Node requests do not carry a Gateway-selected Route ID or params.
 - Cross-Runtime route overlap must have an unambiguous owner; a more-specific Node route cannot be shadowed by a Go route. A Node wildcard fallback may coexist with more-specific Go routes. Node 404/handler failures never fall back to Go.
 - CLI control reload uses a loopback-only control listener and a random token distinct from the Node proxy token.
 - Reject route collisions at build time. Static segments precede single-segment params; Fastify wildcard plugin routes are delegated to Fastify. Autoload-style dynamic directories use _name and map to :name; legacy [name] folders remain accepted.
 - Scan and validate mappings before writing; stage immutable build generations; publish only after all required artifacts validate. Any failure keeps the active generation serving.
+- Managed plugin discovery runs only in a private child against snapshotted inputs. Freeze and validate actual routes before constructing the final immutable Manifest; ordinary start and rollback must match that catalog. Never rewrite an existing generation after boot.
+- Go bridge credentials, control credentials, and Node proxy credentials are distinct. Keep private bridge handlers outside the public registry; Node clients bind the actual Gateway artifact and may reconnect only to that artifact.
 
 ## Required Development Workflows
 
@@ -46,6 +48,8 @@
 
 - Active routing and plugin contract: docs/superpowers/specs/2026-12-11-fastify-native-routing-design.md
 - Active routing and plugin implementation plan: docs/superpowers/plans/2026-12-11-fastify-routing-plugins.md
+- Active Go bridge and native extension contract: docs/superpowers/specs/2026-12-11-go-bridge-fastify-extensions-design.md
+- Route discovery implementation and compatibility evidence: docs/superpowers/plans/2026-12-12-fastify-discovery-compatibility.md and docs/superpowers/specs/2026-12-12-fastify-compatibility-results.md
 
 - Product architecture: `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md`
 - ReScript and Go acceptance: `docs/superpowers/specs/2026-12-10-polyroute-preview-poc-matrix.md`

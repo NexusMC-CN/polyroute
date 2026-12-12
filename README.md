@@ -214,6 +214,48 @@ Gateway 对原始与最终路径均执行校验，拒绝跨主机、query 改写
 
 middleware 的 package、导出函数及顺序、实际 Go 依赖、embed 资源和 module/workspace 元数据进入 Gateway 构建身份。Go 编译器校验函数签名；构建保留 Go 自动选择或显式配置的 vendor 模式，其余情况使用 readonly，框架不改写 go.mod/go.work。内部包需要兼容 goModuleDir 所选模块；不能跨入另一个模块的 internal 根生成代码。middleware 修改重建 Gateway，失败时保留上一代，rollback 使用已编译的旧策略；Node-only 修改仍复用 Gateway。公网响应中的 x-polyroute-* headers/trailers 会被过滤。
 
+### Go 私有数据桥
+
+TS、ReScript 和本地 Fastify 插件可以调用编译进 Gateway 的 Go handler，无需为业务函数创建公网 API：
+
+    export default {
+      gateway: {
+        bridge: {
+          routes: [{
+            method: 'POST', path: '/quote',
+            package: 'example.com/shop/internal/pricing', function: 'Quote',
+          }],
+          maxRequestBodyBytes: 1048576,
+          maxResponseBodyBytes: 1048576,
+          requestTimeoutMs: 5000,
+        },
+      },
+    }
+
+Go 函数签名为 func Quote(http.ResponseWriter, *http.Request)，在 handler 内使用普通 net/http 和 encoding/json 校验领域输入、返回 JSON。第一版桥路径为精确静态路径，方法显式注册；不支持参数 pattern、流式业务协议或 Go 主动推送。空 routes 或未配置 bridge 时不创建业务桥 listener。
+
+Node Runtime 在用户插件注册前提供原生 Fastify decorator：
+
+    import type { Handler } from '@nexusmc/polyroute'
+
+    export const POST: Handler = async (request) => {
+      const bridge = request.server.polyrouteGo
+      if (!bridge) throw new Error('Go bridge is not configured')
+      const response = await bridge.request({
+        method: 'POST', path: '/quote', json: { sku: 'A1', quantity: 2 },
+        timeoutMs: 1000,
+      })
+      return response.json()
+    }
+
+原生插件初始化中同样可以 await app.polyrouteGo.request(...)。request 接受 AbortSignal；超时不能超过配置上限。返回的是有界缓冲的标准 Response，保留 status、headers 和业务错误响应；GoBridgeError.kind 区分 input、business、timeout、cancelled、unavailable 和 protocol。客户端不自动重试有副作用的业务调用，也不跟随重定向。
+
+ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 纳入 sources，使用 request->PolyRouteGo.server->PolyRouteGo.client 取得可选客户端；PolyRouteGo.request/json 绑定同一个 Node 客户端。大整数使用十进制字符串，时间使用带时区的 RFC 3339 字符串；客户端拒绝 bigint、Date、非有限数、不安全整数和其他会被 JSON 静默丢失的值。
+
+桥 listener 只绑定 loopback，使用独立于 control 和 Node 代理的随机凭证。endpoint 与凭证通过进程私有启动通道提供，不进入 Manifest、代次文件或公开状态输出。桥 handler 不进入公网路由表，也不穿过公网 middleware；桥自己的认证、大小限制和 deadline 独立生效，Go handler 应响应 request.Context()。
+
+启动和 Go 更新先准备私有 Gateway，再初始化 Node，全部验证成功后才激活公网。Node-only 更新复用兼容 Gateway，不要求两个进程的 generationId 相同。桥配置、Go 依赖、embed 和生成代码改变 gatewayArtifactId，不混入公网 goRegistryId。失败更新保留旧代次；Gateway 崩溃恢复时，Node 中已捕获的客户端对象可重新连接同一 artifact。
+
 ## 构建与运行文件
 
 - 构建期 Descriptor 与运行期 Manifest 分开，Go 运行条目只通过编译进 Gateway 的 `handlerKey` 查找。
@@ -258,7 +300,7 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 - 首轮自动 CI 已触发，但 GitHub 因账号付款状态或 Actions 支出上限阻止三个平台任务启动；需解除账号限制后重跑。具体运行记录见[开发进度](docs/progress.md)。
 
 - 这是开发预览快照，尚未宣称完成全部发布验收。
-- 2026-12-11 本地 Windows 验证：全仓顺序测试 37 个文件、409 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、自动 OPTIONS、Gateway middleware、静态资源代次更新与回滚及 Node-miss challenge；十个包构建、类型检查、目录规范检查、打包清单和仓库外真实安装验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准；本次按用户要求不查询远端 CI。
+- 2026-12-12 本地 Windows 验证：清理后全仓顺序测试 48 个文件、485 个用例通过，覆盖三语言 HTTP、Go 私有桥、插件自动发现和真实社区插件组合、自动 OPTIONS、Gateway middleware、资源代次更新/回滚与 Node-miss challenge；十包构建、类型检查、目录规范、打包清单和仓库外安装/更新/回滚通过。Linux 和 macOS 仍以实际运行证据为准，本轮未查询远端 CI。
 - CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
 - Go 源码路由目录首版不支持 catch-all、可选段或正则路径；Fastify 插件可声明原生 wildcard。cgo、WebSocket 和无停机 Go 更新不在预览范围。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
@@ -298,6 +340,21 @@ PolyRoute 使用 Fastify 5 的原生插件注册机制，配置中的 plugins �
 
 嵌入已有 Fastify 应用时，PolyRoute 继承宿主 decorators/hooks、嵌套 prefix 与关闭生命周期，不接管监听器；Manifest 路径相对于挂载位置。npm 插件使用 Node 原生 ESM import conditions 解析，保留 package exports 的条件顺序和限制。
 
-新增公开路由需要在配置中静态声明稳定 ID、method 和最终路径。运行时会把声明与 onRoute 实际注册结果逐条核对。@fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式会跟踪文件增删改，rollback 恢复对应代次的文件快照。
+CLI 管理的插件可以省略 routes。构建时先快照输入，在私有 Node 子进程完成原生 Fastify boot 后采集路由，由 Core 校验身份与 Go/Node 所有权，再把目录写入最终不可变 Manifest。正式启动和 rollback 必须与冻结目录一致；环境变化导致新增、缺失或改动路由时拒绝就绪。可选 routes 声明继续提供稳定 ID 和 method/path 断言，缺失声明仍拒绝；不会执行用户插件来扫描构建文件。
+
+    export default {
+      plugins: [{
+        name: 'static',
+        module: '@fastify/static',
+        options: { root: 'public', prefix: '/assets/' },
+        includes: { root: 'public' },
+      }],
+    }
+
+@fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式跟踪文件增删改，rollback 恢复对应代次的文件快照。发现进程关闭后才构造最终代次，正式实例重新绑定最终资源路径；发现前后输入或快照被改写会拒绝候选。原生插件初始化可能在发现、验收和正式启动时重复执行，应按原生生命周期释放资源，避免依赖“只初始化一次”的外部副作用。
+
+支持的路由规则为静态段、:name 单段参数、末尾 wildcard 和经验证的原生 OPTIONS *。Core 保留原始 *，不把它改成另一条规则。Fastify constraints、可选参数、regex、自定义 methods，以及后续 onRoute hooks 改写 URL/method，当前明确拒绝；不会静默绕过跨语言所有权检查。直接 createRuntime/app.register(polyroute) 默认仍严格遵循已提供的 Manifest，不自动发现宿主应用的其他 routes。
 
 Fastify 的插件生态按其自身的 Fastify/Node peer dependency 和外部服务要求工作。PolyRoute 不承诺任意第三方包无条件兼容；当前真实验收包含 @fastify/autoload 的 _id 动态目录和 @fastify/static 的 wildcard 文件服务。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。
+
+本地 Windows 的真实 Gateway 公网组合验收还包含 cookie 11.1.5、jwt 10.2.9、cors 11.4.3、helmet 13.2.1、formbody 8.0.2、multipart 9.4.0、swagger 9.10.0、swagger-ui 5.2.6、autoload 6.3.1、static 8.3.0（包名前缀均为 @fastify/）。范围包括注册作用域、认证与过期、多个 Cookie、预检、原始 body、上传限制与取消、文档/UI 自动路由、资源快照和关闭生命周期；不是对其他版本或所有数据库/Redis 驱动的兼容承诺。确切场景见 [兼容性验收记录](docs/superpowers/specs/2026-12-12-fastify-compatibility-results.md)。

@@ -78,22 +78,24 @@ function identitySource(main: string, control: string, registry: string, registr
 export async function identifyGateway(projectRoot: string, routes: readonly GatewayGoRoute[], options: GatewayIdentityOptions | string = {}): Promise<GatewayIdentity> {
   const identityOptions = typeof options === 'string' ? { goModuleDir: options } : options
   const limits = resolveGatewayOptions(identityOptions.gateway)
-  const [main, control, registry, middlewareTemplate] = await Promise.all([
+  const [main, control, registry, middlewareTemplate, bridgeTemplate, activationTemplate] = await Promise.all([
     readFile(join(templateRoot, 'main.go'), 'utf8'),
     readFile(join(templateRoot, 'control.go'), 'utf8'),
     readFile(join(templateRoot, 'registry.go'), 'utf8'),
     readFile(join(templateRoot, 'middleware.go'), 'utf8'),
+    readFile(join(templateRoot, 'bridge.go'), 'utf8'),
+    readFile(join(templateRoot, 'activation.go'), 'utf8'),
   ])
   const fingerprints = await getGoRoutePackageFingerprints(projectRoot, routes.map((route) => ({ routeId: route.id, sourcePath: route.sourcePath })))
   const registrySource = routes.map((route) => JSON.stringify([route.handlerKey, route.id, route.method, route.path, route.handlerExport])).sort().join('\n')
   const packageSource = fingerprints.map(({ modulePath, sourcePath, packageDigest }) => `${modulePath}:${sourcePath}:${packageDigest}`).sort().join('\n')
   const host = await resolveHostModule(projectRoot, routes, identityOptions.goModuleDir)
   const context = await resolveGoBuildContext(host, identityOptions.goFlags)
-  const middleware = await inspectGatewayMiddleware(projectRoot, host, limits.middleware, identityOptions.goFlags, context)
+  const middleware = await inspectGatewayMiddleware(projectRoot, host, [...limits.middleware, ...limits.bridge?.routes ?? []], identityOptions.goFlags, context)
   const goMod = await readFile(join(host, 'go.mod'), 'utf8')
   const toolchain = identityOptions.goToolchainVersion ?? /toolchain\s+(\S+)/m.exec(goMod)?.[1] ?? /go\s+(\S+)/m.exec(goMod)?.[1] ?? 'go-toolchain-unspecified'
   const buildFingerprint = [goMod, toolchain, context.flags, 'go build -mod=' + context.mode + ' -trimpath -buildvcs=false', JSON.stringify(limits), middleware.digest].join('\0')
-  return identitySource(main + middlewareTemplate + 'registry-generator-v1', control, registry, digest(registrySource + packageSource), buildFingerprint)
+  return identitySource(main + middlewareTemplate + bridgeTemplate + activationTemplate + 'registry-generator-v2', control, registry, digest(registrySource + packageSource), buildFingerprint)
 }
 
 async function resolveHostModule(projectRoot: string, routes: readonly GatewayGoRoute[], goModuleDir?: string) {
@@ -112,11 +114,11 @@ async function resolveHostModule(projectRoot: string, routes: readonly GatewayGo
   return cwd
 }
 
-function registrySource(routes: readonly GatewayGoRoute[], packages: readonly MappedGoRoutePackage[], middleware: readonly GatewayMiddleware[]) {
+function registrySource(routes: readonly GatewayGoRoute[], packages: readonly MappedGoRoutePackage[], middleware: readonly GatewayMiddleware[], bridge: readonly { package: string; function: string; method: string; path: string }[] = []) {
   const ordered = [...routes].sort((a, b) => a.handlerKey.localeCompare(b.handlerKey))
   const packageByRoute = new Map(packages.map((item) => [item.routeId, item]))
   const imports = new Map<string, string>()
-  const middlewarePackages = new Map([...new Set(middleware.map(entry => entry.package))].map((path, index) => [path, 'middlewarepkg_' + index]))
+  const middlewarePackages = new Map([...new Set([...middleware, ...bridge].map(entry => entry.package))].map((path, index) => [path, 'middlewarepkg_' + index]))
   for (const [path, alias] of middlewarePackages) imports.set(path, alias + ' ' + JSON.stringify(path))
   for (const route of routes) {
     const mapped = packageByRoute.get(route.id)
@@ -132,7 +134,8 @@ function registrySource(routes: readonly GatewayGoRoute[], packages: readonly Ma
   const metadata = ordered.map(({ handlerKey, id, method, path }) =>
     JSON.stringify(handlerKey) + ': {' + [id, method, path].map((part) => JSON.stringify(part)).join(', ') + '},').join('\n')
   const chain = middleware.map(entry => middlewarePackages.get(entry.package)! + '.' + entry.function + ',').join('\n')
-  return { imports: importBlock, handlers, metadata, middleware: chain }
+  const bridges = bridge.map(entry => '{Method: ' + JSON.stringify(entry.method) + ', Path: ' + JSON.stringify(entry.path) + ', Handler: ' + middlewarePackages.get(entry.package)! + '.' + entry.function + '},').join('\n')
+  return { imports: importBlock, handlers, metadata, middleware: chain, bridge: bridges }
 }
 
 /** Map route packages, generate the handler registry and compile one Gateway in the owning module context. */
@@ -162,7 +165,7 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
   }
   const hostModule = await resolveHostModule(options.projectRoot, routes, options.goModuleDir)
   const context = await resolveGoBuildContext(hostModule, options.goFlags)
-  const middleware = await inspectGatewayMiddleware(options.projectRoot, hostModule, limits.middleware, options.goFlags, context)
+  const middleware = await inspectGatewayMiddleware(options.projectRoot, hostModule, [...limits.middleware, ...limits.bridge?.routes ?? []], options.goFlags, context)
   const identity = await identifyGateway(options.projectRoot, routes, {
     gateway: limits,
     goModuleDir: options.goModuleDir,
@@ -183,26 +186,35 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
     const gatewayKey = `gateway_${identity.gatewayArtifactId.slice(0, 16)}`
     const gatewayDir = join(gatewayStaging, 'gateway', gatewayKey)
     await mkdir(gatewayDir, { recursive: true })
-    const [mainTemplate, controlTemplate, registryTemplate, middlewareTemplate] = await Promise.all([
+    const [mainTemplate, controlTemplate, registryTemplate, middlewareTemplate, bridgeTemplate, activationTemplate] = await Promise.all([
       readFile(join(templateRoot, 'main.go'), 'utf8'),
       readFile(join(templateRoot, 'control.go'), 'utf8'),
       readFile(join(templateRoot, 'registry.go'), 'utf8'),
       readFile(join(templateRoot, 'middleware.go'), 'utf8'),
+      readFile(join(templateRoot, 'bridge.go'), 'utf8'),
+      readFile(join(templateRoot, 'activation.go'), 'utf8'),
     ])
     const generatedMain = mainTemplate.replace('@@GATEWAY_ARTIFACT_ID@@', identity.gatewayArtifactId).replace('@@GO_REGISTRY_ID@@', identity.goRegistryId)
       .replace('@@MAX_REQUEST_BODY_BYTES@@', String(limits.maxRequestBodyBytes))
       .replace('@@REQUEST_TIMEOUT_MS@@', String(limits.requestTimeoutMs))
-    const generatedRegistryParts = registrySource(routes, packages, limits.middleware)
+    const generatedBridge = bridgeTemplate
+      .replace('@@BRIDGE_REQUEST_BYTES@@', String(limits.bridge?.maxRequestBodyBytes ?? 1048576))
+      .replace('@@BRIDGE_RESPONSE_BYTES@@', String(limits.bridge?.maxResponseBodyBytes ?? 1048576))
+      .replace('@@BRIDGE_TIMEOUT_MS@@', String(limits.bridge?.requestTimeoutMs ?? 5000))
+    const generatedRegistryParts = registrySource(routes, packages, limits.middleware, limits.bridge?.routes)
     const generatedRegistry = registryTemplate
       .replace('// @@IMPORTS@@', () => generatedRegistryParts.imports)
       .replace('// @@HANDLERS@@', () => generatedRegistryParts.handlers)
       .replace('// @@ROUTES@@', () => generatedRegistryParts.metadata)
       .replace('// @@MIDDLEWARE@@', () => generatedRegistryParts.middleware)
+      .replace('// @@BRIDGE@@', () => generatedRegistryParts.bridge)
     await Promise.all([
       writeFile(join(gatewayDir, 'main.go'), generatedMain),
       writeFile(join(gatewayDir, 'control.go'), controlTemplate),
       writeFile(join(gatewayDir, 'registry.go'), generatedRegistry),
       writeFile(join(gatewayDir, 'middleware.go'), middlewareTemplate),
+      writeFile(join(gatewayDir, 'bridge.go'), generatedBridge),
+      writeFile(join(gatewayDir, 'activation.go'), activationTemplate),
     ])
     const destination = options.outputPath
     await mkdir(dirname(destination), { recursive: true })

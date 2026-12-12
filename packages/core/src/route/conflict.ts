@@ -24,6 +24,7 @@ export interface RouteConflict {
 }
 
 function canonicalPath(pattern: ParsedRoutePattern): string {
+  if (pattern.path === '*') return '*'
   const path = '/' + pattern.segments.map((segment) => {
     if (segment.kind === 'static') return segment.value
     if (segment.kind === 'param') return ':param'
@@ -61,6 +62,7 @@ function compatibleSegments(left: RoutePatternSegment, right: RoutePatternSegmen
 }
 
 function patternsIntersect(left: ParsedRoutePattern, right: ParsedRoutePattern): boolean {
+  if (left.path === '*' || right.path === '*') return true
   const leftWildcard = left.segments.at(-1)?.kind === 'wildcard'
   const rightWildcard = right.segments.at(-1)?.kind === 'wildcard'
   if (!leftWildcard && !rightWildcard) {
@@ -77,6 +79,8 @@ function patternsIntersect(left: ParsedRoutePattern, right: ParsedRoutePattern):
 }
 
 function patternIsSubset(candidate: ParsedRoutePattern, container: ParsedRoutePattern): boolean {
+  if (container.path === '*') return true
+  if (candidate.path === '*') return false
   const containerWildcard = container.segments.at(-1)?.kind === 'wildcard'
   const candidateWildcard = candidate.segments.at(-1)?.kind === 'wildcard'
   if (!containerWildcard) {
@@ -140,6 +144,9 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
       throw new Error(`Invalid route from ${JSON.stringify(source)}: ${(error as Error).message}`, { cause: error })
     }
     const path = canonicalPath(pattern)
+    if (route.path === '*' && (route.runtime !== 'node' || route.methods.some(method => method !== 'OPTIONS'))) {
+      throw new Error('Native star routes are supported only for Node OPTIONS')
+    }
     if (['/livez', '/readyz', '/__polyroute/ready'].includes(route.path)) {
       throw new Error('Invalid route from ' + JSON.stringify(source) + ': path ' + JSON.stringify(route.path) + ' is reserved by the Gateway')
     }

@@ -63,12 +63,13 @@ type matchedRoute struct {
 	params map[string]string
 }
 type startup struct {
-	PublicAddress     string `json:"publicAddress"`
-	ControlAddress    string `json:"controlAddress"`
-	GenerationID      string `json:"generationId"`
-	GatewayArtifactID string `json:"gatewayArtifactId"`
-	NodeArtifactID    string `json:"nodeArtifactId"`
-	GoRegistryID      string `json:"goRegistryId"`
+	Bridge            *bridgeInfo `json:"bridge,omitempty"`
+	PublicAddress     string      `json:"publicAddress"`
+	ControlAddress    string      `json:"controlAddress"`
+	GenerationID      string      `json:"generationId"`
+	GatewayArtifactID string      `json:"gatewayArtifactId"`
+	NodeArtifactID    string      `json:"nodeArtifactId"`
+	GoRegistryID      string      `json:"goRegistryId"`
 }
 
 func main() {
@@ -80,12 +81,13 @@ func main() {
 	nodeEndpoint := flag.String("node-endpoint", "http://127.0.0.1:1", "private Node origin")
 	nodeToken := flag.String("node-token", "", "private Node token")
 	check := flag.Bool("check", false, "validate the manifest and exit")
+	bootstrap := flag.Bool("bootstrap", false, "start private listeners before public activation")
 	flag.Parse()
 	state, err := loadState(*manifestPath, *buildRoot, *nodeEndpoint, *nodeToken)
 	if err != nil {
 		fatal(err)
 	}
-	if hasNodeRoutes(state.manifest) && !*check && checkNode(state) != nil {
+	if hasNodeRoutes(state.manifest) && !*check && !*bootstrap && checkNode(state) != nil {
 		fatal(errors.New("Node readiness does not match the active manifest"))
 	}
 	if *check {
@@ -100,7 +102,15 @@ func main() {
 	if err != nil || !isLoopback(controlHost) {
 		fatal(errors.New("control listener must be loopback-only"))
 	}
+	if *bootstrap {
+		serveGatewayBootstrap(state, *buildRoot, *controlAddr, *controlToken, *nodeToken)
+		return
+	}
 	controlListener, err := net.Listen("tcp", *controlAddr)
+	if err != nil {
+		fatal(err)
+	}
+	bridge, err := startBridge(*controlToken, *nodeToken)
 	if err != nil {
 		fatal(err)
 	}
@@ -114,7 +124,7 @@ func main() {
 	server := &http.Server{Handler: publicGateway(&current), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 1 << 20}
 	controlServer := &http.Server{Handler: controlGateway(&current, *controlToken, *buildRoot), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20}
 	go func() { _ = controlServer.Serve(controlListener) }()
-	line, _ := json.Marshal(startup{PublicAddress: publicListener.Addr().String(), ControlAddress: controlListener.Addr().String(), GenerationID: state.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: state.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
+	line, _ := json.Marshal(startup{Bridge: bridge, PublicAddress: publicListener.Addr().String(), ControlAddress: controlListener.Addr().String(), GenerationID: state.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: state.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
 	fmt.Println(string(line))
 	if err := server.Serve(publicListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fatal(err)
@@ -215,7 +225,8 @@ func validateRoutes(routes []route) error {
 	structures := map[[2]string]bool{}
 	methods := map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
 	for _, r := range routes {
-		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || !strings.HasPrefix(r.Path, "/") || strings.HasPrefix(r.Path, "//") || !methods[r.Method] {
+		nativeStar := r.Path == "*" && r.Runtime == "node" && r.Language == "plugin" && r.Method == "OPTIONS"
+		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || (!strings.HasPrefix(r.Path, "/") && !nativeStar) || strings.HasPrefix(r.Path, "//") || !methods[r.Method] {
 			return errors.New("invalid route identity, path, source, or method")
 		}
 		if prior, ok := ids[r.ID]; ok && (prior.Source != r.Source || prior.Path != r.Path || prior.Language != r.Language) {

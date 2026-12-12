@@ -162,3 +162,16 @@ it('reports the restored Gateway PID even when a control rollback rejects', asyn
     expect(runtime.status()).toMatchObject({ generationId: 'gen-a', gatewayPid: 12 })
   } finally { await runtime.close() }
 })
+
+it('does not absorb a Go edit arriving while a published generation refreshes its input list', async () => {
+  const { runtime } = await setup()
+  try {
+    vi.mocked(buildInputFingerprints)
+      .mockResolvedValueOnce({ node: 'node-new', gateway: 'go-new' })
+      .mockResolvedValue({ node: 'node-new', gateway: 'go-arrived-during-publication' })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(state.publishGatewayCandidate).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(state.publishGatewayCandidate).toHaveBeenCalledTimes(2)
+  } finally { await runtime.close() }
+})

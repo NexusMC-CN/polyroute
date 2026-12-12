@@ -1,6 +1,37 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-11。当前为 0.1.0-preview.0 开发预览阶段，Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。
+更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Go 数据桥、插件路由自动发现、Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI、npm 发布及性能优化尚未完成。
+
+## 插件自动发现与原生兼容性（2026-12-12）
+
+CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完成稳定 ID、HEAD 和跨 Go/Node 所有权检查；输入/快照复核后生成最终不可变 Manifest 与目录。正式启动和 rollback 严格对账，资源按最终代次路径重新初始化。Node-only 更新复用 Gateway，环境漂移、Go shadow、插件改写快照与 ready 失败保留旧代次。
+
+新增真实公网验收覆盖十个精确版本社区插件：cookie/JWT/CORS/Helmet/formbody/multipart/Swagger/UI/autoload/static，包含上传取消、原始 body、文档和资源、显式/合成 OPTIONS、真实本地 TCP 连接清理。详见 [版本及证据](superpowers/specs/2026-12-12-fastify-compatibility-results.md)；外部数据库/Redis、WebSocket 和其他版本没有执行。
+
+独立审查发现的 JSON 序列化钩子绕过和后置 onRoute 路由改写均先补失败回归再修复；路由修复定向复审通过。constraints、可选参数、regex、自定义 methods 和后置 onRoute URL/method 改写当前明确拒绝；经 fixtures 证明后保留 Fastify 原生 OPTIONS *。
+
+本轮清理后 pnpm check:structure（133 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（48 个文件、485 个用例）、pnpm verify:packages、pnpm verify:install 和 git diff --check 全部通过。十包 tarball 在仓库外真实安装后，TS/ReScript/本地插件共享 Go bridge、无手写路由清单的 Static 插件、开发模式 Node-only 资源更新与 rollback 全部通过。本轮未查询远端 CI。
+
+## Go 数据桥实现（2026-12-12）
+
+独立 loopback HTTP 入口与随机业务凭证、显式静态 method/path handler 注册、JSON 客户端、原生 Fastify decorator 和 ReScript 绑定已实现。Go 依赖/资源参与 Gateway identity，公网 registry 保持独立；私有 Gateway 先于插件初始化就绪，候选验收后才激活公网。Node-only 复用、Go 更新、失败保留旧代、崩溃后客户端重连和 rollback 已通过真实进程验收。
+
+本轮先确认失败后补齐配置和传输行为，并修复更新发布期间 Go 编辑被输入刷新漏掉的问题。仓库外安装验收发现并修复 init 缺少 @types/node；同时显式声明应用的 @rescript/runtime，避免依赖包提升。ReScript 的取消绑定经过本地编译器和同一 Node 客户端执行验证。
+
+清理后验证通过：pnpm check:structure（124 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（43 个文件、460 个用例）、pnpm verify:packages、pnpm verify:install。十包真实 tarball 在仓库外安装后，TS/ReScript/本地 Fastify 插件调用同一私有 Go handler，公网未暴露该接口。完整执行记录见 [Go 数据桥计划](superpowers/plans/2026-12-12-go-bridge.md)。本轮为内联自查，没有独立代理评审，也未查询远端 CI。
+
+## 下一阶段开发准备（2026-12-12）
+
+已读取并承接上一轮关于 TS/ReScript 调用 Go、Fastify 原生扩展范围的确认，执行顺序如下：
+
+1. [Go 数据桥](superpowers/plans/2026-12-12-go-bridge.md)：私有 loopback HTTP、独立凭证、共享 Node 客户端与 ReScript 绑定；先解决插件初始化调用 Go 时的启动依赖，再完成更新、恢复和 rollback。
+2. [Fastify 路由发现与扩展兼容性](superpowers/plans/2026-12-12-fastify-discovery-compatibility.md)：候选 Node 原生采集路由、Core 所有权校验、最终不可变 Manifest、正式启动对账，以及代表性真实插件 fixtures。
+
+范围以[已确认的设计规格](superpowers/specs/2026-12-11-go-bridge-fastify-extensions-design.md)为准。Node HTTP 扩展采用 Fastify 原生机制；普通 npm 库仍直接运行在 Node 中。两项验收后再安排性能优化。
+
+准备工作使用独立工作区 E:/CodexTrees/polyroute-go-bridge-20261212/polyroute，分支 codex/go-bridge-fastify-20261212；从已拉取的 origin/main 36a7a63 起步，带入上一轮设计提交。本轮没有修改运行时代码。原始主目录中未提交的 control.go 修改未带入该分支。
+
+在该工作区重新执行的基线检查：pnpm install --frozen-lockfile、pnpm check:structure（113 个代码文件）、pnpm build、pnpm typecheck、pnpm test（37 个文件、409 个用例）、pnpm verify:packages 和 pnpm verify:install 均通过。十包真实 tarball 在仓库外安装后，CLI init/build/start 通过同一公网端口提供 TS、ReScript 和 Go 路由。实现计划中的新增验收尚未执行；不能将基线测试视为新功能已通过验收。
 
 ## 已实现
 
@@ -42,9 +73,9 @@
 
 ## GitHub CI 实际状态
 
-构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。后续自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 实现继续使用原分支 codex/routes-staging-fastify-plugins-20261211，由[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。
+构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。2026-12-12 拉取 origin/main 后确认，[PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 的自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 已进入 main，合并提交为 36a7a63。
 
-本次 middleware 实现继续更新 PR #4；按用户要求仅执行本地测试和安装验收，不查询本次更新的远端 CI。下列远端运行记录为此前已经核查的历史证据。
+此前 middleware 实现由 PR #4 交付；按用户要求仅执行本地测试和安装验收，没有查询该次更新的远端 CI。本轮准备也没有重新查询远端 CI。下列远端运行记录为此前已经核查的历史证据。
 
 [已核查的 OPTIONS 代码 push 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48783238274)对应 fa264ff。Windows、Linux、macOS 三个平台均在启动前失败，steps 数组均为空；三个 check run 的 GitHub annotation 均明确指出账号付款失败或支出上限限制。后续[PR #4 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48784549322)对应 2959333，三个任务同样因该账号限制在执行前失败，均为 0 steps。macOS 已结束，不能再记为排队，也不能把未执行步骤记作测试通过。
 
@@ -58,6 +89,9 @@
 
 | 优先级 | 工作 | 尚缺内容 |
 | --- | --- | --- |
+| 已完成 | Go 数据桥 | 私有 handler、共享客户端、绑定、启动依赖及更新/回滚完成本地验收；详见本轮实现记录 |
+| 已完成 | 插件路由自动发现 | 候选采集、Core 校验、最终目录/Manifest 冻结、启动一致性与更新/回滚完成本地验收 |
+| 后续 | 性能基线与优化 | 两项功能验收后，再按实际测量安排；本轮未做性能结果承诺 |
 | 扩展 | 更多社区插件 | 原生 register、CJS/ESM、prefix、继承/关闭生命周期、autoload/static 已验证；新插件按自身依赖扩充 fixtures |
 | 扩展 | 高级构建追溯 | 静态 ESM/CommonJS 与显式插件资源已收集；计算引用和任意 fs 读取不自动推断，完整 Descriptor 调试落盘可另行扩展 |
 | 发布前 | npm 发布流程 | 真实 tarball 安装已通过；许可证、公开发布元数据、版本与发布顺序、registry 权限仍需正式发布决策 |

@@ -69,7 +69,7 @@ for (const [directory, name] of packages) {
     assert((await readFile(join(cwd, 'dist/cli.js'), 'utf8')).startsWith('#!/usr/bin/env node'), `${name}: missing CLI shebang`)
   }
   if (directory === 'go') {
-    for (const path of ['templates/gateway/main.go', 'templates/gateway/control.go', 'templates/gateway/registry.go', 'templates/gateway/middleware.go', 'templates/go-inspect/main.go']) {
+    for (const path of ['templates/gateway/main.go', 'templates/gateway/control.go', 'templates/gateway/registry.go', 'templates/gateway/middleware.go', 'templates/gateway/bridge.go', 'templates/gateway/activation.go', 'templates/go-inspect/main.go']) {
       assert(files.includes(path), `${name}: missing ${path}`)
     }
   }

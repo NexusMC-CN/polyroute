@@ -83,6 +83,28 @@ it('preserves the ordered standard Go middleware configuration', async () => {
   await expect(read()).resolves.toMatchObject({ gateway: { middleware } })
 })
 
+it('retains private Go bridge handlers separately from public routes', async () => {
+  const { root, read } = await configWith([])
+  const routes = [{ method: 'POST', path: '/quote', package: 'example.com/shop/internal/pricing', function: 'Quote' }]
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { bridge: { routes } } }))
+  await expect(read()).resolves.toMatchObject({ gateway: { bridge: {
+    routes, maxRequestBodyBytes: 1048576, maxResponseBodyBytes: 1048576, requestTimeoutMs: 5000,
+  } } })
+})
+
+it.each([null, [], { routes: null }, { routes: [{ method: 'POST', path: '//quote', package: 'example.com/app', function: 'Quote' }] },
+  { routes: [{ method: 'POST', path: '/__polyroute/ready', package: 'example.com/app', function: 'Quote' }] },
+  { routes: [{ method: 'POST', path: '/a/../quote', package: 'example.com/app', function: 'Quote' }] },
+  { routes: [{ method: 'POST', path: '/:id', package: 'example.com/app', function: 'Quote' }] },
+  { routes: [{ method: 'POST', path: '/quote', package: '../app', function: 'Quote' }] },
+  { routes: [{ method: 'POST', path: '/quote', package: 'example.com/app', function: 'quote' }] },
+  { routes: [], requestTimeoutMs: 0 }, { routes: [], extra: true },
+])('rejects invalid private bridge configuration %j', async bridge => {
+  const { root, read } = await configWith([])
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { bridge } }))
+  await expect(read()).rejects.toThrow(/bridge/i)
+})
+
 it.each([null, {}, 'policy', [null], [{ package: '../policy', function: 'Auth' }],
   [{ package: 'example.com/app/policy', function: 'auth' }],
   [{ package: 'example.com/app/policy', function: 'Auth()' }],
