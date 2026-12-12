@@ -14,7 +14,7 @@ export interface IpcBridgeConnection {
 }
 export function parseIpcBridgeConnection(value: unknown): IpcBridgeConnection {
   if (!value || typeof value !== 'object' || types.isProxy(value) || Array.isArray(value)) throw new Error('Invalid IPC connection')
-  const data: Record<string, unknown> = {}
+  const data: Record<string, unknown> = Object.create(null)
   for (const key of Reflect.ownKeys(value)) {
     const field = Object.getOwnPropertyDescriptor(value, key)!
     if (typeof key !== 'string' || !('value' in field)) throw new Error('Invalid IPC connection field')

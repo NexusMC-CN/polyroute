@@ -1,8 +1,8 @@
 import { performance } from 'node:perf_hooks'
-import { IPC_HEADER_BYTES, IPC_MAX_METADATA_BYTES, IPC_MAX_PAYLOAD_BYTES, IPC_MAX_REQUEST_ID, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { IPC_HEADER_BYTES, IPC_MAX_METADATA_BYTES, IPC_MAX_PAYLOAD_BYTES, IPC_MAX_REQUEST_ID, parseIpcBridgeConnection, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
 import { openIpcConnection, type IpcChannel } from './connection.js'
 import { IpcBridgeError, type IpcErrorKind } from './error.js'
-import { byteInputLength, encodePlainJson, snapshotBytes, type IpcJsonValue } from './json.js'
+import { assertPlainJson, byteInputLength, encodePlainJson, snapshotBytes, type IpcJsonValue } from './json.js'
 import { IpcQueue } from './queue.js'
 export { IpcBridgeError } from './error.js'
 export interface IpcCallOptions { signal?: AbortSignal; timeoutMs?: number }
@@ -20,7 +20,9 @@ const overhead = IPC_HEADER_BYTES + IPC_MAX_METADATA_BYTES
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 /** Internal stage-B entrypoint. Startup and the public facade remain v1. */
-export async function connectIpcGoBridge(connection: IpcBridgeConnection): Promise<IpcGoBridgeClient> {
+export async function connectIpcGoBridge(input: IpcBridgeConnection): Promise<IpcGoBridgeClient> {
+  let connection: IpcBridgeConnection
+  try { connection = parseIpcBridgeConnection(input) } catch { throw new IpcBridgeError('input', 'Invalid local IPC connection') }
   const queue = new IpcQueue<Call>(), all = new Set<Call>(), wire = new Map<bigint, Call>()
   let nextId = 0n, closed = false, pumping = false, channel: IpcChannel
   function settle(call: Call, error?: Error, value?: unknown): void {
@@ -71,7 +73,7 @@ export async function connectIpcGoBridge(connection: IpcBridgeConnection): Promi
     } else {
       if (!metadata || Object.keys(metadata).length) throw new Error('Invalid IPC response metadata')
       result = frame.mode === 1 ? frame.payload : JSON.parse(utf8.decode(frame.payload))
-      if (frame.mode === 0) encodePlainJson(result, IPC_MAX_PAYLOAD_BYTES)
+      if (frame.mode === 0) assertPlainJson(result)
     }
     wire.delete(frame.requestId); queue.complete(call); all.delete(call); settle(call, error, result); void pump()
   }
@@ -80,9 +82,10 @@ export async function connectIpcGoBridge(connection: IpcBridgeConnection): Promi
   function invoke(operation: string, mode: number, value: unknown, options: IpcCallOptions = {}): Promise<any> {
     const began = performance.now()
     try {
-      if (closed) throw new IpcBridgeError('unavailable', 'IPC client is closed')
-      if (options.signal?.aborted) throw new IpcBridgeError('cancelled', 'IPC call already cancelled')
+      const signal = options.signal
       const timeout = options.timeoutMs ?? connection.requestTimeoutMs
+      if (closed) throw new IpcBridgeError('unavailable', 'IPC client is closed')
+      if (signal?.aborted) throw new IpcBridgeError('cancelled', 'IPC call already cancelled')
       if (typeof operation !== 'string' || operation.length > 128 || !/^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/.test(operation)
         || !Number.isSafeInteger(timeout) || timeout < 1 || timeout > 30000) throw new IpcBridgeError('input', 'Invalid IPC operation or timeout')
       if (!queue.hasWaitingCapacity) throw new IpcBridgeError('overload', 'IPC waiting queue full')
@@ -94,9 +97,9 @@ export async function connectIpcGoBridge(connection: IpcBridgeConnection): Promi
       return new Promise((resolve, reject) => {
         const abort = () => cancel(call, 'cancelled')
         const timer = setTimeout(() => cancel(call, 'timeout'), Math.max(1, timeout - (performance.now() - began)))
-        const call: Call = { operation, mode, deadline: began + timeout, payload, sent: false, settled: false, resolve, reject, cleanup() { clearTimeout(timer); options.signal?.removeEventListener('abort', abort) } }
+        const call: Call = { operation, mode, deadline: began + timeout, payload, sent: false, settled: false, resolve, reject, cleanup() { clearTimeout(timer); signal?.removeEventListener('abort', abort) } }
         if (!queue.enqueue(call, overhead + payload.byteLength)) { call.cleanup(); reject(new IpcBridgeError('overload', 'IPC admission rejected')); return }
-        all.add(call); options.signal?.addEventListener('abort', abort, { once: true }); void pump()
+        all.add(call); signal?.addEventListener('abort', abort, { once: true }); void pump()
       })
     } catch (error) { return Promise.reject(error instanceof IpcBridgeError ? error : new IpcBridgeError('input', (error as Error).message)) }
   }

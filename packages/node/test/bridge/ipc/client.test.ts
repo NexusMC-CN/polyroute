@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { getEventListeners } from 'node:events'
+import { Socket } from 'node:net'
 import { encodeIpcFrame } from '@nexusmc/polyroute-shared'
 import { connectIpcGoBridge, type IpcGoBridgeClient } from '../../../src/bridge/ipc/client.js'
 import { localServer, response } from './support.js'
@@ -49,7 +51,7 @@ it('retains large payload credit after write callbacks until terminal responses'
   let ran = false; const getter = Object.defineProperty({}, 'x', { enumerable: true, get() { ran = true; return 1 } })
   await expect(client.callJson('echo.json', getter)).rejects.toMatchObject({ kind: 'overload' }); expect(ran).toBe(false)
   server.respond(response(server.requests[0]!)); await calls[0]
-  const resumed = client.callBytes('echo.bytes', Uint8Array.of(1)).catch(error => error.kind)
+  const resumed = client.callBytes('echo.bytes', new Uint8Array(1048576)).catch(error => error.kind)
   await vi.waitFor(() => expect(server.requests).toHaveLength(8))
   await client.close(); await Promise.all([...calls, resumed])
 }, 10000)
@@ -113,3 +115,77 @@ it('rejects duplicate terminal responses without completing a different call', a
   const failed = expect(second).rejects.toMatchObject({ kind: 'protocol' })
   server.respond(response(server.requests[0]!)); await failed
 })
+it('rejects operation names with a trailing line break', async () => {
+  const { client, server } = await setup(true)
+  await expect(client.callBytes('echo.bytes' + String.fromCharCode(10), new Uint8Array())).rejects.toMatchObject({ kind: 'input' })
+  expect(server.requests).toHaveLength(0)
+})
+it('uses a private snapshot of the connection configuration', async () => {
+  const server = await localServer((frame, socket) => { if (frame.kind === 3) socket.write(encodeIpcFrame(response(frame))) }); cleanup.push(() => server.close())
+  const client = await connectIpcGoBridge(server.connection); cleanup.push(() => client.close())
+  ;(server.connection as any).requestTimeoutMs = 0
+  expect(await client.callBytes('echo.bytes', Uint8Array.of(1))).toEqual(Uint8Array.of(1))
+})
+it('does not reuse cancelled large-call credit before late terminal frames', async () => {
+  const { client, server } = await setup()
+  const controllers = Array.from({ length: 7 }, () => new AbortController())
+  const calls = controllers.map(controller => client.callBytes('echo.bytes', new Uint8Array(1048576), { signal: controller.signal }).catch(error => error.kind))
+  await vi.waitFor(() => expect(server.requests).toHaveLength(7))
+  controllers.forEach(controller => controller.abort()); await Promise.all(calls)
+  await expect(client.callBytes('echo.bytes', new Uint8Array(1048576))).rejects.toMatchObject({ kind: 'overload' })
+  server.respond(response(server.requests[0]!))
+  await vi.waitFor(() => expect(server.cancels).toHaveLength(7))
+  const resumed = client.callBytes('echo.bytes', new Uint8Array(1048576)).catch(error => error.kind)
+  await vi.waitFor(() => expect(server.requests).toHaveLength(8))
+  await client.close(); await resumed
+}, 10000)
+it('removes listeners from the original signal when the caller mutates options', async () => {
+  const { client } = await setup(true), controller = new AbortController()
+  const options: { signal?: AbortSignal } = { signal: controller.signal }
+  const call = client.callBytes('echo.bytes', Uint8Array.of(1), options)
+  options.signal = undefined
+  expect(await call).toEqual(Uint8Array.of(1))
+  expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0)
+})
+it('rejects an ACK session with a trailing line break', async () => {
+  const server = await localServer(undefined, ack => ({ ...ack, metadata: { ...ack.metadata, sessionId: 'a'.repeat(32) + String.fromCharCode(10) } })); cleanup.push(() => server.close())
+  await expect(connectIpcGoBridge(server.connection)).rejects.toMatchObject({ kind: 'protocol' })
+})
+it('observes cancellation that occurs while reading call options', async () => {
+  const { client, server } = await setup(true), controller = new AbortController()
+  const options = { signal: controller.signal, get timeoutMs() { controller.abort(); return 1000 } }
+  await expect(client.callBytes('echo.bytes', new Uint8Array(), options)).rejects.toMatchObject({ kind: 'cancelled' })
+  expect(server.requests).toHaveLength(0)
+})
+it('does not leave an orphan call if reading options closes the client', async () => {
+  const { client, server } = await setup(true)
+  const options = { get timeoutMs() { void client.close(); return 1000 } }
+  await expect(client.callBytes('echo.bytes', new Uint8Array(), options)).rejects.toMatchObject({ kind: 'unavailable' })
+  expect(server.requests).toHaveLength(0)
+})
+it('keeps writer release separate when a response arrives before the write callback', async () => {
+  const server = await localServer((frame, socket) => { if (frame.kind === 3 && frame.requestId === 1n) socket.write(encodeIpcFrame(response(frame))) }); cleanup.push(() => server.close())
+  const client = await connectIpcGoBridge(server.connection); cleanup.push(() => client.close())
+  const original = Socket.prototype.write
+  let delayed = false, release: (() => void) | undefined
+  // Keep the real socket/OS write. Delay only its local completion notification.
+  const spy = vi.spyOn(Socket.prototype, 'write').mockImplementation(function(this: Socket, ...args: any[]): boolean {
+    const chunk = args[0]
+    if (!delayed && chunk instanceof Uint8Array && chunk[0] === 0x50 && chunk[1] === 0x52 && chunk[3] === 3) {
+      delayed = true
+      const index = args.findIndex((value, offset) => offset > 0 && typeof value === 'function'), callback = args[index]
+      args[index] = (error: Error | null) => { release = () => callback(error) }
+    }
+    return Reflect.apply(original, this, args)
+  } as any)
+  const pending: Promise<unknown>[] = []
+  try {
+    expect((await client.callBytes('echo.bytes', new Uint8Array(1048576))).byteLength).toBe(1048576)
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    for (let index = 0; index < 7; index++) pending.push(client.callBytes('echo.bytes', new Uint8Array(1048576)).catch(error => error.kind))
+    await expect(client.callBytes('echo.bytes', new Uint8Array(1048576))).rejects.toMatchObject({ kind: 'overload' })
+    release!()
+    await vi.waitFor(() => expect(server.requests).toHaveLength(8))
+    await expect(client.callBytes('echo.bytes', new Uint8Array(1048576))).rejects.toMatchObject({ kind: 'overload' })
+  } finally { release?.(); spy.mockRestore(); await client.close(); await Promise.all(pending) }
+}, 10000)

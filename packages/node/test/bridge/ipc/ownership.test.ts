@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { encodePlainJson, snapshotBytes, byteInputLength } from '../../../src/bridge/ipc/json.js'
+import { encodePlainJson, assertPlainJson, snapshotBytes, byteInputLength } from '../../../src/bridge/ipc/json.js'
 it('snapshots the exact typed array view without iterator, slice, species or getters', () => {
   const source = Uint8Array.of(9, 0, 255, 8).subarray(1, 3)
   Object.defineProperty(source, Symbol.iterator, { value() { throw new Error('iterator executed') } })
@@ -27,4 +27,20 @@ it('encodes a plain snapshot and refuses lossy or executable JSON without runnin
   let deep: any = null; for (let n = 0; n < 130; n++) deep = [deep]
   expect(() => encodePlainJson(deep, 1048576)).toThrow()
   expect(() => encodePlainJson(Array(100001).fill(null), 1048576)).toThrow()
+})
+it('bounds nonenumerable property inspection and counts pending sibling nodes', () => {
+  const fields = Object.create(null)
+  for (let index = 0; index < 100001; index++) Object.defineProperty(fields, String(index), { value: index })
+  expect(() => encodePlainJson(fields, 1048576)).toThrow(/limit/i)
+  const siblings: any = { child: {} }
+  for (let index = 0; index < 50000; index++) { siblings[String(index)] = null; siblings.child[String(index)] = null }
+  expect(() => encodePlainJson(siblings, 1048576)).toThrow(/limit/i)
+})
+it('accepts exactly 100000 JSON nodes, excluding intrinsic array length', () => {
+  expect(encodePlainJson(Array(99999).fill(null), 1048576).byteLength).toBe(499996)
+})
+it('validates received JSON without imposing a re-encoded wire-size limit', () => {
+  const received = Array(99999).fill(1000000000000000)
+  expect(() => assertPlainJson(received)).not.toThrow()
+  expect(() => encodePlainJson(received, 1048576)).toThrow(/budget/i)
 })

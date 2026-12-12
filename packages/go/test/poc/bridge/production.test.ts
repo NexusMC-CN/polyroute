@@ -3,7 +3,7 @@ import { connectIpcGoBridge } from '../../../../node/src/bridge/ipc/client.js'
 import { prepareProduction, rawProductionPeer } from './production/support.js'
 let application: Awaited<ReturnType<typeof prepareProduction>>
 beforeAll(async () => { application = await prepareProduction() }, 120000)
-afterAll(async () => { await application?.close() })
+afterAll(async () => { await application?.close() }, 30000)
 it('compiles production templates readonly and exchanges JSON/bytes without fixture imports', async () => {
   const host = await application.start(), client = await connectIpcGoBridge(host.connection)
   try {
@@ -112,3 +112,32 @@ it('separates new instance identity and settles every call on an old instance di
 it('cross compiles Unix tests without presenting compilation as runtime acceptance', async () => {
   for (const GOOS of ['linux', 'darwin']) await application.runGo(['test', '-mod=readonly', '-c', '-o', 'host-' + GOOS, '.'], { GOOS, GOARCH: 'amd64', CGO_ENABLED: '0' })
 }, 120000)
+it('recovers after mixed large/small traffic and repeated cancellation storms', async () => {
+  const host = await application.start(), client = await connectIpcGoBridge(host.connection)
+  try {
+    for (let trial = 0; trial < 3; trial++) {
+      const sizes = [524288, ...Array(30).fill(256), 524288]
+      const calls = sizes.map((size, index) => client.callBytes('echo.bytes', new Uint8Array(size).fill(index)))
+      const values = await Promise.all(calls)
+      values.forEach((value, index) => { expect(value.length).toBe(sizes[index]); expect(value[0]).toBe(index) })
+      const controllers = Array.from({ length: 64 }, () => new AbortController())
+      const cancelled = controllers.map(controller => client.callBytes('delay.bytes', Uint8Array.of(200), { signal: controller.signal }).catch(error => error.kind))
+      await vi.waitFor(async () => expect((await host.control('stats')).executions).toBe(64))
+      controllers.forEach(controller => controller.abort())
+      expect(await Promise.all(cancelled)).toEqual(Array(64).fill('cancelled'))
+      await vi.waitFor(async () => expect((await host.control('stats')).executions).toBe(0))
+      expect(await client.callJson('echo.json', { trial })).toEqual({ trial })
+    }
+  } finally { await client.close(); await host.stop() }
+})
+it('isolates invalid business JSON results and accepts bounded safe exponent arrays', async () => {
+  const host = await application.start(), client = await connectIpcGoBridge(host.connection)
+  try {
+    const other = client.callBytes('delay.bytes', Uint8Array.of(200)).catch(error => error.kind)
+    for (const name of ['unsafe.json', 'deep.json', 'nodes.json', 'hooks.json']) await expect(client.callJson(name, null)).rejects.toMatchObject({ kind: 'business', code: 'RESULT' })
+    expect(await other).toEqual(Uint8Array.of(200))
+    const numbers = await client.callJson('exponent.json', null) as number[]
+    expect(numbers).toHaveLength(99999); expect(numbers[0]).toBe(1000000000000000)
+    expect(await client.callJson('echo.json', { healthy: true })).toEqual({ healthy: true })
+  } finally { await client.close(); await host.stop() }
+})

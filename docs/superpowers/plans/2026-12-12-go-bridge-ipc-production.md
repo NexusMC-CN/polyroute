@@ -24,7 +24,7 @@
 | `packages/node/src/bridge/ipc/connection.ts` | 连接/握手、两端读写预算 |
 | `packages/node/src/bridge/ipc/client.ts`、`queue.ts`、`json.ts` | 调用 API、分离容量状态、有界输入 |
 | `packages/node/test/bridge/ipc/client.test.ts`、`queue.test.ts`、`ownership.test.ts` | 队列/取消/快照/断线和真实传输 |
-| `packages/go/templates/gateway/ipc_frame.go`、`ipc_transport_windows.go`、`ipc_transport_unix.go`、`ipc_server.go` | 模板模块，不在 B 接入 main |
+| `packages/go/templates/gateway/ipc_frame.go`、`ipc_json.go`、`ipc_transport_windows.go`、`ipc_transport_unix.go`、`ipc_server.go` | 模板模块与跨语言 JSON 域校验，不在 B 接入 main |
 | `packages/go/test/poc/bridge/production.test.ts` | 临时 Go module 编译模板及 Node 客户端互操作 |
 
 Go 模板文件使用下划线以保留 Go OS 文件后缀；TS 文件遵守现有 feature folder 规范。若单文件变复杂，按状态职责拆分，不能创建第十一个 workspace 包。旧 fixture 保留为可复现实验，不成为生产代码 import 来源。

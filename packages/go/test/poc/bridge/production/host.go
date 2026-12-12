@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,19 @@ func main() {
 	releaseOrder := func() { orderOnce.Do(func() { close(orderGate) }) }
 	echo := func(_ context.Context, input []byte) ([]byte, error) { return input, nil }
 	operations := map[string]ipcOperation{
+		"unsafe.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) { return []byte("9007199254740992"), nil }},
+		"deep.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) {
+			return []byte(strings.Repeat("[", 129) + "null" + strings.Repeat("]", 129)), nil
+		}},
+		"nodes.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) {
+			return []byte("[" + strings.Repeat("null,", 100000) + "null]"), nil
+		}},
+		"hooks.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) {
+			return []byte(string([]byte{123, 34}) + "toJSON" + string([]byte{34, 58, 49, 125})), nil
+		}},
+		"exponent.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) {
+			return []byte("[" + strings.Repeat("1e15,", 99998) + "1e15]"), nil
+		}},
 		"echo.bytes": {Mode: 1, Handler: echo}, "echo.json": {Mode: 0, Handler: echo},
 		"panic.bytes":   {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) { panic("secret internal stack") }},
 		"failure.bytes": {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) { return nil, errors.New("secret internal failure") }},

@@ -11,3 +11,12 @@ it.each(['http://127.0.0.1:3000', 'tcp://localhost', 'relative.sock', '\\\\remot
 it.each([{ protocolVersion: 1 }, { extra: true }, { token: 'bad token' }, { gatewayArtifactId: '' }, { maxInFlightCalls: 65 }, { maxOwnedBytes: 1 }])('rejects invalid fields %j', fields => {
   expect(() => parseIpcBridgeConnection({ ...connection(), ...fields })).toThrow()
 })
+it('rejects trailing line breaks in identities and endpoints', () => {
+  for (const key of ['token', 'gatewayArtifactId', 'path'] as const) {
+    expect(() => parseIpcBridgeConnection({ ...connection(), [key]: connection()[key] + String.fromCharCode(10) })).toThrow()
+  }
+})
+it('rejects an extra __proto__ own field instead of assigning a prototype', () => {
+  const input = Object.defineProperty(connection(), '__proto__', { value: {}, enumerable: true })
+  expect(() => parseIpcBridgeConnection(input)).toThrow()
+})

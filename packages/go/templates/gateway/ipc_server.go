@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
 
 const ipcWriterBytes = 8 * 1024 * 1024
@@ -206,7 +205,7 @@ func (server *ipcServer) serve(conn net.Conn) {
 			session.failure(frame, "input", "OPERATION")
 			continue
 		}
-		if frame.Mode == 0 && (!utf8.Valid(frame.Payload) || !json.Valid(frame.Payload)) {
+		if frame.Mode == 0 && !ipcValidJSON(frame.Payload) {
 			session.failure(frame, "input", "JSON")
 			continue
 		}
@@ -272,7 +271,7 @@ func (session *ipcSession) execute(frame ipcFrame, operation ipcOperation, ctx c
 		session.failure(frame, kind, "HANDLER")
 		return
 	}
-	if len(output) > ipcMaxPayload || frame.Mode == 0 && (!utf8.Valid(output) || !json.Valid(output)) {
+	if len(output) > ipcMaxPayload || frame.Mode == 0 && !ipcValidJSON(output) {
 		session.failure(frame, "business", "RESULT")
 		return
 	}

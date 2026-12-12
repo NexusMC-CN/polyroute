@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { IPC_LIMITS, createIpcFrameDecoder, encodeIpcFrame, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { IPC_LIMITS, type IpcBridgeConnection } from '../../../../../shared/src/bridge/ipc/connection.ts'
+import { createIpcFrameDecoder, encodeIpcFrame, type IpcFrame } from '../../../../../shared/src/bridge/ipc/frame.ts'
 const exec = promisify(execFile)
 const templates = fileURLToPath(new URL('../../../../templates/gateway/', import.meta.url))
 export async function rawProductionPeer(connection: IpcBridgeConnection) {
@@ -32,7 +33,7 @@ export async function prepareProduction() {
   const directory = await mkdtemp(join(tmpdir(), 'polyroute-production-ipc-'))
   try {
     await cp(fileURLToPath(new URL('.', import.meta.url)), directory, { recursive: true, filter: path => !path.endsWith('.ts') })
-    for (const name of ['ipc_frame.go', 'ipc_server.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go']) await copyFile(join(templates, name), join(directory, name))
+    for (const name of ['ipc_frame.go', 'ipc_json.go', 'ipc_server.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go']) await copyFile(join(templates, name), join(directory, name))
     const before = await moduleHash(directory), env = { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'local' }
     const runGo = async (args: string[], extra: Record<string, string> = {}) => {
       try { return await exec('go', args, { cwd: directory, env: { ...env, ...extra }, windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }) }
@@ -69,7 +70,13 @@ export async function prepareProduction() {
           }
         } catch (error) { child.kill(); await closed; lines.close(); throw error }
       },
-      async close() { for (const child of children) child.kill(); await rm(directory, { recursive: true, force: true, maxRetries: 5 }) },
+      async close() {
+        await Promise.all([...children].map(async child => {
+          if (child.exitCode !== null || child.signalCode !== null) return
+          const stopped = once(child, 'close'); child.kill(); await stopped
+        }))
+        await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+      },
     }
   } catch (error) { await rm(directory, { recursive: true, force: true, maxRetries: 5 }); throw error }
 }
