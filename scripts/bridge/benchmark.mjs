@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { cpus, platform, release, totalmem } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -11,15 +11,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildGateway } from '../../packages/go/dist/index.js'
 import { createGoBridgeClient } from '../../packages/node/dist/index.js'
 import { prepareFixture } from '../../packages/go/test/poc/bridge/support.ts'
-import { jsonPayload, measureWorkload } from './metrics.mjs'
+import { createAdmission, jsonPayload, measureWorkload } from './metrics.mjs'
 import { sampleProcess } from './process.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const execute = promisify(execFile)
 const flags = Object.fromEntries(process.argv.slice(2).map(value => { const [key, ...rest] = value.replace(/^--/, '').split('='); return [key, rest.length ? rest.join('=') : true] }))
 const smoke = Boolean(flags.smoke)
+const stress = Boolean(flags.stress)
 const list = (name, defaults) => String(flags[name] ?? defaults).split(',').map(Number)
-const settings = { sizes: list('sizes', smoke ? '256' : '256,4096,65536,524288'),
+const settings = { stress, sizes: list('sizes', smoke ? '256' : '256,4096,65536,524288'),
   concurrency: list('concurrencies', smoke ? '1' : '1,16,64,256'),
   trials: Number(flags.trials ?? (smoke ? 1 : 3)), warmupMs: Number(flags['warmup-ms'] ?? (smoke ? 1000 : 3000)),
   durationMs: Number(flags['duration-ms'] ?? (smoke ? 3000 : 10000)),
@@ -41,6 +42,8 @@ const report = { recordedAt: new Date().toISOString(), settings, machine: { node
     'Latency histogram rounds upward: 0.01ms below 100ms; 1ms above, capped at 20100ms.',
     'CPU counters exclude warmup. Peak RSS includes warmup and sampling setup, fresh Go process each row.',
     'Node RSS is a gauge; Go peak RSS is the OS process lifetime peak. No invented HTTP queue counters.'], rows: [] }
+report.notes.push(stress ? 'Raw overload stress: no caller admission; 1ms retry delay. Do not compare as normal throughput.'
+  : 'Every transport uses the SAME benchmark FIFO admission: min(64,floor(8MiB/(payloadBytes+4120))). Logical caller latency includes bounded waiting. This is workload control, not an SDK admission feature.')
 report.machine.go = (await execute('go', ['version'], { windowsHide: true })).stdout.trim()
 report.sourceCommit = (await execute('git', ['rev-parse', 'HEAD'], { cwd: root, windowsHide: true })).stdout.trim()
 report.sourceStatus = (await execute('git', ['status', '--porcelain'], { cwd: root, windowsHide: true })).stdout.trim()
@@ -92,6 +95,7 @@ try {
   report.order = jobs
   report.dependencies = JSON.parse(await readFile(join(fixture.directory, 'package.json'), 'utf8'))
   for (const job of jobs) {
+    if (await access(resolve(root, '.codex/bridge-stop')).then(() => true, () => false)) break
     const value = jsonPayload(job.size), bytes = Buffer.from(JSON.stringify(value))
     const http = job.name === 'http-json'
     const server = http ? await startBaseline() : await fixture.start()
@@ -100,25 +104,28 @@ try {
     const stats = async () => http ? (await bridge.request({ method: 'GET', path: '/stats' })).json() : bridge.callJson('service.stats', {})
     let before, after, processBefore, processAfter, queues
     const input = { accountId: '9223372036854775807', quantity: 2, attachment: Buffer.alloc(Math.min(job.size, 524288), 7) }
+    const admittedConcurrency = stress ? job.concurrency : Math.max(1, Math.min(64, Math.floor((8 * 1024 * 1024) / (job.size + 4120))))
+    const admit = createAdmission(admittedConcurrency)
     const result = await measureWorkload({ concurrency: job.concurrency, warmupMs: settings.warmupMs, durationMs: settings.durationMs,
-      async call() {
+      async call() { return admit(async () => {
         if (http) { const returned = await (await bridge.request({ method: 'POST', path: '/echo', json: value })).json(); if (returned.data !== value.data) throw new Error('HTTP result mismatch') }
         else if (job.name === 'ipc-json') { const returned = await bridge.callJson('echo.json', value); if (returned.data !== value.data) throw new Error('IPC JSON mismatch') }
         else if (job.name === 'ipc-bytes') { const returned = await bridge.callBytes('echo.bytes', bytes); if (returned.length !== bytes.length || returned[0] !== bytes[0] || returned.at(-1) !== bytes.at(-1)) throw new Error('IPC bytes mismatch') }
         else { const encoded = Request.encode(Request.fromObject(input)).finish(); const returned = await bridge.callBytes('pricing.quote', encoded);
           const decoded = Response.toObject(Response.decode(returned), { longs: String }); if (decoded.totalMinor !== '250' || decoded.accountId !== input.accountId) throw new Error('Protobuf mismatch') }
-      },
+      }) },
       async beforeMeasure() { before = await stats(); processBefore = await sampleProcess(pid) },
       async afterMeasure() { processAfter = await sampleProcess(pid); after = await stats(); queues = http ? null : await bridge.callJson('bridge.stats', {}) },
       async close() { if (!http) await bridge.close(); await server.close?.(); if (!http) await server.stop() },
     })
     if (!result.successes) throw new Error('No successful measured calls: ' + JSON.stringify({ job, result }))
-    const row = { ...job, ...result, jsonBytes: bytes.length, protobufRequestBytes: job.name === 'ipc-protobuf' ? Request.encode(Request.fromObject(input)).finish().length : null,
+    const row = { ...job, admittedConcurrency, ...result, jsonBytes: bytes.length, protobufRequestBytes: job.name === 'ipc-protobuf' ? Request.encode(Request.fromObject(input)).finish().length : null,
       goCpuMs: processAfter.cpuMs - processBefore.cpuMs, goRssBytes: processAfter.rssBytes, goLifetimePeakRssBytes: processAfter.peakRssBytes, processCounterSource: processAfter.source,
       goAllocatedBytes: after.totalAlloc - before.totalAlloc, goAllocations: after.mallocs - before.mallocs, goCollections: after.numGC - before.numGC, queues }
     report.rows.push(row); await save()
     console.log(JSON.stringify({ progress: report.rows.length + '/' + jobs.length, ...job, successPerSecond: Math.round(row.successPerSecond), p99Ms: row.p99Ms, errorRate: row.errorRate }))
   }
-  report.completedAt = new Date().toISOString(); await save()
+  report.isComplete = report.rows.length === jobs.length
+  report[report.isComplete ? 'completedAt' : 'interruptedAt'] = new Date().toISOString(); await save()
   console.log('Saved benchmark report: ' + output)
 } finally { await fixture.close() }

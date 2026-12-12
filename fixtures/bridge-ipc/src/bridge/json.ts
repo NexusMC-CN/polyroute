@@ -2,7 +2,7 @@ import { types } from 'node:util'
 import { MAX_PAYLOAD_BYTES } from './frame.js'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
-export function assertJson(value: unknown): void {
+export function assertJson(value: unknown): number {
   let nodes = 0, stringUnits = 0
   const ancestors = new Set<object>()
   function visit(item: unknown, depth: number): void {
@@ -27,6 +27,8 @@ export function assertJson(value: unknown): void {
     ancestors.delete(item)
   }
   visit(value, 0)
+  // UTF-8 and JSON escaping cannot be smaller than this cheap lower bound.
+  return stringUnits + nodes
 }
 export function jsonBytes(value: unknown): Uint8Array {
   assertJson(value)

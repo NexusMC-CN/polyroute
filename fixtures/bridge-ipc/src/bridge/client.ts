@@ -110,6 +110,8 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
       if (mode === 1 && (!(value instanceof Uint8Array) || value.buffer instanceof SharedArrayBuffer || value.byteLength > MAX_PAYLOAD_BYTES)) throw new BridgeError('input', 'Invalid byte payload')
       const length = mode === 1 ? (value as Uint8Array).byteLength : 0
       if (queuedBytes + length + 4096 + 24 > MAX_QUEUED) throw new BridgeError('overload', 'Bridge queue limit exceeded')
+      if (mode === 0 && queuedBytes + MAX_PAYLOAD_BYTES + 4120 > MAX_QUEUED
+        && queuedBytes + assertJson(value) + 4120 > MAX_QUEUED) throw new BridgeError('overload', 'Bridge queue limit exceeded')
       const payload = mode === 0 ? jsonBytes(value) : Uint8Array.from(value as Uint8Array)
       const cost = 24 + 4096 + payload.length
       if (queuedBytes + cost > MAX_QUEUED) throw new BridgeError('overload', 'Bridge queue limit exceeded')

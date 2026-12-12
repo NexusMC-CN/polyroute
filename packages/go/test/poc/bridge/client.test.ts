@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { once } from 'node:events'
 import { encodeFrame, frameDecoder } from '../../../../../fixtures/bridge-ipc/src/bridge/frame.js'
 import { openConnection } from '../../../../../fixtures/bridge-ipc/src/bridge/connection.js'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { prepareFixture, type PreparedFixture, type FixtureServer } from './support.js'
 
 let fixture: PreparedFixture
@@ -172,3 +172,13 @@ it('closes a stalled consumer with bounded output memory and leaves other sessio
     } finally { await bridge.close() }
   } finally { await raw.close() }
 }, 10000)
+
+it('rejects a full large-JSON queue before allocating another serialized body', async () => {
+  const bridge = await client(), value = { data: 'x'.repeat(524277) }
+  const pending = Array.from({ length: 15 }, () => bridge.callJson('echo.json', value))
+  const stringify = vi.spyOn(JSON, 'stringify')
+  try {
+    await expect(bridge.callJson('echo.json', value)).rejects.toMatchObject({ kind: 'overload' })
+    expect(stringify.mock.calls.some(([input]) => input === value)).toBe(false)
+  } finally { stringify.mockRestore(); await Promise.all(pending); await bridge.close() }
+})

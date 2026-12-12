@@ -1,5 +1,20 @@
 import { performance } from 'node:perf_hooks'
 
+/** Benchmark-only FIFO admission; waiting time remains part of caller latency. */
+export function createAdmission(limit) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 256) throw new Error('Invalid admission limit')
+  let active = 0
+  const waiting = []
+  return async action => {
+    if (active >= limit) {
+      if (waiting.length >= 256) throw new Error('Benchmark waiting limit exceeded')
+      await new Promise(resolve => waiting.push(resolve))
+    } else active++
+    try { return await action() }
+    finally { const next = waiting.shift(); if (next) next(); else active-- }
+  }
+}
+
 export function jsonPayload(byteLength) {
   const overhead = Buffer.byteLength(JSON.stringify({ data: '' }))
   if (!Number.isSafeInteger(byteLength) || byteLength < overhead) throw new Error('Invalid JSON payload size')

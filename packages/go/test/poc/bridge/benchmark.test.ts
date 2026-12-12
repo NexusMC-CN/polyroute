@@ -81,3 +81,14 @@ it('runs process counter sampling outside the measured cohort and always closes 
   })
   expect(events).toEqual(['before', 'after', 'close'])
 })
+
+it('bounds admitted work while including caller waiting and releases a failed slot', async () => {
+  const { createAdmission } = await metrics()
+  expect(createAdmission).toBeTypeOf('function')
+  const admit = createAdmission(2)
+  let active = 0, peak = 0
+  await Promise.all(Array.from({ length: 12 }, () => admit(async () => { active++; peak = Math.max(peak, active); await new Promise(resolve => setTimeout(resolve, 1)); active-- })))
+  expect(peak).toBe(2)
+  await expect(admit(async () => { throw new Error('failed') })).rejects.toThrow('failed')
+  expect(await admit(async () => 1)).toBe(1)
+})
