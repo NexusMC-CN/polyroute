@@ -29,6 +29,7 @@ for (const value of [...settings.sizes, ...settings.concurrency, settings.trials
 if (settings.sizes.some(n => n > 1048576) || settings.concurrency.some(n => n > 256) || settings.trials > 10 || settings.durationMs > 60000
   || !Number.isSafeInteger(settings.warmupMs) || settings.warmupMs < 0 || settings.warmupMs > 60000
   || settings.cases.some(name => !['http-json', 'ipc-json', 'ipc-bytes', 'ipc-protobuf'].includes(name))) throw new Error('Unsupported benchmark configuration')
+if (settings.cases.includes('http-json')) throw new Error('Historical HTTP baseline requires checkout b606c72 (or the exact sourceCommit in the Stage A report). Current production uses IPC v2; select --cases=ipc-json,ipc-bytes for the old PoC, or use scripts/bridge/production.mjs for production modules.')
 const output = resolve(root, String(flags.output ?? (smoke ? '.codex/bridge-smoke.json' : '.codex/bridge-matrix.json')))
 await mkdir(dirname(output), { recursive: true })
 const fixture = await prepareFixture()
@@ -36,7 +37,7 @@ let baseline
 const report = { recordedAt: new Date().toISOString(), settings, machine: { node: process.version, os: platform(), release: release(),
   arch: process.arch, cpu: cpus()[0]?.model, logicalCpus: cpus().length, totalMemoryBytes: totalmem() },
   notes: ['Windows runtime only on this host; Unix is not inferred from cross-compilation.',
-    'HTTP is the genuine generated Gateway and existing fetch client, including response.json().',
+    'The retired production HTTP baseline must be reproduced from its recorded historical checkout; this current-source run includes only PoC IPC cases.',
     'IPC bytes is opaque echo of the same serialized JSON bytes, not a Protobuf speed claim.',
     'Protobuf case separately includes application npm encode/decode and Go pricing calculation.',
     'Latency histogram rounds upward: 0.01ms below 100ms; 1ms above, capped at 20100ms.',

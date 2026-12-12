@@ -17,7 +17,12 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "test": "vitest run --config ../../vitest.config.ts",
+    "test": "vitest run --config ../../vitest.config.ts --maxWorkers=4",
     "typecheck": "tsc -b --pretty false"
+  },
+  "devDependencies": {
+    "@fastify/websocket": "11.3.8",
+    "@types/ws": "8.18.2",
+    "ws": "8.23.2"
   }
 }

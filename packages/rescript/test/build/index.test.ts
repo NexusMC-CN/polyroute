@@ -134,20 +134,26 @@ it('compiles typed Go bridge cancellation against the shared Node client', async
     await cp(fileURLToPath(new URL('../../bindings/' + name, import.meta.url)), join(projectRoot, 'src', name))
   }
   await writeFile(join(projectRoot, users), [
+    '@val @scope("JSON") external parseJson: string => JSON.t = "parse"',
     'let get = (client: PolyRouteGo.t) => {',
     ' let controller = PolyRouteGo.abortController()',
     ' controller->PolyRouteGo.abort',
-    ' client->PolyRouteGo.request({method: "GET", path: "/quote", signal: controller->PolyRouteGo.signal})',
+    ' client->PolyRouteGo.callJsonWithOptions("pricing.quote", parseJson("null"), {signal: controller->PolyRouteGo.signal})',
     '}',
   ].join('\n'))
   const result = await adapter.buildReScript({ ...options, sourceFiles: [users] })
   const nodeEntry = pathToFileURL(fileURLToPath(new URL('../../../node/dist/index.js', import.meta.url))).href
+  const sharedEntry = pathToFileURL(fileURLToPath(new URL('../../../shared/dist/index.js', import.meta.url))).href
   const output = load(result.entries, [
     'const {createGoBridgeClient}=await import(' + JSON.stringify(nodeEntry) + ')',
-    'const client=createGoBridgeClient({protocolVersion:1,endpoint:"http://127.0.0.1:1",token:"private-token",gatewayArtifactId:"gateway-a",maxRequestBodyBytes:1024,maxResponseBodyBytes:1024,requestTimeoutMs:1000})',
-    'try { await (await import(process.argv[1])).get(client); throw new Error("Expected cancellation") } catch(error) { console.log(JSON.stringify({kind:error.kind,name:error.name,message:error.message})) } finally { await client.close() }',
+    'const {createServer}=await import("node:net"); const {once}=await import("node:events"); const {randomUUID}=await import("node:crypto"); const {tmpdir}=await import("node:os"); const {join}=await import("node:path")',
+    'const {IPC_LIMITS,createIpcFrameDecoder,encodeIpcFrame}=await import(' + JSON.stringify(sharedEntry) + ')',
+    'const path=process.platform==="win32" ? String.fromCharCode(92,92,46,92,112,105,112,101,92)+"rescript-"+randomUUID() : join(tmpdir(),"rescript-"+randomUUID()+".sock")',
+    'let sent=0; const server=createServer(socket=>{socket.on("error",()=>{}); const decoder=createIpcFrameDecoder(); socket.on("data",data=>{for(const frame of decoder.push(data)){if(frame.kind===1)socket.write(encodeIpcFrame({kind:2,mode:0,requestId:0n,metadata:{gatewayArtifactId:"gateway-a",clientNonce:frame.metadata.clientNonce,sessionId:"a".repeat(32)},payload:new Uint8Array()})); else sent++}})})',
+    'server.listen(path); await once(server,"listening"); const client=await createGoBridgeClient({protocolVersion:2,path,token:"private-token",gatewayArtifactId:"gateway-a",...IPC_LIMITS})',
+    'try { await (await import(process.argv[1])).get(client); throw new Error("Expected cancellation") } catch(error) { console.log(JSON.stringify({kind:error.kind,name:error.name,message:error.message,sent})) } finally { await client.close(); await new Promise(resolve=>server.close(resolve)) }',
   ].join('\n'))
-  expect(JSON.parse(output)).toMatchObject({ kind: 'cancelled' })
+  expect(JSON.parse(output)).toMatchObject({ kind: 'cancelled', sent: 0 })
 }, 30000)
 
 it('rejects the ambiguous route.res name before building', async () => {

@@ -1,0 +1,79 @@
+# 公开 WebSocket 与 SSE 路由
+
+WebSocket 和 SSE 与普通 HTTP 共用 Gateway 的一个公开端口、路由冲突检查和中间件。Go 路由仍由 Gateway 执行；其他路由由 Fastify 原生选择，Node 的拒绝、404 或 handler 错误不会回退到 Go。内部 Go Bridge 仍只有 unary JSON/bytes 调用。
+
+## Fastify WebSocket
+
+在应用中安装 @fastify/websocket，按原生 Fastify 顺序先注册插件，再注册应用路由。应用配置示例：
+
+~~~ts
+export default {
+  plugins: [
+    { name: 'websocket', module: '@fastify/websocket' },
+    { name: 'realtime', module: './realtime.mjs' },
+  ],
+}
+~~~
+
+realtime.mjs 使用插件的原生 API：
+
+~~~js
+export default async function realtime(app) {
+  app.get('/socket/:id', { websocket: true }, (socket, request) => {
+    socket.on('message', (message, binary) => {
+      socket.send(message, { binary })
+    })
+  })
+}
+~~~
+
+连接到 Gateway 公开地址的 /socket/alice。插件参与正常的私有构建发现与冻结路由目录；鉴权、params、hooks 和插件封装作用域保持 Fastify 的行为。消息、容量限制、心跳与业务协议由应用和所选 WebSocket 库处理。
+
+## Fastify SSE
+
+TypeScript 文件路由也可直接操作原生 reply：
+
+~~~ts
+import type { Handler } from '@nexusmc/polyroute-typescript'
+
+export const GET: Handler = (_request, reply) => {
+  reply.hijack()
+  reply.raw.writeHead(200, { 'content-type': 'text/event-stream' })
+  reply.raw.write('data: ready\n\n')
+  const timer = setInterval(() => {
+    reply.raw.write('data: tick\n\n')
+  }, 1_000)
+  reply.raw.once('close', () => clearInterval(timer))
+}
+~~~
+
+ReScript 路由使用相同 Node Runtime，可通过原生 Fastify/Node binding 采用相同写法。长时间或高流量的发送应遵循 Node stream 的背压规则；连接关闭时清理定时器、订阅和业务任务。
+
+## Go 原生流
+
+Go 使用普通 net/http handler，例如 SSE：
+
+~~~go
+func GET(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("Content-Type", "text/event-stream")
+    if _, err := fmt.Fprint(w, "data: ready\n\n"); err != nil { return }
+    if err := http.NewResponseController(w).Flush(); err != nil { return }
+    <-r.Context().Done()
+}
+~~~
+
+WebSocket 可使用应用自己的 Go 库，例如 github.com/gorilla/websocket；使用[显式依赖安装流程](dependencies.md)安装到现有模块，再在 handler 中调用库的 Upgrade。Gateway 不要求专用 SDK。中间件包装 ResponseWriter 时，保留需要的 http.Flusher / http.Hijacker，并为 ResponseController 提供 Unwrap() http.ResponseWriter。取得 hijacked 连接后，由应用和 WebSocket 库负责其原生连接读写及关闭。
+
+## 超时、断开与更新
+
+gateway.requestTimeoutMs 继续限制普通请求及流建立前的等待。仅设置请求 Accept 或 Upgrade 头不会关闭预算。SSE 成功 Flush 到下层 writer 或成功连接升级后才停止该普通请求计时；仅 WriteHeader、缓冲的小正文或刷新失败仍保留预算。Go SSE handler 应显式 Flush，Fastify 代理使用原生流式 Flush。请求体大小限制保持生效；应用通过原生 context、socket 或插件设置的超时始终保留。
+
+SSE 首次 Flush 和后续事件直接传输；代理不累积完整响应，也不解码并重组 WebSocket 消息。客户端断开会结束代理的上游连接，Go SSE 的 request context 和 Node response 的 close 事件可用于取消业务工作。
+
+活动流固定在请求开始时的代次和后端。Node-only 更新通过健康检查后，新连接进入新 Node Runtime，不重编译或重启 Gateway；旧 Node 关闭时，插件先执行原生关闭，独立 Runtime 最多等待约 1 秒后断开剩余 HTTP/升级 socket，Supervisor 另有 3 秒进程退出上限。嵌入到应用现有 Fastify 实例时，宿主继续控制关闭策略。
+
+Go 更新、Gateway 停止或崩溃可中断其所有活动流及公开端口。流不跨进程迁移或重放，客户端应按 WebSocket/SSE 的原生方式重连；更新失败仍使用原有候选验证、不可变代次保留和回滚流程。
+
+## 当前验证
+
+packages/go/test/gateway/stream.integration.test.ts 使用真实 Gateway 可执行文件、Fastify 插件、Gorilla handler 和 ws 客户端，覆盖双运行时握手、文本/二进制/空消息、分片期间的 ping/pong、私有 header、SSE 增量传输与取消、Node-only reload、旧流关闭预算和 Gateway 停止。packages/go/test/gateway/stream.test.ts 另验证 writer 能力、普通超时和业务 context 超时组合。

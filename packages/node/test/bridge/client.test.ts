@@ -1,7 +1,8 @@
 import { createServer, type RequestListener } from 'node:http'
 import { once } from 'node:events'
 import { expect, it, vi, onTestFinished, type TestContext } from 'vitest'
-import { createGoBridgeClient } from '../../src/index.js'
+// Frozen v1 experiment: production uses only the async v2 constructor tested in facade.test.ts.
+import { createGoBridgeClient } from '../../../../fixtures/bridge-ipc/src/bridge/http.js'
 
 async function fixture(done: TestContext['onTestFinished'], handler: RequestListener, options = {}) {
   const server = createServer((request, response) => {

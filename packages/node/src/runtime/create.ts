@@ -8,7 +8,8 @@ import { registerReadiness } from '../health/index.js'
 import { loadRoutes } from '../route/load.js'
 import { recordRuntimeCatalog } from '../route/catalog.js'
 import { installRuntimeBridge } from '../bridge/runtime.js'
-import type { GoBridgeConnection } from '@nexusmc/polyroute-shared'
+import { installStreamShutdown } from './stream.js'
+import type { IpcBridgeConnection } from '@nexusmc/polyroute-shared'
 
 type NodeRoute = Extract<RuntimeRoute, { runtime: 'node' }> & {
   language: 'typescript' | 'rescript'
@@ -21,7 +22,7 @@ type ManifestRouteRegistration = { method: RouteOptions['method']; url: string }
 export interface RuntimeOptions {
   routeMode?: 'strict' | 'discover'
   expectedCatalog?: FrozenNodeCatalog
-  goBridge?: GoBridgeConnection
+  goBridge?: IpcBridgeConnection
   manifestPath: string
   expectedNodeArtifactId?: string
   token?: string
@@ -57,7 +58,7 @@ export async function registerRuntimeRoutes(
   }))
   if (options.goBridge) {
     if (options.goBridge.gatewayArtifactId !== manifest.gatewayArtifactId) throw new Error('Go bridge does not match the Node Manifest Gateway artifact')
-    installRuntimeBridge(runtime, options.goBridge)
+    await installRuntimeBridge(runtime, options.goBridge)
   }
   const missChallenges = new WeakMap<FastifyRequest, string>()
   runtime.addHook('onRequest', async (request, reply) => {
@@ -238,6 +239,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<FastifyIns
     // The transport already bounds the URL. Avoid a shorter limit than the Gateway for params.
     routerOptions: { maxParamLength: Number.MAX_SAFE_INTEGER },
   })
+  installStreamShutdown(runtime)
   try {
     await registerRuntimeRoutes(runtime, options, { markRouterMiss: true })
     await runtime.ready()

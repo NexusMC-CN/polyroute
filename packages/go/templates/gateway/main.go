@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -117,6 +116,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
+	defer closeBridge()
 	publicListener, err := net.Listen("tcp", *publicAddr)
 	if err != nil {
 		_ = controlListener.Close()
@@ -134,7 +134,7 @@ func main() {
 	}
 }
 
-func fatal(err error) { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+func fatal(err error) { closeBridge(); fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 func loadState(manifestPath, buildRoot, endpoint, token string) (*runtimeState, error) {
 	if !filepath.IsAbs(buildRoot) || manifestPath == "" {
 		return nil, errors.New("manifest and absolute build root are required")
@@ -369,7 +369,7 @@ func dispatchGateway(current *runtimeState) http.Handler {
 		if r.Body != http.NoBody {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		ctx, cancel := gatewayRequestContext(r)
 		defer cancel()
 		r = r.WithContext(ctx)
 		if selected.route.ID != "" {

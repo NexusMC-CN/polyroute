@@ -1,32 +1,20 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { buildGateway, identifyGateway } from '../../src/index.js'
+import { bridgeFixture } from '../support/bridge.js'
 
-it('fingerprints bridge dependencies and embeds without altering public Go registry identity', async ({ onTestFinished }) => {
-  const root = await mkdtemp(join(tmpdir(), 'polyroute-bridge-identity-'))
-  onTestFinished(() => rm(root, { recursive: true, force: true, maxRetries: 3 }))
-  await mkdir(join(root, 'internal/pricing'), { recursive: true })
-  const mod = 'module example.com/bridge\n\ngo 1.26.0\n'
-  await writeFile(join(root, 'go.mod'), mod)
-  await writeFile(join(root, 'internal/pricing/value.txt'), 'one')
-  await writeFile(join(root, 'internal/pricing/pricing.go'), [
-    'package pricing', 'import ("net/http"; _ "embed")', '//go:embed value.txt', 'var value string',
-    'func Quote(w http.ResponseWriter,r *http.Request) { w.Write([]byte(value)) }',
-    'func Invalid(value string) string { return value }',
-  ].join('\n'))
-  const bridge = { routes: [{ method: 'GET', path: '/quote', package: 'example.com/bridge/internal/pricing', function: 'Quote' }] }
-  const first = await identifyGateway(root, [], { gateway: { bridge } })
-  await writeFile(join(root, 'node.ts'), 'export const x = 2')
-  expect(await identifyGateway(root, [], { gateway: { bridge } })).toEqual(first)
-  await writeFile(join(root, 'internal/pricing/value.txt'), 'two')
-  const second = await identifyGateway(root, [], { gateway: { bridge } })
-  expect(second.gatewayArtifactId).not.toBe(first.gatewayArtifactId)
-  expect(second.goRegistryId).toBe(first.goRegistryId)
-  await expect(buildGateway({ projectRoot: root, routes: [], outputPath: join(root, 'bad-gateway'),
-    gateway: { bridge: { routes: [{ ...bridge.routes[0]!, function: 'Invalid' }] } },
-  })).rejects.toThrow(/Invalid|HandlerFunc/)
-  expect(await readFile(join(root, 'go.mod'), 'utf8')).toBe(mod)
-  expect(await readdir(join(root, 'polyroute_generated/staging'))).toEqual([])
+it('keeps operation registrations separate from public HTTP registry and enforces byte-handler signatures', async () => {
+  const root = await bridgeFixture()
+  const entry = { operation: 'pricing.quote', mode: 'json' as const, package: 'example.com/bridge/service/internal/pricing', function: 'QuoteJSON' }
+  const without = await identifyGateway(root, [])
+  const identity = await identifyGateway(root, [], { gateway: { bridge: { operations: [entry] } } })
+  expect(identity.gatewayArtifactId).not.toBe(without.gatewayArtifactId)
+  expect(identity.goRegistryId).toBe(without.goRegistryId)
+  const before = await readFile(join(root, 'go.mod'), 'utf8')
+  await expect(buildGateway({ projectRoot: root, routes: [], outputPath: join(root, 'invalid'),
+    gateway: { bridge: { operations: [{ ...entry, function: 'Invalid' }] } },
+  })).rejects.toThrow(/cannot use .*Invalid.* as func\(context.Context, \[\]byte\) \(\[\]byte, error\)/s)
+  expect(await readFile(join(root, 'go.mod'), 'utf8')).toBe(before)
+  expect(await readdir(join(root, 'service/polyroute_generated/staging'))).toEqual([])
 }, 120000)
