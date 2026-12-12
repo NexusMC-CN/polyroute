@@ -214,6 +214,48 @@ Gateway 对原始与最终路径均执行校验，拒绝跨主机、query 改写
 
 middleware 的 package、导出函数及顺序、实际 Go 依赖、embed 资源和 module/workspace 元数据进入 Gateway 构建身份。Go 编译器校验函数签名；构建保留 Go 自动选择或显式配置的 vendor 模式，其余情况使用 readonly，框架不改写 go.mod/go.work。内部包需要兼容 goModuleDir 所选模块；不能跨入另一个模块的 internal 根生成代码。middleware 修改重建 Gateway，失败时保留上一代，rollback 使用已编译的旧策略；Node-only 修改仍复用 Gateway。公网响应中的 x-polyroute-* headers/trailers 会被过滤。
 
+### Go 私有数据桥
+
+TS、ReScript 和本地 Fastify 插件可以调用编译进 Gateway 的 Go handler，无需为业务函数创建公网 API：
+
+    export default {
+      gateway: {
+        bridge: {
+          routes: [{
+            method: 'POST', path: '/quote',
+            package: 'example.com/shop/internal/pricing', function: 'Quote',
+          }],
+          maxRequestBodyBytes: 1048576,
+          maxResponseBodyBytes: 1048576,
+          requestTimeoutMs: 5000,
+        },
+      },
+    }
+
+Go 函数签名为 func Quote(http.ResponseWriter, *http.Request)，在 handler 内使用普通 net/http 和 encoding/json 校验领域输入、返回 JSON。第一版桥路径为精确静态路径，方法显式注册；不支持参数 pattern、流式业务协议或 Go 主动推送。空 routes 或未配置 bridge 时不创建业务桥 listener。
+
+Node Runtime 在用户插件注册前提供原生 Fastify decorator：
+
+    import type { Handler } from '@nexusmc/polyroute'
+
+    export const POST: Handler = async (request) => {
+      const bridge = request.server.polyrouteGo
+      if (!bridge) throw new Error('Go bridge is not configured')
+      const response = await bridge.request({
+        method: 'POST', path: '/quote', json: { sku: 'A1', quantity: 2 },
+        timeoutMs: 1000,
+      })
+      return response.json()
+    }
+
+原生插件初始化中同样可以 await app.polyrouteGo.request(...)。request 接受 AbortSignal；超时不能超过配置上限。返回的是有界缓冲的标准 Response，保留 status、headers 和业务错误响应；GoBridgeError.kind 区分 input、business、timeout、cancelled、unavailable 和 protocol。客户端不自动重试有副作用的业务调用，也不跟随重定向。
+
+ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 纳入 sources，使用 request->PolyRouteGo.server->PolyRouteGo.client 取得可选客户端；PolyRouteGo.request/json 绑定同一个 Node 客户端。大整数使用十进制字符串，时间使用带时区的 RFC 3339 字符串；客户端拒绝 bigint、Date、非有限数、不安全整数和其他会被 JSON 静默丢失的值。
+
+桥 listener 只绑定 loopback，使用独立于 control 和 Node 代理的随机凭证。endpoint 与凭证通过进程私有启动通道提供，不进入 Manifest、代次文件或公开状态输出。桥 handler 不进入公网路由表，也不穿过公网 middleware；桥自己的认证、大小限制和 deadline 独立生效，Go handler 应响应 request.Context()。
+
+启动和 Go 更新先准备私有 Gateway，再初始化 Node，全部验证成功后才激活公网。Node-only 更新复用兼容 Gateway，不要求两个进程的 generationId 相同。桥配置、Go 依赖、embed 和生成代码改变 gatewayArtifactId，不混入公网 goRegistryId。失败更新保留旧代次；Gateway 崩溃恢复时，Node 中已捕获的客户端对象可重新连接同一 artifact。
+
 ## 构建与运行文件
 
 - 构建期 Descriptor 与运行期 Manifest 分开，Go 运行条目只通过编译进 Gateway 的 `handlerKey` 查找。

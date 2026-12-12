@@ -1,6 +1,14 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。下一阶段已完成开发准备，Go 数据桥与插件路由自动发现仍未实现。
+更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Go 数据桥、Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。插件路由自动发现仍未实现。
+
+## Go 数据桥实现（2026-12-12）
+
+独立 loopback HTTP 入口与随机业务凭证、显式静态 method/path handler 注册、JSON 客户端、原生 Fastify decorator 和 ReScript 绑定已实现。Go 依赖/资源参与 Gateway identity，公网 registry 保持独立；私有 Gateway 先于插件初始化就绪，候选验收后才激活公网。Node-only 复用、Go 更新、失败保留旧代、崩溃后客户端重连和 rollback 已通过真实进程验收。
+
+本轮先确认失败后补齐配置和传输行为，并修复更新发布期间 Go 编辑被输入刷新漏掉的问题。仓库外安装验收发现并修复 init 缺少 @types/node；同时显式声明应用的 @rescript/runtime，避免依赖包提升。ReScript 的取消绑定经过本地编译器和同一 Node 客户端执行验证。
+
+清理后验证通过：pnpm check:structure（124 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（43 个文件、460 个用例）、pnpm verify:packages、pnpm verify:install。十包真实 tarball 在仓库外安装后，TS/ReScript/本地 Fastify 插件调用同一私有 Go handler，公网未暴露该接口。完整执行记录见 [Go 数据桥计划](superpowers/plans/2026-12-12-go-bridge.md)。本轮为内联自查，没有独立代理评审，也未查询远端 CI。
 
 ## 下一阶段开发准备（2026-12-12）
 
@@ -71,7 +79,7 @@
 
 | 优先级 | 工作 | 尚缺内容 |
 | --- | --- | --- |
-| 下一阶段 1 | Go 数据桥 | 已确认范围并编写实现计划；私有 handler、客户端、绑定、启动依赖和更新/回滚验收尚未实现 |
+| 已完成 | Go 数据桥 | 私有 handler、共享客户端、绑定、启动依赖及更新/回滚完成本地验收；详见本轮实现记录 |
 | 下一阶段 2 | 插件路由自动发现 | 已编写实现计划；候选采集、Core 校验、最终 Manifest 冻结和启动一致性仍待按计划实施；当前静态路由声明继续有效 |
 | 扩展 | 更多社区插件 | 原生 register、CJS/ESM、prefix、继承/关闭生命周期、autoload/static 已验证；新插件按自身依赖扩充 fixtures |
 | 扩展 | 高级构建追溯 | 静态 ESM/CommonJS 与显式插件资源已收集；计算引用和任意 fs 读取不自动推断，完整 Descriptor 调试落盘可另行扩展 |
