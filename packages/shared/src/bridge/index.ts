@@ -1,4 +1,5 @@
 import { readObject, readString } from '../protocol/index.js'
+import { types } from 'node:util'
 
 export const BRIDGE_TOKEN_HEADER = 'x-polyroute-bridge-token'
 export const BRIDGE_ARTIFACT_HEADER = 'x-polyroute-bridge-artifact'
@@ -64,12 +65,22 @@ export function assertBridgeJson(value: unknown): void {
     if (item === null || typeof item === 'string' || typeof item === 'boolean') return
     if (typeof item === 'number' && Number.isFinite(item) && (!Number.isInteger(item) || Number.isSafeInteger(item))) return
     if (typeof item !== 'object' || item === null || seen.has(item)) throw new Error('Value is not lossless Go bridge JSON')
+    if (types.isProxy(item)) throw new Error('JSON cannot encode proxy objects')
     const prototype = Object.getPrototypeOf(item)
     if (!Array.isArray(item) && prototype !== Object.prototype && prototype !== null) throw new Error('Value is not plain Go bridge JSON')
+    if (Array.isArray(item) && prototype !== Array.prototype) throw new Error('Value is not a plain JSON array')
+    if ('toJSON' in item) throw new Error('JSON serialization hooks are not supported')
     if (Object.getOwnPropertySymbols(item).some(key => Object.getOwnPropertyDescriptor(item, key)?.enumerable)) throw new Error('JSON cannot encode symbol keys')
     seen.add(item)
     if (Array.isArray(item)) {
-      for (let index = 0; index < item.length; index++) visit(item[index], depth + 1)
+      if (Object.keys(item).some(name => !/^(0|[1-9][0-9]*)$/.test(name) || Number(name) >= item.length)) {
+        throw new Error('JSON cannot encode extra array properties')
+      }
+      for (let index = 0; index < item.length; index++) {
+        const field = Object.getOwnPropertyDescriptor(item, String(index))
+        if (!field || !('value' in field)) throw new Error('JSON cannot encode sparse arrays or array accessors')
+        visit(field.value, depth + 1)
+      }
     } else {
       for (const key of Object.keys(item)) {
         const field = Object.getOwnPropertyDescriptor(item, key)!

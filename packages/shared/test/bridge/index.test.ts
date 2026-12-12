@@ -29,3 +29,10 @@ it('accepts JSON strings for large integers and timestamps, but refuses lossy co
     expect(() => assertBridgeJson(invalid)).toThrow(/JSON/)
   }
 })
+
+it('rejects serialization hooks, array getters and array properties lost by JSON', () => {
+  const hooked = Object.defineProperty({ ok: 1 }, 'toJSON', { value: () => ({ id: 9007199254740992 }) })
+  const getter = Object.defineProperty([], '0', { enumerable: true, get: () => 1 })
+  const extra = Object.assign([1], { extra: 2 })
+  for (const value of [hooked, getter, extra]) expect(() => assertBridgeJson(value)).toThrow(/JSON/)
+})
