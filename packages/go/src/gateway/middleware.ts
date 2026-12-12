@@ -6,17 +6,19 @@ import { promisify } from 'node:util'
 import { isGoImportPath } from '../package/map.js'
 import { resolveGatewayLimits, type GatewayLimits } from './limits.js'
 import { resolveGoBuildContext, type GoBuildContext } from './module.js'
+import { resolveGatewayBridge, type GatewayBridge } from './bridge.js'
 
 const execute = promisify(execFile)
 
 export interface GatewayMiddleware { package: string; function: string }
-export interface GatewayOptions extends GatewayLimits { middleware?: readonly GatewayMiddleware[] }
+export interface GatewayOptions extends GatewayLimits { middleware?: readonly GatewayMiddleware[]; bridge?: GatewayBridge }
 
-export function resolveGatewayOptions(value: unknown = {}): Required<GatewayOptions> {
+export function resolveGatewayOptions(value: unknown = {}): Required<GatewayLimits> & { middleware: readonly GatewayMiddleware[]; bridge?: Required<GatewayBridge> } {
   const limits = resolveGatewayLimits(value)
   const middleware = (value as GatewayOptions).middleware ?? []
   if ((value as GatewayOptions).middleware === null || !Array.isArray(middleware)) throw new Error('Gateway middleware must be an array')
-  return { ...limits, middleware: middleware.map((item: unknown) => {
+  const bridge = resolveGatewayBridge((value as GatewayOptions).bridge)
+  return { ...limits, ...(bridge ? { bridge } : {}), middleware: middleware.map((item: unknown) => {
     const entry = item as GatewayMiddleware | null
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)
       || typeof entry.package !== 'string' || !isGoImportPath(entry.package)
