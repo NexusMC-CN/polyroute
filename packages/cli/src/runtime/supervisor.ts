@@ -27,6 +27,9 @@ interface GatewayProcess extends ManagedGatewayProcess {
   bridge?: IpcBridgeConnection
 }
 
+export interface BridgeRebindGateway { gatewayArtifactId: string; bridge?: IpcBridgeConnection }
+export interface BridgeRebindNode { process: ChildProcess; gateway: BridgeRebindGateway }
+
 export interface SupervisorStatus extends GatewayIdentity {
   publicAddress: string
   gatewayPid: number
@@ -56,6 +59,24 @@ function waitStartup<T>(child: ChildProcess, readiness: Promise<T>, label: strin
     child.once('error', fail)
     readiness.then((value) => { cleanup(); resolve(value) }, fail)
   })
+}
+
+export async function updateNodeBridgeConnection(node: BridgeRebindNode, gateway: BridgeRebindGateway): Promise<void> {
+  const requestId = createToken()
+  let listener: (message: unknown) => void = () => {}
+  const acknowledged = new Promise<void>((resolve, reject) => {
+    listener = (message: unknown) => {
+      const value = message as { type?: string; requestId?: string; ok?: boolean } | null
+      if (value?.type === 'polyroute:bridge-updated' && value.requestId === requestId) {
+        if (value.ok === true) resolve()
+        else reject(new Error('Node rejected replacement Go bridge connection'))
+      }
+    }
+    node.process.on('message', listener)
+    node.process.send({ type: 'polyroute:bridge', requestId, bridge: gateway.bridge ?? null }, error => { if (error) reject(error) })
+  })
+  try { await waitStartup(node.process, acknowledged, 'Node bridge reconnection'); node.gateway = gateway }
+  finally { node.process.off('message', listener) }
 }
 
 async function stop(child: ChildProcess) {
@@ -147,24 +168,6 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     } catch (error) { await stop(child); throw error }
   }
 
-  async function updateNodeConnection(node: NodeProcess, gateway: GatewayProcess) {
-    const requestId = createToken()
-    let listener: (message: unknown) => void = () => {}
-    const acknowledged = new Promise<void>((resolve, reject) => {
-      listener = (message: unknown) => {
-        const value = message as { type?: string; requestId?: string; ok?: boolean } | null
-        if (value?.type === 'polyroute:bridge-updated' && value.requestId === requestId) {
-          if (value.ok === true) resolve()
-          else reject(new Error('Node rejected replacement Go bridge connection'))
-        }
-      }
-      node.process.on('message', listener)
-      node.process.send({ type: 'polyroute:bridge', requestId, bridge: gateway.bridge ?? null }, error => { if (error) reject(error) })
-    })
-    try { await waitStartup(node.process, acknowledged, 'Node bridge reconnection'); node.gateway = gateway }
-    finally { node.process.off('message', listener) }
-  }
-
   async function stopNode(node: ManagedNodeRuntime) {
     await stop(node.process as ChildProcess)
     const gateway = (node as NodeProcess).gateway
@@ -250,7 +253,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       let gateway = managedNode.gateway
       if (!alive(gateway) || gateway.publicAddress !== '') {
         gateway = await prepareGateway(generation)
-        try { await updateNodeConnection(managedNode, gateway) }
+        try { await updateNodeBridgeConnection(managedNode, gateway) }
         catch (error) { await stop(gateway.process); throw error }
       }
       try {
