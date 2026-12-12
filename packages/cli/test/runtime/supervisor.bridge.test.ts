@@ -8,11 +8,7 @@ class FakeNodeProcess extends EventEmitter {
   send(message: unknown, callback?: (error: Error | null) => void) { this.sent = message; callback?.(null); return true }
 }
 
-const gateway = (name: string): BridgeRebindGateway => ({
-  process: new FakeNodeProcess() as unknown as ChildProcess,
-  publicAddress: '', controlAddress: '127.0.0.1:1234', gatewayArtifactId: name,
-  bridge: undefined,
-})
+const gateway = (name: string): BridgeRebindGateway => ({ gatewayArtifactId: name })
 
 afterEach(() => vi.useRealTimers())
 
