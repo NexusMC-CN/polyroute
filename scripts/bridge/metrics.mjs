@@ -66,7 +66,9 @@ export function createCollector() {
   }
 }
 
-/** Separate warmup cohorts, await every call, and always release the workload. */
+/** Separate warmup cohorts, await every call, and always release the workload.
+ * @param {{call:()=>Promise<unknown>, close:()=>unknown, concurrency:number, warmupMs:number, durationMs:number, beforeMeasure?:()=>unknown, afterMeasure?:()=>unknown}} options
+ */
 export async function measureWorkload({ call, close, concurrency, warmupMs, durationMs, beforeMeasure, afterMeasure }) {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || !Number.isFinite(warmupMs) || warmupMs < 0
     || !Number.isFinite(durationMs) || durationMs <= 0) throw new Error('Invalid workload limits')

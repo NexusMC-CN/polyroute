@@ -18,6 +18,32 @@ beforeAll(async () => {
 }, 120000)
 afterAll(async () => { await fixture?.close() })
 
+it('runs equivalent JSON and Protobuf quote calculations with decimal-string int64 and raw byte values', async () => {
+  const client = await connectBridge(server.connection)
+  const input = { accountId: '9223372036854775807', quantity: 2, attachment: [0, 255, 7] }
+  try {
+    expect(await client.callJson('pricing.json', input)).toEqual({ accountId: input.accountId, totalMinor: '250', attachment: [0, 255, 7] })
+    await expect(client.callJson('pricing.json', { ...input, attachment: [256] })).rejects.toMatchObject({ kind: 'input' })
+    await expect(client.callJson('pricing.json', { ...input, accountId: '9223372036854775808' })).rejects.toMatchObject({ kind: 'input' })
+    const Request = schema.lookupType('bridgepoc.QuoteRequest'), Response = schema.lookupType('bridgepoc.QuoteResponse')
+    const result = Response.toObject(Response.decode(await client.callBytes('pricing.quote', Request.encode(Request.fromObject(input)).finish())), { longs: String, bytes: Array })
+    expect(result).toMatchObject({ accountId: input.accountId, totalMinor: '250', attachment: [0, 255, 7] })
+  } finally { await client.close() }
+})
+
+it('builds equivalent application codec workloads and reports each actual encoded payload size', async () => {
+  const module = await import('../../../../../scripts/bridge/quote.mjs').catch(() => undefined)
+  expect(module, 'the equivalent application codec benchmark must exist').toBeDefined()
+  const codecs = module!.quoteCodecs(schema, 3)
+  for (const codec of codecs) {
+    const encoded = codec.encode()
+    expect(codec.decode(encoded)).toEqual({ accountId: '9223372036854775807', quantity: 2, attachment: [7, 7, 7] })
+    expect(codec.requestBytes).toBe(encoded.length)
+  }
+  expect(codecs[0].requestBytes).toBeGreaterThan(codecs[1].requestBytes)
+  expect(() => module!.quoteCodecs(schema, 524288)).toThrow()
+})
+
 it('uses the application npm Protobuf package and Go library across an opaque bytes bridge', async () => {
   expect(schema, 'the application Protobuf fixture must exist').toBeDefined()
   const Request = schema.lookupType('bridgepoc.QuoteRequest'), Response = schema.lookupType('bridgepoc.QuoteResponse')

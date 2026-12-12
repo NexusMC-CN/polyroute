@@ -1,4 +1,11 @@
 import { expect, it } from 'vitest'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+it('loads standalone workload tools in native Node without relying on the test transpiler', async () => {
+  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', 'await import(process.argv[1])',
+    new URL('../../../../../scripts/bridge/load.mjs', import.meta.url).href], { windowsHide: true })
+})
 
 async function metrics() {
   const value = await import('../../../../../scripts/bridge/metrics.mjs').catch(() => undefined)

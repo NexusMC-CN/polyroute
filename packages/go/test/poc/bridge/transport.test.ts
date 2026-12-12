@@ -33,7 +33,9 @@ it('keeps idle sessions alive but closes an authenticated incomplete frame withi
     try { await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('partial authenticated frame exceeded read budget')), 3000) })]) }
     finally { clearTimeout(timer) }
   } finally { await opened.close(); await server.stop() }
-})
+// 5s startup + 2s handshake + 2.3s idle + 1.5s response + 3s partial wait + 3s shutdown.
+// Keep the protocol budgets intact; this outer envelope needs at least 16.8s.
+}, 20000)
 
 let fixture: PreparedFixture
 beforeAll(async () => { fixture = await prepareFixture() }, 120000)

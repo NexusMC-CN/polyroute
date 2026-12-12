@@ -200,3 +200,28 @@ it('releases request budget when a valid response arrives before the local write
     await Promise.all(calls)
   } finally { spy.mockRestore(); await Promise.allSettled(calls); await bridge.close() }
 })
+
+it('snapshots actual typed-array storage without executing input iterators or shadow properties', async () => {
+  const bridge = await client(), source = Uint8Array.of(9, 0, 255, 8).subarray(1, 3)
+  Object.defineProperties(source, {
+    [Symbol.iterator]: { value() { throw new Error('input iterator executed') } },
+    byteLength: { get() { throw new Error('input length getter executed') } },
+    buffer: { get() { throw new Error('input backing getter executed') } },
+  })
+  try {
+    const pending = bridge.callBytes('echo.bytes', source); source.fill(7)
+    expect(await pending).toEqual(Uint8Array.of(0, 255))
+  } finally { await bridge.close() }
+})
+
+it('rejects real oversized and shared storage even when its ordinary properties lie', async () => {
+  const bridge = await client()
+  const oversized = new Uint8Array(1048577), shared = new Uint8Array(new SharedArrayBuffer(2))
+  Object.defineProperty(oversized, 'byteLength', { value: 0 })
+  Object.defineProperty(shared, 'buffer', { value: new ArrayBuffer(2) })
+  try {
+    await expect(bridge.callBytes('echo.bytes', oversized)).rejects.toMatchObject({ kind: 'input' })
+    await expect(bridge.callBytes('echo.bytes', shared)).rejects.toMatchObject({ kind: 'input' })
+    expect(await bridge.callJson('echo.json', true)).toBe(true)
+  } finally { await bridge.close() }
+})

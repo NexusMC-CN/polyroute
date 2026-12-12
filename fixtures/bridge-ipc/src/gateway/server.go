@@ -25,6 +25,7 @@ type operation struct {
 }
 
 var operations = map[string]operation{
+	"pricing.json":  {0, service.QuoteJSON},
 	"pricing.quote": {1, service.Quote},
 	"echo.json":     {0, service.Echo}, "echo.bytes": {1, service.Echo}, "delay.json": {0, service.Delay},
 	"wait.bytes": {1, service.Wait}, "ignore.bytes": {1, service.Ignore}, "panic.bytes": {1, service.Panic},

@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import { types } from 'node:util'
 import { openConnection, type BridgeConnection } from './connection.js'
 import { encodeFrame, MAX_PAYLOAD_BYTES, type Frame } from './frame.js'
 import { assertJson, jsonBytes, type JsonValue } from './json.js'
@@ -16,6 +17,15 @@ interface Pending { mode: number; deadline: number; sent: boolean; releaseWrite(
 interface Queued { id: bigint; mode: number; operation?: string; payload: Uint8Array; release(): void }
 const MAX_QUEUED = 8 * 1024 * 1024
 const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype)
+const storage = Object.getOwnPropertyDescriptor(typedArray, 'buffer')!.get!
+const storageLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength')!.get!
+function byteLength(value: unknown): number {
+  if (!types.isUint8Array(value) || types.isSharedArrayBuffer(storage.call(value))) throw new Error('Invalid byte storage')
+  const length = storageLength.call(value) as number
+  if (length > MAX_PAYLOAD_BYTES) throw new Error('Byte payload limit exceeded')
+  return length
+}
 
 export async function connectBridge(connection: BridgeConnection): Promise<BridgeClient> {
   const opened = await openConnection(connection), socket = opened.socket
@@ -86,9 +96,9 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
         if (frame.kind === 5) {
           if (!metadata || Object.keys(metadata).sort().join(',') !== 'code,kind,message' || frame.payload.length
             || typeof metadata.code !== 'string' || typeof metadata.message !== 'string'
-            || !['input', 'business', 'timeout', 'cancelled', 'overload'].includes(String(metadata.kind))) throw new Error('Invalid error')
+            || typeof metadata.kind !== 'string' || !['input', 'business', 'timeout', 'cancelled', 'overload'].includes(metadata.kind)) throw new Error('Invalid error')
           call.releaseWrite() // A valid response proves the peer received the request.
-          settle(frame.requestId, new BridgeError(String(metadata.kind), metadata.message, metadata.code))
+          settle(frame.requestId, new BridgeError(metadata.kind, metadata.message, metadata.code))
         } else {
           if (!metadata || Object.keys(metadata).length) throw new Error('Invalid result metadata')
           const value = frame.mode === 1 ? frame.payload : JSON.parse(text.decode(frame.payload))
@@ -114,12 +124,12 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
       if (typeof operation !== 'string' || operation.length > 128 || !/^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/.test(operation)
         || !Number.isSafeInteger(duration) || duration < 1 || duration > 30000) throw new BridgeError('input', 'Invalid operation or timeout')
       if (pending.size >= 64) throw new BridgeError('overload', 'Bridge in-flight limit exceeded')
-      if (mode === 1 && (!(value instanceof Uint8Array) || value.buffer instanceof SharedArrayBuffer || value.byteLength > MAX_PAYLOAD_BYTES)) throw new BridgeError('input', 'Invalid byte payload')
-      const length = mode === 1 ? (value as Uint8Array).byteLength : 0
+      const length = mode === 1 ? byteLength(value) : 0
       if (queuedBytes + length + 4096 + 24 > MAX_QUEUED) throw new BridgeError('overload', 'Bridge queue limit exceeded')
       if (mode === 0 && queuedBytes + MAX_PAYLOAD_BYTES + 4120 > MAX_QUEUED
         && queuedBytes + assertJson(value) + 4120 > MAX_QUEUED) throw new BridgeError('overload', 'Bridge queue limit exceeded')
-      const payload = mode === 0 ? jsonBytes(value) : Uint8Array.from(value as Uint8Array)
+      // TypedArray construction copies internal storage, bypassing user iterators and species.
+      const payload = mode === 0 ? jsonBytes(value) : new Uint8Array(value as Uint8Array)
       const cost = 24 + 4096 + payload.length
       if (queuedBytes + cost > MAX_QUEUED) throw new BridgeError('overload', 'Bridge queue limit exceeded')
       if (nextId === 0xffffffffffffffffn) { fail(new BridgeError('protocol', 'Request ID exhausted')); throw new BridgeError('unavailable', 'Request ID exhausted') }
