@@ -6,4 +6,4 @@ export type { PolyRouteOptions, RuntimeOptions, RuntimeRegistrationOptions } fro
 export type { PluginDescriptor, PluginRouteDeclaration, PolyRoutePlugin, RuntimePlugin } from '@nexusmc/polyroute-plugin'
 export type { Handler, PolyRouteRequest } from '@nexusmc/polyroute-typescript'
 export { defineConfig, runCli, startCommand } from '@nexusmc/polyroute-cli'
-export type { CliOptions, PolyRouteConfig } from '@nexusmc/polyroute-cli'
+export type { CliOptions, PolyRouteConfig, RoutingOptions, FilesystemRouting } from '@nexusmc/polyroute-cli'

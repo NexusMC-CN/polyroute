@@ -8,7 +8,9 @@ export async function sampleProcess(pid) {
   if (!Number.isSafeInteger(pid) || pid < 1) throw new Error('Invalid process ID')
   if (process.platform === 'win32') {
     const command = `$sampledProcess = Get-Process -Id ${pid} -ErrorAction Stop; @{pid=$sampledProcess.Id;cpuMs=$sampledProcess.CPU*1000;rssBytes=$sampledProcess.WorkingSet64;peakRssBytes=$sampledProcess.PeakWorkingSet64} | ConvertTo-Json -Compress`
-    const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 10000 })
+    // Windows PowerShell cold startup is expensive on shared CI workers.
+    // Sampling runs outside the measured workload and has its own bounded budget.
+    const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 30000 })
     return { ...JSON.parse(stdout), source: 'Get-Process' }
   }
   const { stdout } = await execute('ps', ['-p', String(pid), '-o', 'time=', '-o', 'rss='], { timeout: 10000 })

@@ -11,3 +11,4 @@ export { deriveGatewayArtifactId, deriveGenerationId, deriveGoRegistryId, derive
 export type { ArtifactIdentityInput, GatewayArtifactIdentityInput, GenerationIdentityInput, GoRegistryIdentityInput } from './artifact/id.js'
 export { freezeNodeRouteCatalog, materializeNodeRouteCatalog, deriveDiscoveredRouteId, deriveDiscoveredNodeArtifactId, assertNodeCatalogMatches } from './route/catalog.js'
 export type { FrozenNodeCatalog } from './route/catalog.js'
+export { deriveRegisteredGoRouteId } from './route/catalog.js'

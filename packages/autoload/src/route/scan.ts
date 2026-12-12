@@ -10,6 +10,7 @@ import {
   validateRouteSet,
   type RouteBuildDescriptor,
   type RouteLanguage,
+  parseRoutePattern,
 } from '@nexusmc/polyroute-core'
 import { scanGoRoute } from '../adapters/go.js'
 import { scanRescriptRoute } from '../adapters/rescript.js'
@@ -21,6 +22,7 @@ const DEFAULT_EXCLUDED_DIRECTORIES = new Set([
 ])
 
 export interface ScanRoutesOptions {
+  prefix?: string
   projectRoot: string
   routesDir?: string
   namespace: string
@@ -134,6 +136,7 @@ async function mapRoute(
   routeRoot: string,
   namespace: string,
   routeParams: boolean,
+  prefix: string,
 ): Promise<DiscoveredRoute> {
   const source = normalizeSourcePath(file.source)
   const relativeDirectory = relative(routeRoot, dirname(file.absolutePath)).split(sep).join('/')
@@ -155,7 +158,7 @@ async function mapRoute(
   return {
     ...discovered,
     id: deriveRouteId({ namespace, language: discovered.language, sourceFile: source }),
-    path: parsedPath,
+    path: prefix ? prefix + (parsedPath === '/' ? '' : parsedPath) : parsedPath,
   }
 }
 
@@ -165,7 +168,9 @@ export async function scanRoutes({
   namespace,
   excludedDirs = [],
   routeParams = false,
+  prefix = '',
 }: ScanRoutesOptions): Promise<DiscoveredRoute[]> {
+  if (typeof prefix !== 'string' || (prefix !== '' && (prefix.endsWith('/') || parseRoutePattern(prefix).segments.some(segment => segment.kind !== 'static')))) throw new Error('Route prefix must be a static URL prefix without a trailing slash')
   if (!namespace.trim()) throw new Error('Route namespace must not be empty')
   if (isAbsolute(routesDir)) throw new Error('routesDir must be relative to projectRoot')
   if (routesDir.replaceAll('\\', '/').split('/').includes('..')) {
@@ -184,7 +189,8 @@ export async function scanRoutes({
   const routeFiles = await walk(routeRoot, absoluteRoot, new Set([...DEFAULT_EXCLUDED_DIRECTORIES, ...excludedDirs]))
   const rescriptModules = validateRescriptFilenames(routeFiles)
   const selected = routeFiles.filter(({ name }) => name === 'route.ts' || name === 'route.go' || (name.startsWith('route') && name.endsWith('.res')))
-  const routes = await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace, routeParams)))
+  const routes = (await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace, routeParams, prefix))))
+    .sort((a, b) => compareRouteSpecificity(a, b) || a.source.localeCompare(b.source, 'en'))
   assertUniqueRouteIds(routes.map(({ id, source, language }) => ({ id, sourceFile: source, language })))
   const conflicts = validateRouteSet(routes.map(({ id, path, methods, source, language }) => ({
     id, path, methods, source, runtime: language === 'go' ? 'go' : 'node',

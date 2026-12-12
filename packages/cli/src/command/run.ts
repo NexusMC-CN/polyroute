@@ -4,6 +4,7 @@ import { devCommand } from './dev.js'
 import { initCommand } from './init.js'
 import { rollbackCommand } from './rollback.js'
 import { startCommand } from './start.js'
+import { routesCommand } from './routes.js'
 
 export interface CliOptions {
   cwd?: string
@@ -17,12 +18,16 @@ export async function runCli(argv = process.argv.slice(2), options: CliOptions =
   const stdout = options.stdout ?? ((value: string) => process.stdout.write(value + '\n'))
   const stderr = options.stderr ?? ((value: string) => process.stderr.write(value + '\n'))
   const [command, ...args] = argv
-  const usage = 'Usage: polyroute <init|build|start|dev|rollback>'
+  const usage = 'Usage: polyroute <init|build|start|dev|rollback|routes> [--json]'
   try {
     if (command === '--help' || command === '-h') return stdout(usage)
     if ((command === 'init' || command === 'build') && args.length) throw new Error(usage)
     if (command === 'init') return await initCommand(root)
     if (command === 'build') return stdout(JSON.stringify(await buildCommand(root, { onDiagnostic: stderr })))
+    if (command === 'routes') {
+      if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) throw new Error(usage)
+      return stdout(await routesCommand(root, args[0] === '--json'))
+    }
     if (command === 'start' || command === 'dev') {
       // Register before startup so a shutdown request also cancels a slow initial build.
       const shutdown = new AbortController()

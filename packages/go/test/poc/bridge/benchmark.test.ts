@@ -76,7 +76,9 @@ it('samples the requested live process without mislabelling Node CPU as Go CPU',
   expect(value.rssBytes).toBeGreaterThan(0)
   expect(value.source).toMatch(/Get-Process|proc|ps/)
   await expect(sampler!.sampleProcess(-1)).rejects.toThrow()
-}, 10000)
+// Leave room for the sampler's OS-command timeout and child cleanup; this test
+// checks the requested process/counters, not PowerShell cold-start performance.
+}, 45000)
 
 it('runs process counter sampling outside the measured cohort and always closes afterward', async () => {
   const { measureWorkload } = await metrics()

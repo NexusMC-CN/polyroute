@@ -1,7 +1,16 @@
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+const traversal = vi.hoisted(() => ({ reverse: false }))
+vi.mock('node:fs/promises', async importOriginal => {
+  const original = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...original, readdir: async (...args: Parameters<typeof original.readdir>) => {
+    const entries = await original.readdir(...args)
+    return traversal.reverse ? entries.reverse() : entries
+  } }
+})
 import * as autoload from '../../src/index.js'
 
 const { scanRoutes, toBuildDescriptors } = autoload
@@ -83,6 +92,20 @@ describe('route discovery', () => {
     expect(String(error)).toContain('GET /users/:param')
     expect(String(error)).toContain('src/routes/users/[userId]/route.ts')
     expect(String(error)).toContain('src/routes/users/[id]/route.go')
+  })
+
+  it('reports the same conflict when filesystem enumeration order changes', async () => {
+    const options = await fixture({
+      'src/routes/users/me/route.ts': tsHandler,
+      'src/routes/users/[id]/route.go': goHandler,
+    })
+    try {
+      traversal.reverse = false
+      const first = await scanRoutes(options).catch(String)
+      traversal.reverse = true
+      const second = await scanRoutes(options).catch(String)
+      expect(second).toBe(first)
+    } finally { traversal.reverse = false }
   })
 
   it('allows two languages to declare different methods on the same path', async () => {

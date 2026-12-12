@@ -4,6 +4,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { validatePluginDescriptors, type PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import { resolveGatewayOptions, type GatewayOptions } from '@nexusmc/polyroute-go'
+import { resolveRouting, type RoutingOptions } from './routing.js'
+export type { RoutingOptions, FilesystemRouting } from './routing.js'
 
 export interface PolyRouteConfig {
   namespace?: string
@@ -16,6 +18,7 @@ export interface PolyRouteConfig {
   routeParams?: boolean
   plugins?: readonly PluginDescriptor[]
   gateway?: GatewayOptions
+  routing?: RoutingOptions
 }
 
 export function defineConfig<const Config extends PolyRouteConfig>(config: Config): Config {
@@ -33,6 +36,7 @@ const defaults = {
   routeParams: false,
   plugins: [],
   gateway: {},
+  routing: {},
 }
 
 export async function readOptionalFile(path: string): Promise<Buffer | undefined> {
@@ -78,6 +82,8 @@ export async function readConfig(projectRoot: string): Promise<Required<PolyRout
     throw new Error('PolyRoute configuration must export an object')
   }
   const config = { namespace: packageName ?? 'app', ...defaults, ...value } as Required<PolyRouteConfig>
+  try { config.routing = resolveRouting((value as PolyRouteConfig).routing, value as PolyRouteConfig) }
+  catch (error) { throw new Error('Invalid routing configuration: ' + (error as Error).message, { cause: error }) }
   for (const key of ['namespace', 'routesDir', 'host', 'tsconfig', 'rescriptConfig', 'goModuleDir'] as const) {
     if (typeof config[key] !== 'string' || !config[key].trim()) throw new Error('Invalid PolyRoute configuration value: ' + key)
   }
