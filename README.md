@@ -300,7 +300,7 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 - 首轮自动 CI 已触发，但 GitHub 因账号付款状态或 Actions 支出上限阻止三个平台任务启动；需解除账号限制后重跑。具体运行记录见[开发进度](docs/progress.md)。
 
 - 这是开发预览快照，尚未宣称完成全部发布验收。
-- 2026-12-11 本地 Windows 验证：全仓顺序测试 37 个文件、409 个用例通过，覆盖三语言 HTTP、原生 Fastify 插件、自动 OPTIONS、Gateway middleware、静态资源代次更新与回滚及 Node-miss challenge；十个包构建、类型检查、目录规范检查、打包清单和仓库外真实安装验证通过。Linux 和 macOS 仍以 GitHub CI 实际结果为准；本次按用户要求不查询远端 CI。
+- 2026-12-12 本地 Windows 验证：清理后全仓顺序测试 48 个文件、485 个用例通过，覆盖三语言 HTTP、Go 私有桥、插件自动发现和真实社区插件组合、自动 OPTIONS、Gateway middleware、资源代次更新/回滚与 Node-miss challenge；十包构建、类型检查、目录规范、打包清单和仓库外安装/更新/回滚通过。Linux 和 macOS 仍以实际运行证据为准，本轮未查询远端 CI。
 - CI 包含 Windows、Linux、macOS，支持 push、pull_request 和手动触发，执行目录规范检查、构建、类型检查、测试和包内容验证。工作流已配置不代表远端检查已经通过。
 - Go 源码路由目录首版不支持 catch-all、可选段或正则路径；Fastify 插件可声明原生 wildcard。cgo、WebSocket 和无停机 Go 更新不在预览范围。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
@@ -340,6 +340,21 @@ PolyRoute 使用 Fastify 5 的原生插件注册机制，配置中的 plugins �
 
 嵌入已有 Fastify 应用时，PolyRoute 继承宿主 decorators/hooks、嵌套 prefix 与关闭生命周期，不接管监听器；Manifest 路径相对于挂载位置。npm 插件使用 Node 原生 ESM import conditions 解析，保留 package exports 的条件顺序和限制。
 
-新增公开路由需要在配置中静态声明稳定 ID、method 和最终路径。运行时会把声明与 onRoute 实际注册结果逐条核对。@fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式会跟踪文件增删改，rollback 恢复对应代次的文件快照。
+CLI 管理的插件可以省略 routes。构建时先快照输入，在私有 Node 子进程完成原生 Fastify boot 后采集路由，由 Core 校验身份与 Go/Node 所有权，再把目录写入最终不可变 Manifest。正式启动和 rollback 必须与冻结目录一致；环境变化导致新增、缺失或改动路由时拒绝就绪。可选 routes 声明继续提供稳定 ID 和 method/path 断言，缺失声明仍拒绝；不会执行用户插件来扫描构建文件。
+
+    export default {
+      plugins: [{
+        name: 'static',
+        module: '@fastify/static',
+        options: { root: 'public', prefix: '/assets/' },
+        includes: { root: 'public' },
+      }],
+    }
+
+@fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式跟踪文件增删改，rollback 恢复对应代次的文件快照。发现进程关闭后才构造最终代次，正式实例重新绑定最终资源路径；发现前后输入或快照被改写会拒绝候选。原生插件初始化可能在发现、验收和正式启动时重复执行，应按原生生命周期释放资源，避免依赖“只初始化一次”的外部副作用。
+
+支持的路由规则为静态段、:name 单段参数、末尾 wildcard 和经验证的原生 OPTIONS *。Core 保留原始 *，不把它改成另一条规则。Fastify constraints、可选参数、regex、自定义 methods，以及后续 onRoute hooks 改写 URL/method，当前明确拒绝；不会静默绕过跨语言所有权检查。直接 createRuntime/app.register(polyroute) 默认仍严格遵循已提供的 Manifest，不自动发现宿主应用的其他 routes。
 
 Fastify 的插件生态按其自身的 Fastify/Node peer dependency 和外部服务要求工作。PolyRoute 不承诺任意第三方包无条件兼容；当前真实验收包含 @fastify/autoload 的 _id 动态目录和 @fastify/static 的 wildcard 文件服务。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。
+
+本地 Windows 的真实 Gateway 公网组合验收还包含 cookie 11.1.5、jwt 10.2.9、cors 11.4.3、helmet 13.2.1、formbody 8.0.2、multipart 9.4.0、swagger 9.10.0、swagger-ui 5.2.6、autoload 6.3.1、static 8.3.0（包名前缀均为 @fastify/）。范围包括注册作用域、认证与过期、多个 Cookie、预检、原始 body、上传限制与取消、文档/UI 自动路由、资源快照和关闭生命周期；不是对其他版本或所有数据库/Redis 驱动的兼容承诺。确切场景见 [兼容性验收记录](docs/superpowers/specs/2026-12-12-fastify-compatibility-results.md)。

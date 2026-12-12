@@ -24,13 +24,15 @@ Fastify route pattern 使用 :id 与末尾 wildcard *。目录扫描优先采用
 
 Node 侧唯一受支持的 Web 框架为 Fastify。普通 npm 后端库可以在真实 Node 模块中使用；npm 和本地扩展涉及 HTTP 路由与生命周期时使用原生 Fastify 接口。不修改 Fastify，不为 Express、Koa 等其他 Web 框架增加适配层或多框架应用托管。
 
-下一阶段的 Go 数据桥、完整 Node 扩展接入及 Fastify 路由发现目标见 [Go 数据桥与 Fastify 原生扩展范围规格](2026-12-11-go-bridge-fastify-extensions-design.md)。该文件描述尚未实现的后续工作；当前插件静态声明和路由对账门槛继续有效，直到新的候选启动校验流程完成验收。
+Go 数据桥、完整 Node 扩展接入及 Fastify 路由发现契约见 [Go 数据桥与 Fastify 原生扩展范围规格](2026-12-11-go-bridge-fastify-extensions-design.md)。2026-12-12 已接入私有候选发现、目录冻结和正式启动对账；当前以两份 2026-12-12 执行计划和兼容性结果记录为验收证据。
 
 插件以 Fastify 原生 callback/async plugin 签名注册，Runtime 调用 instance.register(plugin, options)，保留配置顺序、encapsulation、fastify-plugin metadata、依赖检查和版本校验。模块支持应用 package scope 的 CommonJS 默认导出、ESM 默认导出和显式 named export；不再维护替代 Fastify 的 hooks/decorators/context API。
 
 公共包同时导出可嵌入的 polyroute Fastify plugin，接受预构建代次的 manifestPath 和原生 RuntimePlugin callbacks；embedded 模式不要求 Gateway token、不创建监听器，不接管宿主 listen 生命周期。它在 Fastify 子作用域中注册 Manifest routes，因此可继承宿主 decorations/hooks。标准 CLI 仍使用独立 Node child 与 Gateway 私有令牌。
 
-配置中的插件项包含 module、可选 export、JSON options、静态 routes 声明和 include 映射。每条插件公开路由有稳定 Route ID、methods 和最终 URL；Runtime 通过 onRoute 精确核对实际路由。未声明、漏注册、重复或 method/path 不符都会使 Runtime readiness 失败。
+配置中的插件项包含 module、可选 export、JSON options、可选 routes 声明和 include 映射。CLI 构建在私有 Node 中发现实际路由，通过 Core 校验后冻结最终目录；自动路由由 namespace/path 派生稳定 ID。显式 routes 保留其 ID 并作为必须存在的断言；正式启动和 rollback 精确核对冻结目录。重复、缺失、目录漂移或跨 Go/Node 冲突拒绝就绪或发布。直接嵌入模式仍严格使用提供的 Manifest。
+
+原生 OPTIONS * 经真实 CORS/Gateway fixture 证明后保留原始 pattern；constraints 和后置 onRoute 改写 URL/method 当前拒绝，不把无法证明的规则退化为其他路径。
 
 include 将 @fastify/autoload 的 dir、@fastify/static 的 root 等项目文件或目录快照到不可变 Node generation，并在注册前改写对应 option 路径。路径、文件名与内容进入 Node artifact/input fingerprint 和 watcher；rollback 读取旧代次快照。未声明的 fs 路径、动态 import、下载内容和外部服务不自动跟踪。npm 插件仍从用户 node_modules 解析，lockfile、peerDependencies、Node API 和外部服务是运行前提。
 

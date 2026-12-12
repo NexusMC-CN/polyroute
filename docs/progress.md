@@ -1,6 +1,16 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Go 数据桥、Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。插件路由自动发现仍未实现。
+更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Go 数据桥、插件路由自动发现、Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI、npm 发布及性能优化尚未完成。
+
+## 插件自动发现与原生兼容性（2026-12-12）
+
+CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完成稳定 ID、HEAD 和跨 Go/Node 所有权检查；输入/快照复核后生成最终不可变 Manifest 与目录。正式启动和 rollback 严格对账，资源按最终代次路径重新初始化。Node-only 更新复用 Gateway，环境漂移、Go shadow、插件改写快照与 ready 失败保留旧代次。
+
+新增真实公网验收覆盖十个精确版本社区插件：cookie/JWT/CORS/Helmet/formbody/multipart/Swagger/UI/autoload/static，包含上传取消、原始 body、文档和资源、显式/合成 OPTIONS、真实本地 TCP 连接清理。详见 [版本及证据](superpowers/specs/2026-12-12-fastify-compatibility-results.md)；外部数据库/Redis、WebSocket 和其他版本没有执行。
+
+独立审查发现的 JSON 序列化钩子绕过和后置 onRoute 路由改写均先补失败回归再修复；路由修复定向复审通过。constraints、可选参数、regex、自定义 methods 和后置 onRoute URL/method 改写当前明确拒绝；经 fixtures 证明后保留 Fastify 原生 OPTIONS *。
+
+本轮清理后 pnpm check:structure（133 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（48 个文件、485 个用例）、pnpm verify:packages、pnpm verify:install 和 git diff --check 全部通过。十包 tarball 在仓库外真实安装后，TS/ReScript/本地插件共享 Go bridge、无手写路由清单的 Static 插件、开发模式 Node-only 资源更新与 rollback 全部通过。本轮未查询远端 CI。
 
 ## Go 数据桥实现（2026-12-12）
 
@@ -80,7 +90,8 @@
 | 优先级 | 工作 | 尚缺内容 |
 | --- | --- | --- |
 | 已完成 | Go 数据桥 | 私有 handler、共享客户端、绑定、启动依赖及更新/回滚完成本地验收；详见本轮实现记录 |
-| 下一阶段 2 | 插件路由自动发现 | 已编写实现计划；候选采集、Core 校验、最终 Manifest 冻结和启动一致性仍待按计划实施；当前静态路由声明继续有效 |
+| 已完成 | 插件路由自动发现 | 候选采集、Core 校验、最终目录/Manifest 冻结、启动一致性与更新/回滚完成本地验收 |
+| 后续 | 性能基线与优化 | 两项功能验收后，再按实际测量安排；本轮未做性能结果承诺 |
 | 扩展 | 更多社区插件 | 原生 register、CJS/ESM、prefix、继承/关闭生命周期、autoload/static 已验证；新插件按自身依赖扩充 fixtures |
 | 扩展 | 高级构建追溯 | 静态 ESM/CommonJS 与显式插件资源已收集；计算引用和任意 fs 读取不自动推断，完整 Descriptor 调试落盘可另行扩展 |
 | 发布前 | npm 发布流程 | 真实 tarball 安装已通过；许可证、公开发布元数据、版本与发布顺序、registry 权限仍需正式发布决策 |
