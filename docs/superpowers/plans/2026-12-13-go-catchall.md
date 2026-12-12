@@ -1,0 +1,48 @@
+# Go 命名 catch-all 实现计划
+
+> **面向 AI 代理的工作者：** 使用任务驱动开发和 TDD，按顺序实现并审查。
+
+**目标：** Go `files/[...path]/route.go` 支持一次捕获多个路径段，并通过 `r.PathValue("path")` 暴露。
+
+**架构：** Core 解析目录并验证带可选 catchAllParam 的 Go 合约；CLI 全程保留 metadata；Gateway 编译冻结并执行捕获。
+
+**技术栈：** TypeScript、Go net/http、Vitest、现有 Core wildcard 所有权规则。
+
+## 全局约束
+
+以 `docs/superpowers/specs/2026-12-13-go-catchall-design.md` 为已确认的范围。仅末尾、至少一个非空段；完整真实模块映射，不改用户 Go 配置。命名 metadata 参与 identity 和 compiled registry 校验，Node-only 更新不可丢失。
+
+## Task 1: Core 和扫描合约
+
+**文件：** Core path/descriptor/manifest 及对应测试；Autoload scan 和对应测试。
+
+- [ ] 先写 `parseRouteDirectory('files/[...path]', {catchAll:true})` 期望 path `/files/*`、命名 wildcard segment 的失败测试。加非法位置、重复名、未开启时拒绝。
+- [ ] 添加 Go Manifest 携带 catchAllParam 的 roundtrip 和非法 metadata 测试；无 metadata 的 wildcard 仍拒绝。
+- [ ] 最小实现显式目录选项、Go-only 可选 schema 字段和必要的 optional schema 校验。
+- [ ] Autoload 仅 Go 开启 catchAll，发现结果与 Descriptor 传递字段；加同形 catch-all 冲突和更具体 Node 所有权拒绝测试。
+- [ ] 跑 Core、Autoload 测试和 typecheck，记录红绿证据后提交。
+
+```ts
+expect(parseRouteDirectory('files/[...path]', {catchAll:true})).toEqual({
+  path: '/files/*', segments: [{kind:'static',value:'files'},{kind:'wildcard',name:'path'}],
+})
+```
+
+## Task 2: Gateway 与 CLI 完整链路
+
+**文件：** Go gateway generate/main 模板、CLI build app、Go runtime 集成、CLI command 集成测试。
+
+- [ ] 先写真实 CLI fixture：`files/[...path]/route.go` 返回 `r.PathValue("path")`；`/files/a/b` 预期 `a/b`。运行观察编译/manifest/matcher 任一未实现层失败。
+- [ ] GatewayGoRoute/identity/compiledRoute 保存 catchAllParam；Go shape 校验只允许命名 wildcard 使用该字段，loadState 冻结比较它。
+- [ ] matcher 支持末尾 wildcard，仅非空余段，一次解码后连接；排序显式 static/param/wildcard。
+- [ ] CLI 的构建、Manifest、Node-only 复用和指纹传递 metadata。
+- [ ] 公网断言静态/单段优先、编码分隔符拒绝、单次解码、HEAD/OPTIONS、多个单段参数加 catch-all；冻结校验拒绝篡改名字。
+- [ ] 更新 README、AGENTS 当前范围和 progress；运行定向及全量检查，提交结果。
+
+```go
+func GET(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.PathValue("path"))) }
+```
+
+## 验证与交付
+
+`pnpm check:structure`、`pnpm build`、`pnpm typecheck`、`pnpm test`、`pnpm verify:packages`、`pnpm verify:install` 全部确认退出码；Windows 本地证据与未运行平台明确区分。不自动发布或合并。

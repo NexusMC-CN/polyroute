@@ -165,7 +165,7 @@ export default defineConfig({
 })
 ~~~
 
-文件路由保留 route.ts、route.go、route_<UniqueModuleName>.res 约定。可在同一业务目录混用入口，但相同方法与路径结构不能重复，参数改名也不能规避冲突；跨 Go/Node 路径交集遵循下文的所有权规则。
+TypeScript 与 ReScript 文件路由可以自由命名，通过 HTTP 方法导出识别；Go 文件入口使用 route.go。旧 route.ts 和 route_<UniqueModuleName>.res 继续兼容。可在同一业务目录按方法分文件，但相同方法与路径结构不能重复，参数改名也不能规避冲突；跨 Go/Node 路径交集遵循下文的所有权规则。
 
 ### Go 代码注册
 
@@ -242,13 +242,13 @@ routes 查看 current 指针所选的已构建代次，显示方法、URL、语�
 
 ### 文件路由约定
 
-路由扫描只遍历 routing.filesystem.directory（兼容旧 routesDir）。普通 helper 文件不会自动成为路由，树外的 symlink 和无关 ReScript 文件不影响发现；树内 symlink 仍拒绝。ReScript 唯一模块名检查覆盖编译器实际选择的全部源码；路由排除规则不替代编译器配置。
+路由扫描只遍历 routing.filesystem.directory（兼容旧 routesDir）。在该目录内，.ts 文件导出大写 GET/POST 等方法、.res 文件公开绑定小写 get/post 等方法时识别为路由；没有方法的 helper 和 .d.ts 声明文件跳过，扫描不会执行源码。普通命名的路由允许辅助导出，注释、字符串、嵌套或 @private 绑定不会成为 Handler。旧 route.ts 与 route_*.res 保留严格的导出诊断。业务辅助模块若也导出 HTTP 方法，请放到路由目录外或通过 exclude 排除。树外 symlink 和无关 ReScript 文件不影响发现；树内 symlink 仍拒绝。ReScript 模块唯一性由真实编译项目验证；路由排除规则不替代编译器配置。
 
 ```text
 src/routes/
-  profiles/me/route.ts
+  profiles/me/Profile.ts
   users/[id]/route.go
-  catalog/route_CatalogRoute.res
+  catalog/Catalog.res
 ```
 
 在空前缀配置下，上述文件分别对应 /profiles/me、/users/:id、/catalog。目录决定 URL，文件类型决定语言。文件路由的默认 Route ID 由命名空间、语言和项目相对源码身份派生，修改函数体不会改变该身份。
@@ -265,7 +265,7 @@ src/routes/
 
 ### TypeScript 文件路由
 
-例如在 src/routes/profiles/[id]/route.ts 中以大写方法名导出 Handler，使用原生 Fastify request/reply：
+例如在 src/routes/profiles/[id]/Read.ts 中以大写方法名导出 Handler，使用原生 Fastify request/reply。文件名不进入 URL，同目录另一个文件可以导出 POST：
 
 ```ts
 import type { Handler } from '@nexusmc/polyroute-typescript'
@@ -277,7 +277,7 @@ export const GET: Handler<{ Params: { id: string } }> = async (request, reply) =
 
 ### ReScript 文件路由
 
-路由保留在原目录，采用整个项目唯一的 `route_<UniqueModuleName>.res`，其中唯一名以大写字母开头。普通的重复 `route.res` 不受支持。方法名使用小写：
+路由保留在原目录，可以命名为 `Catalog.res`、`Users.res` 等合法 ReScript 文件名，无需 `route_` 前缀。URL 仍由目录决定。当前无 namespace 项目要求实际完整模块名唯一：单个 `route.res` 可以使用，不同目录重复的 `route.res` 仍会冲突；`route_Users.res` 与 `Users.res` 是不同模块，可以共存。方法名使用小写：
 
 ```rescript
 type reply
