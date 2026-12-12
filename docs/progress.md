@@ -14,6 +14,8 @@
 
 规格：[统一路由入口](superpowers/specs/2026-12-12-unified-routing-design.md)。执行步骤：[实现计划](superpowers/plans/2026-12-12-unified-routing.md)。实际最终提交及三平台结论以本分支 PR 为准。
 
+PR #7 首轮远端检查中，Linux/macOS 的 push 与 pull_request 四个任务全部通过。Windows push 在基准计数器采样测试达到外层 10 秒测试超时；该测试的 PowerShell 子进程本身也有 10 秒预算，外层没有给启动/清理留出空间。将测量区间之外的 Windows 系统采样预算设为有界 30 秒，集成测试留出 45 秒；不改变测量区间、吞吐或延迟计算，也不跳过采样断言。该次失败日志来自 run 48967746754，最终结果仍以 PR 最新提交 checks 为准。
+
 ## 插件自动发现与原生兼容性（2026-12-12）
 
 CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完成稳定 ID、HEAD 和跨 Go/Node 所有权检查；输入/快照复核后生成最终不可变 Manifest 与目录。正式启动和 rollback 严格对账，资源按最终代次路径重新初始化。Node-only 更新复用 Gateway，环境漂移、Go shadow、插件改写快照与 ready 失败保留旧代次。
