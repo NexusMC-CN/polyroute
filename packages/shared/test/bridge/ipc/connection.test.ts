@@ -1,0 +1,13 @@
+import { expect, it } from 'vitest'
+import { IPC_LIMITS, parseIpcBridgeConnection } from '../../../src/bridge/ipc/connection.js'
+const path = process.platform === 'win32' ? '\\\\.\\pipe\\polyroute-test' : '/tmp/polyroute-test/bridge.sock'
+const connection = () => ({ protocolVersion: 2, path, token: 'secret', gatewayArtifactId: 'gateway', ...IPC_LIMITS })
+it('parses a local v2 connection with fixed independent capacities', () => {
+  expect(parseIpcBridgeConnection(connection())).toEqual(connection())
+})
+it.each(['http://127.0.0.1:3000', 'tcp://localhost', 'relative.sock', '\\\\remote\\pipe\\test', '/tmp/../socket', '/tmp/socket\n'])('rejects a noncanonical endpoint %s', path => {
+  expect(() => parseIpcBridgeConnection({ ...connection(), path })).toThrow()
+})
+it.each([{ protocolVersion: 1 }, { extra: true }, { token: 'bad token' }, { gatewayArtifactId: '' }, { maxInFlightCalls: 65 }, { maxOwnedBytes: 1 }])('rejects invalid fields %j', fields => {
+  expect(() => parseIpcBridgeConnection({ ...connection(), ...fields })).toThrow()
+})
