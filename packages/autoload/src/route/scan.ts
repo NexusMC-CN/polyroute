@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
-import { isAbsolute, relative, resolve, sep, dirname, basename } from 'node:path'
+import { isAbsolute, relative, resolve, sep, dirname } from 'node:path'
 import {
   assertUniqueRouteIds,
   compareRouteSpecificity,
@@ -97,38 +97,21 @@ async function walk(root: string, absoluteRoot: string, excluded: ReadonlySet<st
   return collected
 }
 
-function rescriptModuleName(filename: string): string | undefined {
+function rescriptModuleName(filename: string): string {
   return filename.slice(0, -'.res'.length).replace(/^./, (first) => first.toUpperCase())
 }
 
-function validateRescriptFilenames(files: readonly WalkFile[]): Map<string, string> {
-  const routes = files.filter(({ name }) => name.startsWith('route') && name.endsWith('.res'))
-  const routeModuleBySource = new Map<string, string>()
-  const modules = new Map<string, string>()
-  for (const file of routes) {
-    const match = /^route_([A-Z][A-Za-z0-9_]*)\.res$/.exec(file.name)
-    if (!match) {
-      throw new Error(`${file.source}: preview requires route_<UniqueModuleName>.res with an uppercase module name`)
-    }
-    const uniqueName = match[1]!
-    const compilerName = rescriptModuleName(file.name)!
-    const prior = modules.get(compilerName)
-    if (prior) throw new Error(`ReScript route module ${uniqueName} conflicts between ${JSON.stringify(prior)} and ${JSON.stringify(file.source)}`)
-    modules.set(compilerName, file.source)
-    routeModuleBySource.set(file.source, uniqueName)
-  }
+function validateRescriptFilenames(files: readonly WalkFile[], routes: readonly DiscoveredRoute[]): void {
   for (const route of routes) {
-    const routeName = routeModuleBySource.get(route.source)!
-    const routeCompilerName = rescriptModuleName(route.name)!
+    if (route.language !== 'rescript') continue
+    const routeName = rescriptModuleName(route.source.split('/').at(-1)!)
     for (const file of files) {
       if (!file.name.endsWith('.res') || file.source === route.source) continue
-      const existingName = rescriptModuleName(basename(file.name))!
-      if (existingName === routeName || existingName === routeCompilerName) {
+      if (rescriptModuleName(file.name) === routeName) {
         throw new Error(`${route.source}: ReScript module ${routeName} is not unique; conflicts with ${file.source}`)
       }
     }
   }
-  return routeModuleBySource
 }
 
 async function mapRoute(
@@ -137,21 +120,22 @@ async function mapRoute(
   namespace: string,
   routeParams: boolean,
   prefix: string,
-): Promise<DiscoveredRoute> {
+): Promise<DiscoveredRoute | undefined> {
   const source = normalizeSourcePath(file.source)
+  const sourceContents = await readFile(file.absolutePath, 'utf8')
+  let discovered: SourceRoute | undefined
+  try {
+    if (file.name.endsWith('.ts')) discovered = scanTypeScriptRoute(source, sourceContents, file.name === 'route.ts')
+    else if (file.name === 'route.go') discovered = scanGoRoute(source, sourceContents)
+    else discovered = scanRescriptRoute(source, sourceContents, /^route_.*\.res$/.test(file.name))
+  } catch (error) {
+    sourceError(source, error)
+  }
+  if (!discovered) return undefined
   const relativeDirectory = relative(routeRoot, dirname(file.absolutePath)).split(sep).join('/')
   let parsedPath: string
   try {
     parsedPath = parseRouteDirectory(relativeDirectory === '.' ? '' : relativeDirectory, { routeParams }).path
-  } catch (error) {
-    sourceError(source, error)
-  }
-  const sourceContents = await readFile(file.absolutePath, 'utf8')
-  let discovered: SourceRoute
-  try {
-    if (file.name === 'route.ts') discovered = scanTypeScriptRoute(source, sourceContents)
-    else if (file.name === 'route.go') discovered = scanGoRoute(source, sourceContents)
-    else discovered = scanRescriptRoute(source, sourceContents)
   } catch (error) {
     sourceError(source, error)
   }
@@ -187,10 +171,11 @@ export async function scanRoutes({
   const routeRoot = await realpath(routeRootCandidate)
   if (!containedPath(absoluteRoot, routeRoot)) throw new Error(`Route root ${JSON.stringify(routesDir)} resolves outside the project`)
   const routeFiles = await walk(routeRoot, absoluteRoot, new Set([...DEFAULT_EXCLUDED_DIRECTORIES, ...excludedDirs]))
-  const rescriptModules = validateRescriptFilenames(routeFiles)
-  const selected = routeFiles.filter(({ name }) => name === 'route.ts' || name === 'route.go' || (name.startsWith('route') && name.endsWith('.res')))
+  const selected = routeFiles.filter(({ name }) => (name.endsWith('.ts') && !name.endsWith('.d.ts')) || name === 'route.go' || name.endsWith('.res'))
   const routes = (await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace, routeParams, prefix))))
+    .filter((route): route is DiscoveredRoute => route !== undefined)
     .sort((a, b) => compareRouteSpecificity(a, b) || a.source.localeCompare(b.source, 'en'))
+  validateRescriptFilenames(routeFiles, routes)
   assertUniqueRouteIds(routes.map(({ id, source, language }) => ({ id, sourceFile: source, language })))
   const conflicts = validateRouteSet(routes.map(({ id, path, methods, source, language }) => ({
     id, path, methods, source, runtime: language === 'go' ? 'go' : 'node',
@@ -198,11 +183,6 @@ export async function scanRoutes({
   if (conflicts.length > 0) {
     const conflict = conflicts[0]!
     throw new Error(`${conflict.method} ${conflict.canonicalPath} route collision between ${JSON.stringify(conflict.sources[0])} and ${JSON.stringify(conflict.sources[1])}`)
-  }
-  for (const route of routes) {
-    if (route.language === 'rescript' && !rescriptModules.has(route.source)) {
-      throw new Error(`${route.source}: ReScript route module name could not be validated`)
-    }
   }
   return routes.sort(compareRouteSpecificity)
 }
