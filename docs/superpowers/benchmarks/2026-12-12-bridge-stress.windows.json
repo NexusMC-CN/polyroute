@@ -1,0 +1,581 @@
+{
+  "recordedAt": "2026-12-12T09:44:02.777Z",
+  "settings": {
+    "stress": true,
+    "sizes": [
+      256,
+      524288
+    ],
+    "concurrency": [
+      64,
+      256
+    ],
+    "trials": 3,
+    "warmupMs": 1000,
+    "durationMs": 3000,
+    "cases": [
+      "ipc-json"
+    ]
+  },
+  "machine": {
+    "node": "v24.13.0",
+    "os": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "logicalCpus": 18,
+    "totalMemoryBytes": 33846259712,
+    "go": "go version go1.26.3 windows/amd64"
+  },
+  "notes": [
+    "Windows runtime only on this host; Unix is not inferred from cross-compilation.",
+    "HTTP is the genuine generated Gateway and existing fetch client, including response.json().",
+    "IPC bytes is opaque echo of the same serialized JSON bytes, not a Protobuf speed claim.",
+    "Protobuf case separately includes application npm encode/decode and Go pricing calculation.",
+    "Latency histogram rounds upward: 0.01ms below 100ms; 1ms above, capped at 20100ms.",
+    "CPU counters exclude warmup. Peak RSS includes warmup and sampling setup, fresh Go process each row.",
+    "Node RSS is a gauge; Go peak RSS is the OS process lifetime peak. No invented HTTP queue counters.",
+    "Raw overload stress: no caller admission; 1ms retry delay. Do not compare as normal throughput."
+  ],
+  "rows": [
+    {
+      "trial": 2,
+      "size": 524288,
+      "concurrency": 64,
+      "name": "ipc-json",
+      "admittedConcurrency": 64,
+      "attempts": 20912,
+      "successes": 438,
+      "errors": 20474,
+      "errorsByKind": {
+        "overload": 20474
+      },
+      "errorRate": 0.9790550879877582,
+      "successPerSecond": 143.59560173884435,
+      "p50Ms": 106,
+      "p95Ms": 123,
+      "p99Ms": 127,
+      "elapsedMs": 3050.2327000000005,
+      "nodeCpuMs": 3938,
+      "nodePeakRssBytes": 167460864,
+      "jsonBytes": 524288,
+      "protobufRequestBytes": null,
+      "goCpuMs": 1890.625,
+      "goRssBytes": 18444288,
+      "goLifetimePeakRssBytes": 19673088,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 468867792,
+      "goAllocations": 18550,
+      "goCollections": 181,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      }
+    },
+    {
+      "trial": 2,
+      "size": 524288,
+      "concurrency": 256,
+      "name": "ipc-json",
+      "admittedConcurrency": 256,
+      "attempts": 43261,
+      "successes": 193,
+      "errors": 43068,
+      "errorsByKind": {
+        "overload": 43068
+      },
+      "errorRate": 0.9955387069184716,
+      "successPerSecond": 63.47836022699859,
+      "p50Ms": 242,
+      "p95Ms": 325,
+      "p99Ms": 344,
+      "elapsedMs": 3040.4062000000013,
+      "nodeCpuMs": 3578,
+      "nodePeakRssBytes": 168542208,
+      "jsonBytes": 524288,
+      "protobufRequestBytes": null,
+      "goCpuMs": 906.25,
+      "goRssBytes": 17891328,
+      "goLifetimePeakRssBytes": 18243584,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 206636120,
+      "goAllocations": 8350,
+      "goCollections": 83,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1048628
+      }
+    },
+    {
+      "trial": 2,
+      "size": 256,
+      "concurrency": 64,
+      "name": "ipc-json",
+      "admittedConcurrency": 64,
+      "attempts": 42152,
+      "successes": 42152,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 14034.73069778369,
+      "p50Ms": 4.24,
+      "p95Ms": 7.75,
+      "p99Ms": 9.55,
+      "elapsedMs": 3003.4064,
+      "nodeCpuMs": 3359,
+      "nodePeakRssBytes": 204546048,
+      "jsonBytes": 256,
+      "protobufRequestBytes": null,
+      "goCpuMs": 2531.25,
+      "goRssBytes": 20713472,
+      "goLifetimePeakRssBytes": 21938176,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 105088536,
+      "goAllocations": 1519446,
+      "goCollections": 42,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 64,
+        "peakInFlight": 64,
+        "peakQueuedBytes": 17766
+      }
+    },
+    {
+      "trial": 1,
+      "size": 524288,
+      "concurrency": 64,
+      "name": "ipc-json",
+      "admittedConcurrency": 64,
+      "attempts": 21539,
+      "successes": 446,
+      "errors": 21093,
+      "errorsByKind": {
+        "overload": 21093
+      },
+      "errorRate": 0.9792933748084869,
+      "successPerSecond": 144.51824163683298,
+      "p50Ms": 104,
+      "p95Ms": 118,
+      "p99Ms": 121,
+      "elapsedMs": 3086.115600000001,
+      "nodeCpuMs": 3782,
+      "nodePeakRssBytes": 271536128,
+      "jsonBytes": 524288,
+      "protobufRequestBytes": null,
+      "goCpuMs": 2031.25,
+      "goRssBytes": 17182720,
+      "goLifetimePeakRssBytes": 20516864,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 477491904,
+      "goAllocations": 19096,
+      "goCollections": 191,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 3,
+        "peakInFlight": 3,
+        "peakQueuedBytes": 1572942
+      }
+    },
+    {
+      "trial": 1,
+      "size": 256,
+      "concurrency": 64,
+      "name": "ipc-json",
+      "admittedConcurrency": 64,
+      "attempts": 118371,
+      "successes": 118371,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 39441.2327098704,
+      "p50Ms": 1.47,
+      "p95Ms": 2.5,
+      "p99Ms": 5.18,
+      "elapsedMs": 3001.1992999999966,
+      "nodeCpuMs": 3642,
+      "nodePeakRssBytes": 208744448,
+      "jsonBytes": 256,
+      "protobufRequestBytes": null,
+      "goCpuMs": 4281.25,
+      "goRssBytes": 22024192,
+      "goLifetimePeakRssBytes": 22638592,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 294815880,
+      "goAllocations": 4266195,
+      "goCollections": 120,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 15,
+        "peakInFlight": 15,
+        "peakQueuedBytes": 5640
+      }
+    },
+    {
+      "trial": 1,
+      "size": 524288,
+      "concurrency": 256,
+      "name": "ipc-json",
+      "admittedConcurrency": 256,
+      "attempts": 67136,
+      "successes": 292,
+      "errors": 66844,
+      "errorsByKind": {
+        "overload": 66844
+      },
+      "errorRate": 0.9956506196377503,
+      "successPerSecond": 96.0298718675392,
+      "p50Ms": 131,
+      "p95Ms": 281,
+      "p99Ms": 308,
+      "elapsedMs": 3040.720500000003,
+      "nodeCpuMs": 3969,
+      "nodePeakRssBytes": 246747136,
+      "jsonBytes": 524288,
+      "protobufRequestBytes": null,
+      "goCpuMs": 1031.25,
+      "goRssBytes": 17063936,
+      "goLifetimePeakRssBytes": 18919424,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 312597104,
+      "goAllocations": 12488,
+      "goCollections": 122,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1048628
+      }
+    },
+    {
+      "trial": 3,
+      "size": 256,
+      "concurrency": 64,
+      "name": "ipc-json",
+      "admittedConcurrency": 64,
+      "attempts": 50473,
+      "successes": 50473,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 16803.980911785657,
+      "p50Ms": 3.66,
+      "p95Ms": 5.5,
+      "p99Ms": 8.53,
+      "elapsedMs": 3003.6335000000036,
+      "nodeCpuMs": 3312,
+      "nodePeakRssBytes": 222310400,
+      "jsonBytes": 256,
+      "protobufRequestBytes": null,
+      "goCpuMs": 2500,
+      "goRssBytes": 21090304,
+      "goLifetimePeakRssBytes": 21864448,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 125759800,
+      "goAllocations": 1819005,
+      "goCollections": 48,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 25,
+        "peakInFlight": 25,
+        "peakQueuedBytes": 5076
+      }
+    },
+    {
+      "trial": 3,
+      "size": 524288,
+      "concurrency": 64,
+      "name": "ipc-json",
+      "admittedConcurrency": 64,
+      "attempts": 22469,
+      "successes": 468,
+      "errors": 22001,
+      "errorsByKind": {
+        "overload": 22001
+      },
+      "errorRate": 0.9791713026836976,
+      "successPerSecond": 154.00749213541633,
+      "p50Ms": 101,
+      "p95Ms": 120,
+      "p99Ms": 130,
+      "elapsedMs": 3038.813200000004,
+      "nodeCpuMs": 3750,
+      "nodePeakRssBytes": 320339968,
+      "jsonBytes": 524288,
+      "protobufRequestBytes": null,
+      "goCpuMs": 1984.375,
+      "goRssBytes": 16723968,
+      "goLifetimePeakRssBytes": 19742720,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 500944656,
+      "goAllocations": 19692,
+      "goCollections": 191,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      }
+    },
+    {
+      "trial": 3,
+      "size": 524288,
+      "concurrency": 256,
+      "name": "ipc-json",
+      "admittedConcurrency": 256,
+      "attempts": 44503,
+      "successes": 199,
+      "errors": 44304,
+      "errorsByKind": {
+        "overload": 44304
+      },
+      "errorRate": 0.9955283913444037,
+      "successPerSecond": 65.15044875563625,
+      "p50Ms": 241,
+      "p95Ms": 271,
+      "p99Ms": 285,
+      "elapsedMs": 3054.4686,
+      "nodeCpuMs": 3484,
+      "nodePeakRssBytes": 265359360,
+      "jsonBytes": 524288,
+      "protobufRequestBytes": null,
+      "goCpuMs": 1015.625,
+      "goRssBytes": 18259968,
+      "goLifetimePeakRssBytes": 18829312,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 213063344,
+      "goAllocations": 8576,
+      "goCollections": 86,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      }
+    },
+    {
+      "trial": 3,
+      "size": 256,
+      "concurrency": 256,
+      "name": "ipc-json",
+      "admittedConcurrency": 256,
+      "attempts": 64565,
+      "successes": 1474,
+      "errors": 63091,
+      "errorsByKind": {
+        "overload": 63091
+      },
+      "errorRate": 0.9771702935026717,
+      "successPerSecond": 490.6895649803972,
+      "p50Ms": 131,
+      "p95Ms": 216,
+      "p99Ms": 261,
+      "elapsedMs": 3003.935900000004,
+      "nodeCpuMs": 2968,
+      "nodePeakRssBytes": 221503488,
+      "jsonBytes": 256,
+      "protobufRequestBytes": null,
+      "goCpuMs": 109.375,
+      "goRssBytes": 17707008,
+      "goLifetimePeakRssBytes": 17707008,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 3735256,
+      "goAllocations": 53323,
+      "goCollections": 1,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 8,
+        "peakInFlight": 8,
+        "peakQueuedBytes": 2256
+      }
+    },
+    {
+      "trial": 1,
+      "size": 256,
+      "concurrency": 256,
+      "name": "ipc-json",
+      "admittedConcurrency": 256,
+      "attempts": 68596,
+      "successes": 1918,
+      "errors": 66678,
+      "errorsByKind": {
+        "overload": 66678
+      },
+      "errorRate": 0.9720391859583649,
+      "successPerSecond": 638.5440503175373,
+      "p50Ms": 92,
+      "p95Ms": 178,
+      "p99Ms": 245,
+      "elapsedMs": 3003.708200000001,
+      "nodeCpuMs": 2984,
+      "nodePeakRssBytes": 221712384,
+      "jsonBytes": 256,
+      "protobufRequestBytes": null,
+      "goCpuMs": 234.375,
+      "goRssBytes": 18784256,
+      "goLifetimePeakRssBytes": 18980864,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 4863888,
+      "goAllocations": 69361,
+      "goCollections": 2,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 15,
+        "peakInFlight": 15,
+        "peakQueuedBytes": 4512
+      }
+    },
+    {
+      "trial": 2,
+      "size": 256,
+      "concurrency": 256,
+      "name": "ipc-json",
+      "admittedConcurrency": 256,
+      "attempts": 69759,
+      "successes": 1972,
+      "errors": 67787,
+      "errorsByKind": {
+        "overload": 67787
+      },
+      "errorRate": 0.9717312461474505,
+      "successPerSecond": 656.6710149476596,
+      "p50Ms": 96.73,
+      "p95Ms": 154,
+      "p99Ms": 186,
+      "elapsedMs": 3003.0257999999885,
+      "nodeCpuMs": 2969,
+      "nodePeakRssBytes": 221712384,
+      "jsonBytes": 256,
+      "protobufRequestBytes": null,
+      "goCpuMs": 218.75,
+      "goRssBytes": 18604032,
+      "goLifetimePeakRssBytes": 18935808,
+      "processCounterSource": "Get-Process",
+      "goAllocatedBytes": 5011784,
+      "goAllocations": 71378,
+      "goCollections": 2,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 10,
+        "peakInFlight": 10,
+        "peakQueuedBytes": 2820
+      }
+    }
+  ],
+  "sourceCommit": "b606c72df0ae40101c125a1c7ee076536f6f6764",
+  "sourceStatus": "",
+  "command": [
+    "E:\\CodexTrees\\polyroute-bridge-ipc-design-20261212\\polyroute\\scripts\\bridge\\benchmark.mjs",
+    "--stress",
+    "--cases=ipc-json",
+    "--sizes=256,524288",
+    "--concurrencies=64,256",
+    "--trials=3",
+    "--warmup-ms=1000",
+    "--duration-ms=3000",
+    "--output=.codex/bridge-stress.json"
+  ],
+  "order": [
+    {
+      "trial": 2,
+      "size": 524288,
+      "concurrency": 64,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 2,
+      "size": 524288,
+      "concurrency": 256,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 2,
+      "size": 256,
+      "concurrency": 64,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 1,
+      "size": 524288,
+      "concurrency": 64,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 1,
+      "size": 256,
+      "concurrency": 64,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 1,
+      "size": 524288,
+      "concurrency": 256,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 3,
+      "size": 256,
+      "concurrency": 64,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 3,
+      "size": 524288,
+      "concurrency": 64,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 3,
+      "size": 524288,
+      "concurrency": 256,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 3,
+      "size": 256,
+      "concurrency": 256,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 1,
+      "size": 256,
+      "concurrency": 256,
+      "name": "ipc-json"
+    },
+    {
+      "trial": 2,
+      "size": 256,
+      "concurrency": 256,
+      "name": "ipc-json"
+    }
+  ],
+  "dependencies": {
+    "name": "polyroute-bridge-ipc-fixture",
+    "private": true,
+    "type": "module",
+    "dependencies": {
+      "@rescript/runtime": "12.3.1",
+      "protobufjs": "8.8.1"
+    },
+    "devDependencies": {
+      "rescript": "12.3.1"
+    }
+  },
+  "isComplete": true,
+  "completedAt": "2026-12-12T09:45:04.070Z"
+}

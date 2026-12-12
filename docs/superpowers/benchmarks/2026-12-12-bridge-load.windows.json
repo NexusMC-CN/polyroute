@@ -1,0 +1,1520 @@
+{
+  "recordedAt": "2026-12-12T09:42:18.143Z",
+  "sourceCommit": "b606c72df0ae40101c125a1c7ee076536f6f6764",
+  "sourceStatus": "",
+  "command": [
+    "E:\\CodexTrees\\polyroute-bridge-ipc-design-20261212\\polyroute\\scripts\\bridge\\load.mjs",
+    "--output=.codex/bridge-load.json"
+  ],
+  "machine": {
+    "node": "v24.13.0",
+    "go": "go version go1.26.3 windows/amd64",
+    "os": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "logicalCpus": 18,
+    "totalMemoryBytes": 33846259712
+  },
+  "settings": {
+    "trials": 3,
+    "warmupMs": 1000,
+    "durationMs": 3000
+  },
+  "rows": [
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "mixed",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 4260,
+      "successes": 4260,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 1414.753387064073,
+      "p50Ms": 10.13,
+      "p95Ms": 23.29,
+      "p99Ms": 28.69,
+      "elapsedMs": 3011.1255,
+      "nodeCpuMs": 3015,
+      "nodePeakRssBytes": 188809216,
+      "classes": {
+        "small": {
+          "attempts": 3834,
+          "successes": 3834,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 1273.2780483576657,
+          "p50Ms": 9.56,
+          "p95Ms": 20.85,
+          "p99Ms": 27.16
+        },
+        "large": {
+          "attempts": 426,
+          "successes": 426,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 141.47533870640729,
+          "p50Ms": 15.43,
+          "p95Ms": 29.2,
+          "p99Ms": 34.03
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 10,
+        "peakInFlight": 10,
+        "peakQueuedBytes": 1051166
+      },
+      "goProcess": {
+        "rssBytes": 21372928,
+        "pid": 43360,
+        "cpuMs": 3015.625,
+        "peakRssBytes": 22089728,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "small",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 45813,
+      "successes": 45813,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 15266.356991960172,
+      "p50Ms": 0.93,
+      "p95Ms": 1.63,
+      "p99Ms": 2.98,
+      "elapsedMs": 3000.912400000001,
+      "nodeCpuMs": 3110,
+      "nodePeakRssBytes": 193593344,
+      "classes": {
+        "small": {
+          "attempts": 45813,
+          "successes": 45813,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 15266.356991960172,
+          "p50Ms": 0.93,
+          "p95Ms": 1.62,
+          "p99Ms": 2.94
+        },
+        "large": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 15,
+        "peakInFlight": 15,
+        "peakQueuedBytes": 3666
+      },
+      "goProcess": {
+        "rssBytes": 20279296,
+        "pid": 31804,
+        "cpuMs": 3546.875,
+        "peakRssBytes": 20959232,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "mixed",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 12177,
+      "successes": 12177,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 4055.1748886999867,
+      "p50Ms": 3.43,
+      "p95Ms": 7.75,
+      "p99Ms": 16.26,
+      "elapsedMs": 3002.8297999999995,
+      "nodeCpuMs": 3578,
+      "nodePeakRssBytes": 258404352,
+      "classes": {
+        "small": {
+          "attempts": 10960,
+          "successes": 10960,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 3649.890513275179,
+          "p50Ms": 3.31,
+          "p95Ms": 7.64,
+          "p99Ms": 15.63
+        },
+        "large": {
+          "attempts": 1217,
+          "successes": 1217,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 405.2843754248077,
+          "p50Ms": 4.19,
+          "p95Ms": 8.84,
+          "p99Ms": 18.03
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 10,
+        "peakInFlight": 10,
+        "peakQueuedBytes": 1051166
+      },
+      "goProcess": {
+        "rssBytes": 20623360,
+        "pid": 45768,
+        "cpuMs": 3171.875,
+        "peakRssBytes": 21753856,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "mixed",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 5974,
+      "successes": 5974,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 1985.2160884782982,
+      "p50Ms": 7.29,
+      "p95Ms": 15.22,
+      "p99Ms": 19.68,
+      "elapsedMs": 3009.2441999999974,
+      "nodeCpuMs": 3172,
+      "nodePeakRssBytes": 299225088,
+      "classes": {
+        "small": {
+          "attempts": 5377,
+          "successes": 5377,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 1786.8274033725827,
+          "p50Ms": 6.95,
+          "p95Ms": 14.52,
+          "p99Ms": 18.14
+        },
+        "large": {
+          "attempts": 597,
+          "successes": 597,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 198.38868510571544,
+          "p50Ms": 11.52,
+          "p95Ms": 19.9,
+          "p99Ms": 24.28
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 11,
+        "peakInFlight": 11,
+        "peakQueuedBytes": 1051166
+      },
+      "goProcess": {
+        "rssBytes": 20635648,
+        "pid": 4244,
+        "cpuMs": 3437.5,
+        "peakRssBytes": 23068672,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "large",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 741,
+      "successes": 741,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 244.08815040968773,
+      "p50Ms": 66.16,
+      "p95Ms": 75.42,
+      "p99Ms": 79.69,
+      "elapsedMs": 3035.7884999999987,
+      "nodeCpuMs": 3156,
+      "nodePeakRssBytes": 345694208,
+      "classes": {
+        "small": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        },
+        "large": {
+          "attempts": 741,
+          "successes": 741,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 244.08815040968773,
+          "p50Ms": 66.15,
+          "p95Ms": 75.42,
+          "p99Ms": 79.69
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      },
+      "goProcess": {
+        "rssBytes": 19197952,
+        "pid": 25640,
+        "cpuMs": 4234.375,
+        "peakRssBytes": 20611072,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "large",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 2149,
+      "successes": 2149,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 711.3962434041089,
+      "p50Ms": 22.45,
+      "p95Ms": 27.88,
+      "p99Ms": 42.98,
+      "elapsedMs": 3020.8199999999997,
+      "nodeCpuMs": 4172,
+      "nodePeakRssBytes": 299958272,
+      "classes": {
+        "small": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        },
+        "large": {
+          "attempts": 2149,
+          "successes": 2149,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 711.3962434041089,
+          "p50Ms": 22.44,
+          "p95Ms": 27.87,
+          "p99Ms": 42.98
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      },
+      "goProcess": {
+        "rssBytes": 19439616,
+        "pid": 41644,
+        "cpuMs": 3781.25,
+        "peakRssBytes": 20975616,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "small",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 57134,
+      "successes": 57134,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 19040.602132798027,
+      "p50Ms": 0.8,
+      "p95Ms": 1.28,
+      "p99Ms": 1.6,
+      "elapsedMs": 3000.640400000004,
+      "nodeCpuMs": 2985,
+      "nodePeakRssBytes": 274800640,
+      "classes": {
+        "small": {
+          "attempts": 57134,
+          "successes": 57134,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 19040.602132798027,
+          "p50Ms": 0.8,
+          "p95Ms": 1.27,
+          "p99Ms": 1.59
+        },
+        "large": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 13,
+        "peakInFlight": 13,
+        "peakQueuedBytes": 4230
+      },
+      "goProcess": {
+        "rssBytes": 20705280,
+        "pid": 30640,
+        "cpuMs": 3796.875,
+        "peakRssBytes": 21688320,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "small",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 56914,
+      "successes": 56914,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 18965.725800404998,
+      "p50Ms": 0.8,
+      "p95Ms": 1.25,
+      "p99Ms": 1.6,
+      "elapsedMs": 3000.8870000000024,
+      "nodeCpuMs": 3093,
+      "nodePeakRssBytes": 225107968,
+      "classes": {
+        "small": {
+          "attempts": 56914,
+          "successes": 56914,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 18965.725800404998,
+          "p50Ms": 0.8,
+          "p95Ms": 1.24,
+          "p99Ms": 1.6
+        },
+        "large": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 10,
+        "peakInFlight": 10,
+        "peakQueuedBytes": 3948
+      },
+      "goProcess": {
+        "rssBytes": 20807680,
+        "pid": 41784,
+        "cpuMs": 4015.625,
+        "peakRssBytes": 21692416,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "large",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 2207,
+      "successes": 2207,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 730.5452522304311,
+      "p50Ms": 21.79,
+      "p95Ms": 26.06,
+      "p99Ms": 37.67,
+      "elapsedMs": 3021.0311999999976,
+      "nodeCpuMs": 4266,
+      "nodePeakRssBytes": 272764928,
+      "classes": {
+        "small": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        },
+        "large": {
+          "attempts": 2207,
+          "successes": 2207,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 730.5452522304311,
+          "p50Ms": 21.78,
+          "p95Ms": 26.05,
+          "p99Ms": 37.67
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      },
+      "goProcess": {
+        "rssBytes": 19214336,
+        "pid": 32732,
+        "cpuMs": 3468.75,
+        "peakRssBytes": 20729856,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "large",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 2058,
+      "successes": 2058,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 681.3176895994062,
+      "p50Ms": 23.01,
+      "p95Ms": 32.46,
+      "p99Ms": 48.31,
+      "elapsedMs": 3020.6173000000053,
+      "nodeCpuMs": 3578,
+      "nodePeakRssBytes": 276291584,
+      "classes": {
+        "small": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        },
+        "large": {
+          "attempts": 2058,
+          "successes": 2058,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 681.3176895994062,
+          "p50Ms": 23,
+          "p95Ms": 32.46,
+          "p99Ms": 48.3
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 1,
+        "peakInFlight": 1,
+        "peakQueuedBytes": 1572942
+      },
+      "goProcess": {
+        "rssBytes": 19439616,
+        "pid": 15296,
+        "cpuMs": 3390.625,
+        "peakRssBytes": 20836352,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "small",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 49397,
+      "successes": 49397,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 16461.245176212324,
+      "p50Ms": 0.92,
+      "p95Ms": 1.44,
+      "p99Ms": 1.89,
+      "elapsedMs": 3000.805800000002,
+      "nodeCpuMs": 3078,
+      "nodePeakRssBytes": 277532672,
+      "classes": {
+        "small": {
+          "attempts": 49397,
+          "successes": 49397,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 16461.245176212324,
+          "p50Ms": 0.92,
+          "p95Ms": 1.44,
+          "p99Ms": 1.89
+        },
+        "large": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 11,
+        "peakInFlight": 11,
+        "peakQueuedBytes": 2820
+      },
+      "goProcess": {
+        "rssBytes": 19955712,
+        "pid": 24520,
+        "cpuMs": 3671.875,
+        "peakRssBytes": 21532672,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "small",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 55366,
+      "successes": 55366,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 18448.433004441904,
+      "p50Ms": 0.82,
+      "p95Ms": 1.32,
+      "p99Ms": 1.78,
+      "elapsedMs": 3001.1221000000005,
+      "nodeCpuMs": 2953,
+      "nodePeakRssBytes": 278249472,
+      "classes": {
+        "small": {
+          "attempts": 55366,
+          "successes": 55366,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 18448.433004441904,
+          "p50Ms": 0.82,
+          "p95Ms": 1.32,
+          "p99Ms": 1.77
+        },
+        "large": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 15,
+        "peakInFlight": 15,
+        "peakQueuedBytes": 4230
+      },
+      "goProcess": {
+        "rssBytes": 19820544,
+        "pid": 31536,
+        "cpuMs": 3843.75,
+        "peakRssBytes": 21483520,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "mixed",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 14341,
+      "successes": 14341,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 4765.078094649232,
+      "p50Ms": 3.05,
+      "p95Ms": 6.57,
+      "p99Ms": 9.83,
+      "elapsedMs": 3009.604400000011,
+      "nodeCpuMs": 3312,
+      "nodePeakRssBytes": 278683648,
+      "classes": {
+        "small": {
+          "attempts": 12907,
+          "successes": 12907,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 4288.603512142643,
+          "p50Ms": 2.93,
+          "p95Ms": 6.48,
+          "p99Ms": 9.64
+        },
+        "large": {
+          "attempts": 1434,
+          "successes": 1434,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 476.47458250658946,
+          "p50Ms": 3.6,
+          "p95Ms": 7.69,
+          "p99Ms": 11.29
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 10,
+        "peakInFlight": 10,
+        "peakQueuedBytes": 1051166
+      },
+      "goProcess": {
+        "rssBytes": 20570112,
+        "pid": 24496,
+        "cpuMs": 3656.25,
+        "peakRssBytes": 22568960,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "large",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 718,
+      "successes": 718,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 235.22030248675622,
+      "p50Ms": 65.7,
+      "p95Ms": 87.76,
+      "p99Ms": 94.33,
+      "elapsedMs": 3052.457600000009,
+      "nodeCpuMs": 3376,
+      "nodePeakRssBytes": 336211968,
+      "classes": {
+        "small": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        },
+        "large": {
+          "attempts": 718,
+          "successes": 718,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 235.22030248675622,
+          "p50Ms": 65.7,
+          "p95Ms": 87.75,
+          "p99Ms": 94.33
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      },
+      "goProcess": {
+        "rssBytes": 18214912,
+        "pid": 36388,
+        "cpuMs": 4046.875,
+        "peakRssBytes": 20414464,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "mixed",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 5934,
+      "successes": 5934,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 1963.6124154706058,
+      "p50Ms": 7.43,
+      "p95Ms": 15.17,
+      "p99Ms": 19.32,
+      "elapsedMs": 3021.9812999999995,
+      "nodeCpuMs": 2922,
+      "nodePeakRssBytes": 303529984,
+      "classes": {
+        "small": {
+          "attempts": 5341,
+          "successes": 5341,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 1767.3835374163305,
+          "p50Ms": 7.02,
+          "p95Ms": 14.28,
+          "p99Ms": 17.99
+        },
+        "large": {
+          "attempts": 593,
+          "successes": 593,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 196.22887805427524,
+          "p50Ms": 11.85,
+          "p95Ms": 19.4,
+          "p99Ms": 23.94
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 11,
+        "peakInFlight": 11,
+        "peakQueuedBytes": 1573224
+      },
+      "goProcess": {
+        "rssBytes": 20156416,
+        "pid": 5424,
+        "cpuMs": 4484.375,
+        "peakRssBytes": 22945792,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "small",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 52936,
+      "successes": 52936,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 17642.516411546338,
+      "p50Ms": 0.72,
+      "p95Ms": 2,
+      "p99Ms": 2.55,
+      "elapsedMs": 3000.478999999992,
+      "nodeCpuMs": 3079,
+      "nodePeakRssBytes": 266809344,
+      "classes": {
+        "small": {
+          "attempts": 52936,
+          "successes": 52936,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 17642.516411546338,
+          "p50Ms": 0.72,
+          "p95Ms": 2,
+          "p99Ms": 2.55
+        },
+        "large": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 15,
+        "peakInFlight": 15,
+        "peakQueuedBytes": 4512
+      },
+      "goProcess": {
+        "rssBytes": 20787200,
+        "pid": 22004,
+        "cpuMs": 4062.5,
+        "peakRssBytes": 21704704,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "mixed",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 15773,
+      "successes": 15773,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 5252.003781123065,
+      "p50Ms": 2.79,
+      "p95Ms": 5.61,
+      "p99Ms": 8.06,
+      "elapsedMs": 3003.234700000001,
+      "nodeCpuMs": 3266,
+      "nodePeakRssBytes": 270819328,
+      "classes": {
+        "small": {
+          "attempts": 14196,
+          "successes": 14196,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 4726.9032953035585,
+          "p50Ms": 2.69,
+          "p95Ms": 5.49,
+          "p99Ms": 7.89
+        },
+        "large": {
+          "attempts": 1577,
+          "successes": 1577,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 525.1004858195064,
+          "p50Ms": 3.31,
+          "p95Ms": 5.97,
+          "p99Ms": 11.08
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 10,
+        "peakInFlight": 10,
+        "peakQueuedBytes": 1051166
+      },
+      "goProcess": {
+        "rssBytes": 20893696,
+        "pid": 41036,
+        "cpuMs": 3640.625,
+        "peakRssBytes": 22511616,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "large",
+      "concurrency": 16,
+      "admittedConcurrency": 15,
+      "smallBytes": 256,
+      "largeBytes": 524288,
+      "attempts": 883,
+      "successes": 883,
+      "errors": 0,
+      "errorsByKind": {},
+      "errorRate": 0,
+      "successPerSecond": 291.0202616677546,
+      "p50Ms": 55.62,
+      "p95Ms": 62.6,
+      "p99Ms": 64.96,
+      "elapsedMs": 3034.152999999991,
+      "nodeCpuMs": 3531,
+      "nodePeakRssBytes": 321675264,
+      "classes": {
+        "small": {
+          "attempts": 0,
+          "successes": 0,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": null,
+          "successPerSecond": 0,
+          "p50Ms": null,
+          "p95Ms": null,
+          "p99Ms": null
+        },
+        "large": {
+          "attempts": 883,
+          "successes": 883,
+          "errors": 0,
+          "errorsByKind": {},
+          "errorRate": 0,
+          "successPerSecond": 291.0202616677546,
+          "p50Ms": 55.61,
+          "p95Ms": 62.59,
+          "p99Ms": 64.96
+        }
+      },
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 1572942
+      },
+      "goProcess": {
+        "rssBytes": 18624512,
+        "pid": 23928,
+        "cpuMs": 5046.875,
+        "peakRssBytes": 20369408,
+        "source": "Get-Process"
+      }
+    }
+  ],
+  "faults": [
+    {
+      "trial": 1,
+      "name": "cancellation",
+      "cancelled": 192,
+      "errors": {
+        "cancelled": 192
+      },
+      "peakExecuting": 64,
+      "elapsedMs": 98.78119999999763,
+      "nodeCpuMs": 15,
+      "nodeRssBytes": 297340928,
+      "waves": [
+        {
+          "wave": 1,
+          "drainMs": 15.466199999995297,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 115
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          }
+        },
+        {
+          "wave": 2,
+          "drainMs": 15.368700000006356,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          }
+        },
+        {
+          "wave": 3,
+          "drainMs": 15.432199999995646,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          }
+        }
+      ],
+      "after": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 64,
+        "peakInFlight": 64,
+        "peakQueuedBytes": 636
+      },
+      "recovered": true,
+      "goProcess": {
+        "rssBytes": 13922304,
+        "pid": 39908,
+        "cpuMs": 31.25,
+        "peakRssBytes": 13922304,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 1,
+      "name": "slow-reader",
+      "closed": true,
+      "observedCloseMs": 2309.4737999999925,
+      "readPauseMs": 2300,
+      "note": "Paused socket observes close only after resuming; this is not an exact server deadline measurement.",
+      "attemptedPayloadBytes": 12582912,
+      "completedWrites": 1,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 3,
+        "peakInFlight": 3,
+        "peakQueuedBytes": 7864710
+      },
+      "recovered": true,
+      "nodeCpuMs": 0,
+      "nodeRssBytes": 297967616,
+      "goProcess": {
+        "rssBytes": 25178112,
+        "pid": 7408,
+        "cpuMs": 46.875,
+        "peakRssBytes": 25178112,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "name": "cancellation",
+      "cancelled": 192,
+      "errors": {
+        "cancelled": 192
+      },
+      "peakExecuting": 64,
+      "elapsedMs": 89.83320000000822,
+      "nodeCpuMs": 78,
+      "nodeRssBytes": 298119168,
+      "waves": [
+        {
+          "wave": 1,
+          "drainMs": 15.76569999998901,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 115
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 212
+          }
+        },
+        {
+          "wave": 2,
+          "drainMs": 23.581500000000233,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 212
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 212
+          }
+        },
+        {
+          "wave": 3,
+          "drainMs": 15.60470000001078,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 212
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 318
+          }
+        }
+      ],
+      "after": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 64,
+        "peakInFlight": 64,
+        "peakQueuedBytes": 318
+      },
+      "recovered": true,
+      "goProcess": {
+        "rssBytes": 13668352,
+        "pid": 29292,
+        "cpuMs": 93.75,
+        "peakRssBytes": 13668352,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 2,
+      "name": "slow-reader",
+      "closed": true,
+      "observedCloseMs": 2315.445399999997,
+      "readPauseMs": 2300,
+      "note": "Paused socket observes close only after resuming; this is not an exact server deadline measurement.",
+      "attemptedPayloadBytes": 12582912,
+      "completedWrites": 1,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 3,
+        "peakInFlight": 3,
+        "peakQueuedBytes": 7864710
+      },
+      "recovered": true,
+      "nodeCpuMs": 47,
+      "nodeRssBytes": 208494592,
+      "goProcess": {
+        "rssBytes": 25878528,
+        "pid": 48928,
+        "cpuMs": 15.625,
+        "peakRssBytes": 25878528,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "name": "cancellation",
+      "cancelled": 192,
+      "errors": {
+        "cancelled": 192
+      },
+      "peakExecuting": 64,
+      "elapsedMs": 79.39849999999569,
+      "nodeCpuMs": 95,
+      "nodeRssBytes": 209596416,
+      "waves": [
+        {
+          "wave": 1,
+          "drainMs": 15.262200000011944,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 115
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          }
+        },
+        {
+          "wave": 2,
+          "drainMs": 15.17149999999674,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          }
+        },
+        {
+          "wave": 3,
+          "drainMs": 10.752699999997276,
+          "busy": {
+            "executing": 64,
+            "inFlight": 64,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          },
+          "idle": {
+            "executing": 0,
+            "inFlight": 0,
+            "peakExecuting": 64,
+            "peakInFlight": 64,
+            "peakQueuedBytes": 636
+          }
+        }
+      ],
+      "after": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 64,
+        "peakInFlight": 64,
+        "peakQueuedBytes": 636
+      },
+      "recovered": true,
+      "goProcess": {
+        "rssBytes": 14114816,
+        "pid": 21656,
+        "cpuMs": 78.125,
+        "peakRssBytes": 14114816,
+        "source": "Get-Process"
+      }
+    },
+    {
+      "trial": 3,
+      "name": "slow-reader",
+      "closed": true,
+      "observedCloseMs": 2326.0743999999977,
+      "readPauseMs": 2300,
+      "note": "Paused socket observes close only after resuming; this is not an exact server deadline measurement.",
+      "attemptedPayloadBytes": 12582912,
+      "completedWrites": 1,
+      "queues": {
+        "executing": 0,
+        "inFlight": 0,
+        "peakExecuting": 2,
+        "peakInFlight": 2,
+        "peakQueuedBytes": 7864710
+      },
+      "recovered": true,
+      "nodeCpuMs": 16,
+      "nodeRssBytes": 234737664,
+      "goProcess": {
+        "rssBytes": 25124864,
+        "pid": 36332,
+        "cpuMs": 31.25,
+        "peakRssBytes": 25124864,
+        "source": "Get-Process"
+      }
+    }
+  ],
+  "notes": [
+    "Windows actual runtime. Mixed=9 small (256B) calls then 1 large (512KiB), counted by operation, not equal bandwidth.",
+    "All controls and mixed runs share benchmark FIFO admission15 and16 logical callers. Waiting is included in each class latency.",
+    "Each row/fault run has fresh Go process. Node process reused; Node RSS is a process gauge, not isolated incremental memory.",
+    "Fault scenarios bypass normal workload admission deliberately; do not compare their rates as normal successful throughput."
+  ],
+  "order": [
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "large"
+    }
+  ],
+  "isComplete": true,
+  "completedAt": "2026-12-12T09:43:52.719Z"
+}
