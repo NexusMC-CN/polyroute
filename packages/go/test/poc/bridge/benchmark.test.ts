@@ -1,11 +1,16 @@
 import { expect, it } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 
 it('loads standalone workload tools in native Node without relying on the test transpiler', async () => {
   await promisify(execFile)(process.execPath, ['--input-type=module', '-e', 'await import(process.argv[1])',
     new URL('../../../../../scripts/bridge/load.mjs', import.meta.url).href], { windowsHide: true })
 })
+it('requires the recorded historical checkout for the retired production HTTP baseline', async () => {
+  const root = fileURLToPath(new URL('../../../../../', import.meta.url))
+  await expect(promisify(execFile)(process.execPath, ['scripts/bridge/benchmark.mjs', '--cases=http-json', '--sizes=256', '--concurrencies=1', '--duration-ms=20', '--warmup-ms=0', '--trials=1'], { cwd: root, windowsHide: true, timeout: 120000 })).rejects.toThrow(/historical.*checkout|checkout.*b606c72/i)
+}, 120000)
 
 async function metrics() {
   const value = await import('../../../../../scripts/bridge/metrics.mjs').catch(() => undefined)

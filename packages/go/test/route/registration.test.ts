@@ -54,12 +54,14 @@ it('rejects a registration function whose returned error would otherwise be sile
 
 it('keeps private bridge changes out of the registered public route identity', async () => {
   const root = await fixture('r.Handle("GET","/public",http.NotFoundHandler())')
+  await writeFile(join(root, 'go.mod'), (await readFile(new URL('../poc/bridge/production/go.mod', import.meta.url), 'utf8')).replace('example.com/ipcproduction', 'example.com/app'))
+  await writeFile(join(root, 'go.sum'), await readFile(new URL('../poc/bridge/production/go.sum', import.meta.url)))
   await mkdir(join(root, 'internal/bridge'), { recursive: true })
   const bridge = join(root, 'internal/bridge/bridge.go')
-  const source = (code: number) => 'package bridge\nimport "net/http"\nfunc Quote(w http.ResponseWriter,r *http.Request){ w.WriteHeader(' + code + ') }\n'
+  const source = (code: number) => 'package bridge\nimport "context"\nfunc Quote(ctx context.Context,input []byte) ([]byte,error) { return []byte{' + code + '},nil }\n'
   await writeFile(bridge, source(200))
   const catalog = await go.discoverGoRoutes(root, registrations)
-  const options = { registrations, registeredRoutes: catalog.routes, gateway: { bridge: { routes: [{ package: 'example.com/app/internal/bridge', function: 'Quote', method: 'GET' as const, path: '/quote' }] } } }
+  const options = { registrations, registeredRoutes: catalog.routes, gateway: { bridge: { operations: [{ package: 'example.com/app/internal/bridge', function: 'Quote', mode: 'bytes' as const, operation: 'pricing.quote' }] } } }
   const first = await go.identifyGateway(root, [], options)
   await writeFile(bridge, source(201))
   const second = await go.identifyGateway(root, [], options)

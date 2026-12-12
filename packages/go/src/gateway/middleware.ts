@@ -1,14 +1,11 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { promisify } from 'node:util'
 import { isGoImportPath } from '../package/map.js'
 import { resolveGatewayLimits, type GatewayLimits } from './limits.js'
-import { resolveGoBuildContext, type GoBuildContext } from './module.js'
+import { executeReadOnlyGo, resolveGoBuildContext, type GoBuildContext } from './module.js'
 import { resolveGatewayBridge, type GatewayBridge } from './bridge.js'
 
-const execute = promisify(execFile)
 
 export interface GatewayMiddleware { package: string; function: string }
 export interface GatewayOptions extends GatewayLimits { middleware?: readonly GatewayMiddleware[]; bridge?: GatewayBridge }
@@ -100,9 +97,8 @@ export async function inspectGatewayMiddleware(projectRoot: string, hostModule: 
     if (nestedModule) throw new Error('Gateway middleware internal scope crosses a nested Go module; select its owning goModuleDir: ' + scope)
   }
   const context = buildContext ?? await resolveGoBuildContext(hostModule, goFlags)
-  const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: context.flags }
-  const listed = await execute('go', ['list', '-mod=' + context.mode, '-deps', '-json', ...new Set(middleware.map(entry => entry.package))],
-    { cwd: hostModule, env, windowsHide: true, timeout: 100_000, maxBuffer: 32 * 1024 * 1024 })
+  const listed = await executeReadOnlyGo(['list', '-mod=' + context.mode, '-deps', '-json', ...new Set(middleware.map(entry => entry.package))], hostModule, context,
+    { timeout: 100_000, maxBuffer: 32 * 1024 * 1024 })
   const packages = parsePackages(listed.stdout).filter(entry => !entry.Standard).sort((a, b) => a.ImportPath.localeCompare(b.ImportPath))
   const hash = createHash('sha256').update(JSON.stringify(middleware))
   const metadata = new Map<string, string>()

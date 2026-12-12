@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { once } from 'node:events'
 import { startRuntime, updateRuntimeBridge, getRuntimeCatalog } from '@nexusmc/polyroute-node'
 import { freezeNodeRouteCatalog } from '@nexusmc/polyroute-core'
-import { parseGoBridgeConnection } from '@nexusmc/polyroute-shared'
+import { parseIpcBridgeConnection } from '@nexusmc/polyroute-shared'
 import { loadPluginModules, validatePluginDescriptors } from '@nexusmc/polyroute-plugin'
 
 const [manifestPath, expectedNodeArtifactId, pluginsArgument] = process.argv.slice(2)
@@ -16,7 +16,7 @@ process.send({ type: 'polyroute:boot' })
 const [launch] = await launchMessage as [{ type?: string; bridge?: unknown; routeMode?: 'strict' | 'discover' }]
 if (!launch || launch.type !== 'polyroute:launch') throw new Error('Invalid Node Runtime private launch message')
 if (launch.routeMode !== 'strict' && launch.routeMode !== 'discover') throw new Error('Invalid Node Runtime route mode')
-const goBridge = launch.bridge === null ? undefined : parseGoBridgeConnection(launch.bridge)
+const goBridge = launch.bridge === null ? undefined : parseIpcBridgeConnection(launch.bridge)
 
 const generationRoot = dirname(manifestPath)
 const pluginsPath = pluginsArgument ?? join(generationRoot, 'node', 'plugins.json')
@@ -31,12 +31,10 @@ const { runtime, endpoint } = await startRuntime({ manifestPath, expectedNodeArt
 process.on('message', (message: unknown) => {
   const value = message as { type?: string; requestId?: string; bridge?: unknown } | null
   if (value?.type !== 'polyroute:bridge' || typeof value.requestId !== 'string') return
-  try {
-    updateRuntimeBridge(runtime, value.bridge)
-    process.send?.({ type: 'polyroute:bridge-updated', requestId: value.requestId, ok: true })
-  } catch {
-    process.send?.({ type: 'polyroute:bridge-updated', requestId: value.requestId, ok: false })
-  }
+  void updateRuntimeBridge(runtime, value.bridge).then(
+    () => process.send?.({ type: 'polyroute:bridge-updated', requestId: value.requestId, ok: true }),
+    () => process.send?.({ type: 'polyroute:bridge-updated', requestId: value.requestId, ok: false }),
+  )
 })
 const close = () => { void runtime.close().catch((error: unknown) => { console.error(error); process.exitCode = 1 }) }
 process.once('disconnect', close)

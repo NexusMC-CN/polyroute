@@ -85,10 +85,10 @@ it('preserves the ordered standard Go middleware configuration', async () => {
 
 it('retains private Go bridge handlers separately from public routes', async () => {
   const { root, read } = await configWith([])
-  const routes = [{ method: 'POST', path: '/quote', package: 'example.com/shop/internal/pricing', function: 'Quote' }]
-  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { bridge: { routes } } }))
+  const operations = [{ operation: 'pricing.quote', mode: 'json', package: 'example.com/shop/internal/pricing', function: 'Quote' }]
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { bridge: { operations } } }))
   await expect(read()).resolves.toMatchObject({ gateway: { bridge: {
-    routes, maxRequestBodyBytes: 1048576, maxResponseBodyBytes: 1048576, requestTimeoutMs: 5000,
+    operations,
   } } })
 })
 

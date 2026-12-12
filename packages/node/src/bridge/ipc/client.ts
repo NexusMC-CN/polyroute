@@ -19,7 +19,7 @@ interface Call {
 const overhead = IPC_HEADER_BYTES + IPC_MAX_METADATA_BYTES
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-/** Internal stage-B entrypoint. Startup and the public facade remain v1. */
+/** Authenticated local IPC transport used by the public async bridge facade. */
 export async function connectIpcGoBridge(input: IpcBridgeConnection): Promise<IpcGoBridgeClient> {
   let connection: IpcBridgeConnection
   try { connection = parseIpcBridgeConnection(input) } catch { throw new IpcBridgeError('input', 'Invalid local IPC connection') }

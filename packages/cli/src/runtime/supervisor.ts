@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import {
   CONTROL_TOKEN_HEADER, GATEWAY_READY_PATH, NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, RELOAD_PATH,
   parseGatewayReadiness, parseNodeReadiness, parseReloadResponse,
-  ACTIVATE_PATH, parseActivationRequest, parseGatewayStartup, parseNodeStartup, type GoBridgeConnection,
+  ACTIVATE_PATH, parseActivationRequest, parseGatewayStartup, parseNodeStartup, type IpcBridgeConnection,
 } from '@nexusmc/polyroute-shared'
 import type {
   GatewayIdentity, GenerationSupervisor, ManagedGatewayProcess, ManagedNodeRuntime, StagedGeneration,
@@ -24,7 +24,7 @@ interface GatewayProcess extends ManagedGatewayProcess {
   process: ChildProcess
   controlAddress: string
   gatewayArtifactId: string
-  bridge?: GoBridgeConnection
+  bridge?: IpcBridgeConnection
 }
 
 export interface SupervisorStatus extends GatewayIdentity {

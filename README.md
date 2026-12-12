@@ -54,6 +54,7 @@ node ../../packages/cli/dist/cli.js dev
 
 ```sh
 polyroute init
+polyroute go get github.com/google/uuid@v1.6.0
 polyroute build
 polyroute routes
 polyroute routes --json
@@ -66,6 +67,7 @@ polyroute rollback <generationId>
 | 命令 | 行为 |
 | --- | --- |
 | `init` | 生成三语言示例、本地编译器依赖和 dev/build/start/rollback 脚本；不覆盖已有文件，不自动安装依赖 |
+| `go get <module[@version]...>` | 在配置的 Go 模块中显式安装原生依赖，不转发任意标志或本地路径 |
 | `build` | 编译并校验候选代次，成功后更新当前代次指针 |
 | `routes [--json]` | 查看当前已构建代次的路由表，包含方法、URL、语言、定义方式及来源；尚无构建时提示先执行 build |
 | `start` | 启动当前已构建代次；没有构建时尝试构建 |
@@ -349,25 +351,22 @@ middleware 的 package、导出函数及顺序、实际 Go 依赖、embed 资源
 
 ### Go 私有数据桥
 
-当前生产 Bridge 使用受保护的 loopback HTTP，公开客户端接口为 bridge.request()。本地 IPC 的 JSON／bytes、Protobuf 和 ReScript 互操作已完成独立原型验证，尚未迁移生产 facade；callJson()／callBytes() 属于后续接入目标。详见 [IPC PoC 结果](docs/superpowers/specs/2026-12-12-go-bridge-ipc-poc-results.md)和[生产接入计划](docs/superpowers/plans/2026-12-12-go-bridge-ipc-production.md)。
+生产运行时已切换为 v2 本机 IPC：Windows 使用 Named Pipe，Linux/macOS 使用 UDS。TypeScript、ReScript 与 Fastify 插件共用异步 JSON/bytes 客户端；私有 operation 编译进 Gateway，不进入公网路由表。本轮实际平台验收范围见 [Bridge 使用与迁移](docs/bridge.md)。
 
-TS、ReScript 和本地 Fastify 插件可以调用编译进 Gateway 的 Go handler，无需为业务函数创建公网 API：
+TS、ReScript 和本地 Fastify 插件可以调用编译进 Gateway 的 Go 业务函数：
 
     export default {
       gateway: {
         bridge: {
-          routes: [{
-            method: 'POST', path: '/quote',
+          operations: [{
+            operation: 'pricing.quote', mode: 'json',
             package: 'example.com/shop/internal/pricing', function: 'Quote',
           }],
-          maxRequestBodyBytes: 1048576,
-          maxResponseBodyBytes: 1048576,
-          requestTimeoutMs: 5000,
         },
       },
     }
 
-Go 函数签名为 func Quote(http.ResponseWriter, *http.Request)，在 handler 内使用普通 net/http 和 encoding/json 校验领域输入、返回 JSON。第一版桥路径为精确静态路径，方法显式注册；不支持参数 pattern、流式业务协议或 Go 主动推送。空 routes 或未配置 bridge 时不创建业务桥 listener。
+Go 导出函数签名为 `func Quote(context.Context, []byte) ([]byte, error)`；应用使用 encoding/json 或自己的 Protobuf 库编解码。公开 Go handler 继续使用 net/http，需要同时对外提供 API 时另写 HTTP adapter。空 operations 或未配置 bridge 时不创建业务 listener。
 
 Node Runtime 在用户插件注册前提供原生 Fastify decorator：
 
@@ -376,20 +375,26 @@ Node Runtime 在用户插件注册前提供原生 Fastify decorator：
     export const POST: Handler = async (request) => {
       const bridge = request.server.polyrouteGo
       if (!bridge) throw new Error('Go bridge is not configured')
-      const response = await bridge.request({
-        method: 'POST', path: '/quote', json: { sku: 'A1', quantity: 2 },
+      return bridge.callJson('pricing.quote', { sku: 'A1', quantity: 2 }, {
         timeoutMs: 1000,
       })
-      return response.json()
     }
 
-原生插件初始化中同样可以 await app.polyrouteGo.request(...)。request 接受 AbortSignal；超时不能超过配置上限。返回的是有界缓冲的标准 Response，保留 status、headers 和业务错误响应；GoBridgeError.kind 区分 input、business、timeout、cancelled、unavailable 和 protocol。客户端不自动重试有副作用的业务调用，也不跟随重定向。
+握手成功后才注册用户插件并报告 Node ready，因此插件初始化和 onReady 中也能调用 `app.polyrouteGo.callJson(...)`。bytes operation 使用 `callBytes(name, Uint8Array, options)`。每次调用可传 AbortSignal，默认超时 5 秒，单次上限 30 秒；编码后 JSON 或 bytes 的单向 payload 上限均为 1 MiB。取消是协作式的，不保证业务未执行，不自动重试或重放。GoBridgeError.kind 区分 input、business、timeout、cancelled、overload、unavailable、protocol。
 
-ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 纳入 sources，使用 request->PolyRouteGo.server->PolyRouteGo.client 取得可选客户端；PolyRouteGo.request/json 绑定同一个 Node 客户端。大整数使用十进制字符串，时间使用带时区的 RFC 3339 字符串；客户端拒绝 bigint、Date、非有限数、不安全整数和其他会被 JSON 静默丢失的值。
+ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 纳入 sources，使用 request->PolyRouteGo.server->PolyRouteGo.client 取得可选客户端；PolyRouteGo.callJson/callBytes 绑定同一个 Node 客户端。大整数使用十进制字符串，时间使用带时区的 RFC 3339 字符串；客户端拒绝 bigint、Date、非有限数、不安全整数和其他会被 JSON 静默丢失的值。
 
-桥 listener 只绑定 loopback，使用独立于 control 和 Node 代理的随机凭证。endpoint 与凭证通过进程私有启动通道提供，不进入 Manifest、代次文件或公开状态输出。桥 handler 不进入公网路由表，也不穿过公网 middleware；桥自己的认证、大小限制和 deadline 独立生效，Go handler 应响应 request.Context()。
+本机 IPC 使用独立于 control 和 Node 代理的随机凭证。凭证通过进程私有启动通道提供，不进入 Manifest、产物或日志。operation 不穿过公网 middleware，自己的认证、容量与 deadline 独立生效；Go 函数应响应 context 取消。
 
-启动和 Go 更新先准备私有 Gateway，再初始化 Node，全部验证成功后才激活公网。Node-only 更新复用兼容 Gateway，不要求两个进程的 generationId 相同。桥配置、Go 依赖、embed 和生成代码改变 gatewayArtifactId，不混入公网 goRegistryId。失败更新保留旧代次；Gateway 崩溃恢复时，Node 中已捕获的客户端对象可重新连接同一 artifact。
+启动和 Go 更新先准备私有 Gateway，再初始化 Node，全部验证成功后才激活公网。Node-only 更新复用兼容 Gateway，不要求两个进程的 generationId 相同。桥配置、Go 依赖、embed 和生成代码改变 gatewayArtifactId，不混入公网 goRegistryId。失败更新保留旧代次；同 artifact 崩溃恢复重新认证新实例，稳定 facade 在认证成功后替换连接。
+
+旧 `gateway.bridge.routes`、Bridge 级 body/timeout 设置及 `request({method,path,json})` 必须迁移，不自动映射或降级 HTTP。完整 Go/TS/ReScript 示例、容量与错误语义见 [Bridge 使用与迁移](docs/bridge.md)。阶段 A/B 的历史数据保留在 [PoC 结果](docs/superpowers/specs/2026-12-12-go-bridge-ipc-poc-results.md)及[生产模块结果](docs/superpowers/specs/2026-12-12-go-bridge-ipc-production-results.md)。
+
+### WebSocket、SSE 与 Go 依赖
+
+公开 WebSocket 和 SSE 共用 Gateway 端口，Node 使用原生 Fastify 插件/handler，Go 使用原生 net/http 与应用选择的 WebSocket 库。流保持在进入时的代次，客户端断开传递到上游；更新或停止会按关闭预算终止旧流，客户端自行重连。示例和生命周期见[公开流式路由](docs/streaming.md)。
+
+在应用根目录执行 `polyroute go get github.com/google/uuid@v1.6.0`，即可把原生 Go 依赖安装到配置的 goModuleDir 并由 Go 路由正常导入。只有显式安装会更新模块元数据，build/dev/start 继续只读；workspace/vendor 说明见[安装 Go 依赖](docs/dependencies.md)。
 
 ## 构建与运行文件
 

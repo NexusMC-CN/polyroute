@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
-import { readFile, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
@@ -10,6 +11,75 @@ export interface GoBuildContext {
   flags: string
   workspace: string
   vendorRoot: string
+}
+
+/** Go may write go.work.sum even with -mod=readonly. Isolate only that file
+ * and rewrite workspace-relative paths in a private copy using Go's parser. */
+export async function executeReadOnlyGo(args: string[], hostModule: string, context: GoBuildContext, options: { timeout?: number; maxBuffer?: number } = {}) {
+  const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: context.flags }
+  if (!context.workspace || context.mode === 'vendor') return execute('go', args, { cwd: hostModule, env, windowsHide: true, ...options })
+  const parsed = await execute('go', ['work', 'edit', '-json', context.workspace], { cwd: hostModule, env, windowsHide: true, timeout: 10000 })
+  const work = JSON.parse(parsed.stdout) as { Use?: Array<{ DiskPath: string }>; Replace?: Array<{ Old: { Path: string; Version?: string }; New: { Path: string; Version?: string } }> }
+  const directory = await mkdtemp(join(tmpdir(), 'polyroute-gowork-'))
+  try {
+    const path = join(directory, 'go.work')
+    await writeFile(path, await readFile(context.workspace))
+    try { await writeFile(path + '.sum', await readFile(context.workspace + '.sum')) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    const edits: string[] = []
+    for (const entry of work.Use ?? []) if (!isAbsolute(entry.DiskPath)) {
+      edits.push('-dropuse=' + entry.DiskPath, '-use=' + resolve(dirname(context.workspace), entry.DiskPath))
+    }
+    for (const entry of work.Replace ?? []) if (!entry.New.Version && !isAbsolute(entry.New.Path)) {
+      edits.push('-replace=' + entry.Old.Path + (entry.Old.Version ? '@' + entry.Old.Version : '') + '=' + resolve(dirname(context.workspace), entry.New.Path))
+    }
+    const isolated = { ...env, GOWORK: path }
+    if (edits.length) await execute('go', ['work', 'edit', ...edits], { cwd: hostModule, env: isolated, windowsHide: true, timeout: 10000 })
+    return await execute('go', args, { cwd: hostModule, env: isolated, windowsHide: true, ...options })
+  } finally { await rm(directory, { recursive: true, force: true, maxRetries: 5 }) }
+}
+
+export const ipcWindowsDependencies = [
+  { package: 'github.com/Microsoft/go-winio', version: 'v0.6.4' },
+  { package: 'golang.org/x/sys/windows', module: 'golang.org/x/sys', version: 'v0.49.0' },
+] as const
+
+/** Inspect the application's resolved dependency graph without installing or editing it. */
+export async function inspectIpcBuildDependencies(hostModule: string, context: GoBuildContext): Promise<readonly { package: string; function: string }[]> {
+  const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: context.flags }
+  const required = 'github.com/Microsoft/go-winio@v0.6.4 golang.org/x/sys@v0.49.0'
+  const guidance = 'Run in ' + JSON.stringify(hostModule) + ': go get ' + required
+    + (context.workspace ? '; update the selected workspace module, then run go work sync if required' : '')
+    + (context.mode === 'vendor' ? '; retain Windows transport imports in an application package (for example ipcdeps/deps_windows.go with blank imports of github.com/Microsoft/go-winio and golang.org/x/sys/windows), then run ' + (context.workspace ? 'go work vendor' : 'go mod vendor') : '')
+    + '. PolyRoute does not install dependencies or change go.mod, go.sum, go.work or go.work.sum during builds.'
+  let target: { GOOS: string; GOVERSION: string }
+  try {
+    const result = await execute('go', ['env', '-json', 'GOOS', 'GOVERSION'], { cwd: hostModule, env, windowsHide: true, timeout: 10000 })
+    target = JSON.parse(result.stdout) as typeof target
+  } catch (error) {
+    throw new Error('Cannot inspect Go IPC toolchain for ' + JSON.stringify(hostModule) + '. Go 1.26.0 or newer is required for Windows IPC. ' + guidance, { cause: error })
+  }
+  if (target.GOOS !== 'windows') return []
+  const atLeast126 = (version: string) => {
+    const match = /^(?:go)?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(version)
+    return !!match && (Number(match[1]) > 1 || Number(match[1]) === 1 && Number(match[2]) >= 26)
+  }
+  const metadata = await readFile(join(hostModule, 'go.mod'), 'utf8')
+  const directive = /^go\s+(\S+)/m.exec(metadata)?.[1] ?? ''
+  const workspaceDirective = context.workspace ? /^go\s+(\S+)/m.exec(await readFile(context.workspace, 'utf8'))?.[1] ?? '' : undefined
+  if (!atLeast126(target.GOVERSION) || !atLeast126(directive) || workspaceDirective !== undefined && !atLeast126(workspaceDirective)) {
+    throw new Error('Windows IPC in ' + JSON.stringify(hostModule) + ' requires Go toolchain and effective go.mod/go.work go directives >= 1.26.0; found toolchain ' + target.GOVERSION + ', module ' + directive + (workspaceDirective === undefined ? '' : ', workspace ' + workspaceDirective) + '. Upgrade explicitly before building. ' + guidance)
+  }
+  try {
+    const listed = await executeReadOnlyGo(['list', '-mod=' + context.mode, '-f', '{{if .Module}}{{.Module.Path}} {{.Module.Version}}{{if .Module.Replace}} replaced{{end}}{{end}}', ...ipcWindowsDependencies.map(entry => entry.package)], hostModule, context, { timeout: 100000 })
+    const lines = listed.stdout.trim().split(/\r?\n/)
+    for (const entry of ipcWindowsDependencies) {
+      const module = 'module' in entry ? entry.module : entry.package
+      if (!lines.includes(module + ' ' + entry.version)) throw new Error('Expected resolved dependency ' + module + '@' + entry.version)
+    }
+  } catch (error) {
+    throw new Error('Windows IPC dependency preflight failed in ' + JSON.stringify(hostModule) + ' (' + context.mode + ' mode); requires ' + required + '. ' + guidance + ' Diagnostic: ' + (error instanceof Error ? error.message : String(error)), { cause: error })
+  }
+  return ipcWindowsDependencies.map(entry => ({ package: entry.package, function: '' }))
 }
 
 /** Keep Go's explicit/automatic vendor selection without allowing module writes. */

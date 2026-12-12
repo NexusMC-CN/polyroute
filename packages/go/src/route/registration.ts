@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { deriveRegisteredGoRouteId, HTTP_METHODS, validateRouteSet, type HttpMethod, type RuntimeRoute } from '@nexusmc/polyroute-core'
 import { inspectGatewayMiddleware } from '../gateway/middleware.js'
-import { resolveGoBuildContext } from '../gateway/module.js'
+import { executeReadOnlyGo, resolveGoBuildContext } from '../gateway/module.js'
 import { createGoBuildId, prepareGoStagingDirectory } from '../package/staging.js'
 import { isGoImportPath, removeGeneratedDirectories } from '../package/map.js'
 
@@ -67,7 +67,7 @@ export async function discoverGoRoutes(projectRoot: string, registrations: reado
     await writeFile(join(directory, 'main.go'), 'package main\nimport("encoding/json";"net/http";"os")\nvar handlerRegistry=map[string]http.HandlerFunc{}\nfunc main(){ routes,err:=collectRegisteredRoutes();if err!=nil {panic(err)}; metadata:=[]registrationMetadata{};for _,r:=range routes{metadata=append(metadata,r.registrationMetadata)}; data,err:=json.Marshal(metadata);if err!=nil{panic(err)};if err=os.WriteFile(os.Args[1],data,0600);err!=nil{panic(err)} }\n')
     const binary = join(staging, process.platform === 'win32' ? 'discover.exe' : 'discover')
     const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: before.context.flags }
-    await execute('go', ['build', '-mod=' + before.context.mode, '-trimpath', '-buildvcs=false', '-o', binary, './' + relative(before.host, directory).split(sep).join('/')], { cwd: before.host, env, windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 })
+    await executeReadOnlyGo(['build', '-mod=' + before.context.mode, '-trimpath', '-buildvcs=false', '-o', binary, './' + relative(before.host, directory).split(sep).join('/')], before.host, before.context, { timeout: 120000, maxBuffer: 4 * 1024 * 1024 })
     const catalogFile = join(staging, 'catalog.json')
     await execute(binary, [catalogFile], { cwd: before.host, env, windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024 })
     const raw: unknown = JSON.parse(await readFile(catalogFile, 'utf8'))

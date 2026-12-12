@@ -16,7 +16,3 @@ var compiledRoutes = map[string]compiledRoute{
 var gatewayMiddleware = []func(http.Handler) http.Handler{
 	// @@MIDDLEWARE@@
 }
-
-var compiledBridgeRoutes = []bridgeRoute{
-	// @@BRIDGE@@
-}

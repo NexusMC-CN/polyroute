@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type gatewayBoundaryKey struct{}
@@ -16,6 +19,84 @@ type gatewayBoundary struct {
 	query      string
 	host       string
 	forceQuery bool
+}
+
+type gatewayLifetimeKey struct{}
+
+// The ordinary request budget bounds response startup. Only a successfully
+// flushed SSE response or a connection hijack promotes it to a long connection.
+// Its parent remains the incoming request, so client cancellation still wins.
+type gatewayLifetime struct {
+	context.Context
+	mu        sync.Mutex
+	timer     *time.Timer
+	streaming bool
+	expired   bool
+}
+
+func (l *gatewayLifetime) Value(key any) any {
+	if _, ok := key.(gatewayLifetimeKey); ok {
+		return l
+	}
+	return l.Context.Value(key)
+}
+
+func (l *gatewayLifetime) Err() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.expired {
+		return context.DeadlineExceeded
+	}
+	return l.Context.Err()
+}
+
+func gatewayRequestContext(r *http.Request) (context.Context, context.CancelFunc) {
+	if _, ok := r.Context().Value(gatewayLifetimeKey{}).(*gatewayLifetime); ok {
+		return r.Context(), func() {}
+	}
+	ctx, cancel := context.WithCancelCause(r.Context())
+	// A response-start budget is not a fixed Context deadline: advertising an
+	// earlier deadline would make context.WithTimeout skip its own timer, then
+	// lose the application's bound after a stream is promoted. Parent/application
+	// deadlines remain native and are never extended by this policy.
+	lifetime := &gatewayLifetime{Context: ctx}
+	lifetime.timer = time.AfterFunc(requestTimeout, func() {
+		lifetime.mu.Lock()
+		defer lifetime.mu.Unlock()
+		if !lifetime.streaming && lifetime.Context.Err() == nil {
+			lifetime.expired = true
+			cancel(context.DeadlineExceeded)
+		}
+	})
+	return lifetime, func() { lifetime.timer.Stop(); cancel(context.Canceled) }
+}
+
+func promoteGatewayConnection(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	if lifetime, ok := ctx.Value(gatewayLifetimeKey{}).(*gatewayLifetime); ok {
+		lifetime.mu.Lock()
+		defer lifetime.mu.Unlock()
+		if lifetime.Context.Err() == nil {
+			lifetime.streaming = true
+			lifetime.timer.Stop()
+		}
+	}
+}
+
+func promoteGatewayStream(ctx context.Context, status int, headers http.Header) {
+	if status == http.StatusSwitchingProtocols {
+		promoteGatewayConnection(ctx)
+		return
+	}
+	if status < 200 || status >= 300 {
+		return
+	}
+	mediaType, _, _ := mime.ParseMediaType(headers.Get("Content-Type"))
+	if strings.EqualFold(mediaType, "text/event-stream") {
+		promoteGatewayConnection(ctx)
+	}
 }
 
 func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
@@ -50,7 +131,9 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 			http.Error(w, "invalid request path", http.StatusBadRequest)
 			return
 		}
-		out := filterPublicResponse(w)
+		ctx, cancel := gatewayRequestContext(r)
+		defer cancel()
+		out := filterPublicResponse(w, ctx)
 		defer stripPrivateHeaders(out.Header())
 		stripPrivateHeaders(r.Header)
 		if r.ContentLength > maxRequestBody {
@@ -60,8 +143,6 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 		if r.Body != nil && r.Body != http.NoBody {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-		defer cancel()
 		boundary := gatewayBoundary{current, r.URL.RawQuery, r.Host, r.URL.ForceQuery}
 		chain.ServeHTTP(out, r.WithContext(context.WithValue(ctx, gatewayBoundaryKey{}, boundary)))
 	})
@@ -120,23 +201,34 @@ func stripPrivateHeaders(headers http.Header) {
 	}
 }
 
-type publicResponseWriter struct{ http.ResponseWriter }
+type publicResponseWriter struct {
+	http.ResponseWriter
+	ctx    context.Context
+	status int
+}
 
 func (w *publicResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *publicResponseWriter) WriteHeader(status int) {
 	stripPrivateHeaders(w.Header())
+	if w.status == 0 && (status >= 200 || status == http.StatusSwitchingProtocols) {
+		w.status = status
+	}
 	w.ResponseWriter.WriteHeader(status)
 }
-func (w *publicResponseWriter) Write(body []byte) (int, error) {
+func (w *publicResponseWriter) beforeWrite() {
 	stripPrivateHeaders(w.Header())
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+}
+func (w *publicResponseWriter) Write(body []byte) (int, error) {
+	w.beforeWrite()
 	return w.ResponseWriter.Write(body)
 }
 func (w *publicResponseWriter) WriteString(body string) (int, error) { return w.Write([]byte(body)) }
 func (w *publicResponseWriter) ReadFrom(body io.Reader) (int64, error) {
-	stripPrivateHeaders(w.Header())
-	if reader, ok := w.ResponseWriter.(io.ReaderFrom); ok {
-		return reader.ReadFrom(body)
-	}
+	// Wait for actual writes before promoting SSE. A ReaderFrom can otherwise
+	// block on its first read after disabling the response-start budget.
 	return io.Copy(struct{ io.Writer }{w}, body)
 }
 
@@ -151,30 +243,61 @@ func (w publicResponseCapabilities) Flush() {
 	_ = w.FlushError()
 }
 func (w publicResponseCapabilities) FlushError() error {
-	stripPrivateHeaders(w.Header())
-	return http.NewResponseController(w.ResponseWriter).Flush()
+	w.beforeWrite()
+	if err := http.NewResponseController(w.ResponseWriter).Flush(); err != nil {
+		return err
+	}
+	promoteGatewayStream(w.ctx, w.status, w.Header())
+	return nil
 }
 func (w publicResponseCapabilities) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	stripPrivateHeaders(w.Header())
-	return w.ResponseWriter.(http.Hijacker).Hijack()
+	conn, buffered, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil {
+		promoteGatewayConnection(w.ctx)
+	}
+	return conn, buffered, err
 }
 func (w publicResponseCapabilities) Push(target string, options *http.PushOptions) error {
-	return w.ResponseWriter.(http.Pusher).Push(target, options)
+	for out := w.ResponseWriter; out != nil; {
+		if pusher, ok := out.(http.Pusher); ok {
+			return pusher.Push(target, options)
+		}
+		unwrapper, ok := out.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			break
+		}
+		out = unwrapper.Unwrap()
+	}
+	return http.ErrNotSupported
 }
 
 // Expose optional interfaces only when the underlying writer supports them.
-func filterPublicResponse(out http.ResponseWriter) http.ResponseWriter {
-	w := &publicResponseWriter{out}
+func filterPublicResponse(out http.ResponseWriter, contexts ...context.Context) http.ResponseWriter {
+	w := &publicResponseWriter{ResponseWriter: out}
+	if len(contexts) > 0 {
+		w.ctx = contexts[0]
+	}
 	capabilities := publicResponseCapabilities{w}
 	flags := 0
-	if _, ok := out.(http.Flusher); ok {
-		flags |= 1
-	}
-	if _, ok := out.(http.Hijacker); ok {
-		flags |= 2
-	}
-	if _, ok := out.(http.Pusher); ok {
-		flags |= 4
+	for current := out; current != nil; {
+		if _, ok := current.(http.Flusher); ok {
+			flags |= 1
+		}
+		if _, ok := current.(interface{ FlushError() error }); ok {
+			flags |= 1
+		}
+		if _, ok := current.(http.Hijacker); ok {
+			flags |= 2
+		}
+		if _, ok := current.(http.Pusher); ok {
+			flags |= 4
+		}
+		unwrapper, ok := current.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			break
+		}
+		current = unwrapper.Unwrap()
 	}
 	switch flags {
 	case 1:

@@ -52,35 +52,36 @@ try {
     await cp(join(project, 'node_modules/@nexusmc/polyroute-rescript/bindings', name), join(project, 'src', name))
   }
   await writeFile(join(project, 'internal/pricing/pricing.go'), [
-    'package pricing', 'import ("net/http"; "encoding/json")',
-    'func Quote(w http.ResponseWriter,r *http.Request) { w.Header().Set("Content-Type","application/json"); json.NewEncoder(w).Encode(map[string]string{"amount":"9223372036854775807","at":"2026-12-12T12:00:00+08:00"}) }',
+    'package pricing', 'import ("context"; "net/http"; "encoding/json")',
+    'func Quote(_ context.Context,_ []byte) ([]byte,error) { return json.Marshal(map[string]string{"amount":"9223372036854775807","at":"2026-12-12T12:00:00+08:00"}) }',
+    'func QuoteHTTP(w http.ResponseWriter,r *http.Request) { body,err:=Quote(r.Context(),nil); if err!=nil {http.Error(w,"failed",500);return}; w.Header().Set("Content-Type","application/json"); _,_=w.Write(body) }',
     'type Registrar interface { Handle(string,string,http.Handler) }',
-    'func RegisterRoutes(r Registrar) { r.Handle("GET","/nativequote",http.HandlerFunc(Quote)) }',
+    'func RegisterRoutes(r Registrar) { r.Handle("GET","/nativequote",http.HandlerFunc(QuoteHTTP)) }',
   ].join('\n'))
   await writeFile(join(project, 'src/routes/tsquote/route.ts'), [
     'import type { Handler } from "@nexusmc/polyroute"',
-    'export const GET: Handler = async (request) => { if (!request.server.polyrouteGo) throw new Error("Missing Go bridge"); return (await request.server.polyrouteGo.request({method:"GET",path:"/quote"})).json() }',
+    'export const GET: Handler = async (request) => { if (!request.server.polyrouteGo) throw new Error("Missing Go bridge"); return request.server.polyrouteGo.callJson("pricing.quote",{}) }',
   ].join('\n'))
   await writeFile(join(project, 'src/routes/resquote/route_BridgeRoute.res'), [
+    '@val @scope("JSON") external parseJson: string => JSON.t = "parse"',
     'let get = async (request: PolyRoute.request<unit, unit, unit>, reply: PolyRoute.reply) => {',
     '  switch request->PolyRouteGo.server->PolyRouteGo.client {',
     '  | None => PolyRoute.send(reply, "missing Go bridge")',
     '  | Some(go) =>',
-    '    let response = await go->PolyRouteGo.request({method: "GET", path: "/quote"})',
-    '    let value = await response->PolyRouteGo.json',
+    '    let value = await go->PolyRouteGo.callJson("pricing.quote", parseJson("{}"))',
     '    PolyRoute.send(reply, value)',
     '  }',
     '}',
   ].join('\n'))
   await writeFile(join(project, 'plugin.mjs'), [
     'export default async function(app) {',
-    ' const initial = await (await app.polyrouteGo.request({method:"GET",path:"/quote"})).json()',
+    ' const initial = await app.polyrouteGo.callJson("pricing.quote",{})',
     ' app.get("/pluginquote",async()=>initial)',
     '}',
   ].join('\n'))
   await writeFile(join(project, 'polyroute.config.ts'), 'export default ' + JSON.stringify({
     routing: { go: [{ package: 'example.com/my-app/internal/pricing', function: 'RegisterRoutes' }] },
-    gateway: { bridge: { routes: [{ method: 'GET', path: '/quote', package: 'example.com/my-app/internal/pricing', function: 'Quote' }] } },
+    gateway: { bridge: { operations: [{ operation: 'pricing.quote', mode: 'json', package: 'example.com/my-app/internal/pricing', function: 'Quote' }] } },
     plugins: [{ name: 'local', module: './plugin.mjs' },
       { name: 'static', module: '@fastify/static', options: { root: 'public', prefix: '/assets/' }, includes: { root: 'public' } }],
   }))

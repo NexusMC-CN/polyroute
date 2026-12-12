@@ -28,6 +28,7 @@ func serveGatewayBootstrap(initial *runtimeState, buildRoot, controlAddr, contro
 	if err != nil {
 		fatal(err)
 	}
+	defer closeBridge()
 	var current atomic.Pointer[runtimeState]
 	current.Store(initial)
 	control := controlGateway(&current, controlToken, buildRoot)

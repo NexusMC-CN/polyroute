@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -15,14 +16,15 @@ it('calls Go during plugin initialization and preserves Node-only, Go, failure, 
     await mkdir(join(root, 'src/routes'), { recursive: true })
     await mkdir(join(root, 'internal/pricing'), { recursive: true })
     await writeFile(join(root, 'package.json'), '{"type":"module","name":"bridge-app"}')
-    await writeFile(join(root, 'go.mod'), 'module example.com/bridgeapp\n\ngo 1.26.0\n')
-    const source = (value: string) => 'package pricing\nimport ("net/http"; "encoding/json")\nfunc Quote(w http.ResponseWriter,r *http.Request) { w.Header().Set("Content-Type","application/json"); json.NewEncoder(w).Encode(map[string]string{"go":"' + value + '"}) }\n'
+    await writeFile(join(root, 'go.mod'), 'module example.com/bridgeapp\n\ngo 1.26.0\n\nrequire (\n github.com/Microsoft/go-winio v0.6.4\n golang.org/x/sys v0.49.0\n)\n')
+    await cp(fileURLToPath(new URL('../../../../fixtures/bridge-ipc/go.sum', import.meta.url)), join(root, 'go.sum'))
+    const source = (value: string) => 'package pricing\nimport ("context"; "encoding/json")\nfunc Quote(_ context.Context,_ []byte) ([]byte,error) { return json.Marshal(map[string]string{"go":"' + value + '"}) }\n'
     const pricing = join(root, 'internal/pricing/pricing.go')
     await writeFile(pricing, source('v1'))
-    const plugin = (value: string) => 'export default async function(app) { const bridge = app.polyrouteGo; const initial = await (await bridge.request({method:"POST",path:"/quote",json:{}})).json(); app.get("/pluginquote",async()=>({...initial,node:"' + value + '"})); app.get("/livequote", async()=> (await bridge.request({method:"POST",path:"/quote",json:{}})).json()) }'
+    const plugin = (value: string) => 'export default async function(app) { const bridge = app.polyrouteGo; const initial = await bridge.callJson("pricing.quote",{}); app.get("/pluginquote",async()=>({...initial,node:"' + value + '"})); app.get("/livequote", async()=>bridge.callJson("pricing.quote",{})) }'
     await writeFile(join(root, 'plugin.mjs'), plugin('v1'))
-    await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { bridge: { routes: [
-      { method: 'POST', path: '/quote', package: 'example.com/bridgeapp/internal/pricing', function: 'Quote' },
+    await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ gateway: { bridge: { operations: [
+      { operation: 'pricing.quote', mode: 'json', package: 'example.com/bridgeapp/internal/pricing', function: 'Quote' },
     ] } }, plugins: [{ name: 'local', module: './plugin.mjs', routes: [
       { id: 'quote', path: '/pluginquote', methods: ['GET'] }, { id: 'live', path: '/livequote', methods: ['GET'] },
     ] }] }))
