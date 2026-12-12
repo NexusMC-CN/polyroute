@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { access, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -63,7 +63,7 @@ async function npmCli(): Promise<string> {
 
 /** Installs the standalone application and builds only inside its disposable copy. */
 export async function prepareFixture(): Promise<PreparedFixture> {
-  const directory = await mkdtemp(join(tmpdir(), 'polyroute-ipc-app-'))
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'polyroute-ipc-app-')))
   const servers = new Set<FixtureServer>()
   try {
     await cp(fixtureDirectory, directory, { recursive: true, filter: path => !path.includes('node_modules') })

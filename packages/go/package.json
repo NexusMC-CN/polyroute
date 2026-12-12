@@ -12,6 +12,9 @@
       "import": "./dist/index.js"
     }
   },
+  "dependencies": {
+    "@nexusmc/polyroute-core": "workspace:*"
+  },
   "scripts": {
     "build": "tsc -b",
     "test": "vitest run --config ../../vitest.config.ts",

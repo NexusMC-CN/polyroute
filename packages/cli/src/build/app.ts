@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { scanRoutes, toBuildDescriptors, type GoBuildPackage } from '@nexusmc/polyroute-autoload'
+import { toBuildDescriptors, type GoBuildPackage } from '@nexusmc/polyroute-autoload'
 import { deriveGenerationId, deriveNodeArtifactId, parseManifest, validateRouteSet, type RuntimeRoute } from '@nexusmc/polyroute-core'
 import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayGoRoute } from '@nexusmc/polyroute-go'
 import { buildTypeScript } from '@nexusmc/polyroute-typescript'
@@ -14,6 +14,7 @@ import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import { collectPluginResources } from './plugins.js'
 import { projectPath, readOptionalFile, type PolyRouteConfig } from '../config/index.js'
 import { discoverGeneration, type DiscoverNode } from './discovery.js'
+import { catalogPath, readRegistrationCatalog, registrationCatalog, routingConfig, scanConfiguredRoutes } from './routing.js'
 
 const gatewayFilename = process.platform === 'win32' ? 'gateway.exe' : 'gateway'
 const lockfiles = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb']
@@ -98,7 +99,8 @@ export async function buildInputFingerprints(
   generation: StagedGeneration,
   goToolchainVersion: string,
 ): Promise<{ node: string; gateway: string }> {
-  const routes = await scanRoutes({ projectRoot: root, namespace: config.namespace, routesDir: config.routesDir, routeParams: config.routeParams })
+  const routes = await scanConfiguredRoutes(root, config)
+  const registered = await readRegistrationCatalog(generation.directory)
   const pluginResources = await collectPluginResources(root, config.plugins)
   const goRoutes: GatewayGoRoute[] = routes.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
     id: route.id, sourcePath: route.source, path: route.path, method,
@@ -108,6 +110,8 @@ export async function buildInputFingerprints(
     gateway: config.gateway,
     goModuleDir: config.goModuleDir === '.' ? undefined : config.goModuleDir,
     goToolchainVersion,
+    registrations: routingConfig(config).go,
+    registeredRoutes: registered?.routes ?? [],
   })
   const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node' && 'entry' in route).map((route) => route.entry)
   const generated = new Set((generation.generatedNodeFiles ?? nodeEntries).map(pathKey))
@@ -144,10 +148,12 @@ export async function buildApp(
   discover?: DiscoverNode,
 ): Promise<{ candidate: GenerationCandidate; reusedGateway: boolean }> {
   const { namespace, routesDir, tsconfig, rescriptConfig } = config
-  const discovered = await scanRoutes({ projectRoot: root, namespace, routesDir, routeParams: config.routeParams })
+  const discovered = await scanConfiguredRoutes(root, config)
+  const registered = await registrationCatalog(root, config, scratch, reuseGateway)
   const pluginResources = await collectPluginResources(root, config.plugins)
   const pluginRoutes = manifestPluginRoutes(config.plugins)
   const ownership = validateRouteSet([
+    ...registered.routes.map(route => ({ ...route, methods: [route.method] })),
     ...discovered.flatMap((route) => route.methods.map((method) => ({
       id: route.id, path: route.path, methods: [method], source: route.source,
       runtime: route.language === 'go' ? 'go' as const : 'node' as const,
@@ -168,6 +174,8 @@ export async function buildApp(
     handlerKey: createGoHandlerKey(route.id, method),
   })))
   const goOptions = {
+    registrations: routingConfig(config).go,
+    registeredRoutes: registered.routes,
     gateway: config.gateway,
     goToolchainVersion,
     goModuleDir: config.goModuleDir === '.' ? undefined : config.goModuleDir,
@@ -247,6 +255,7 @@ export async function buildApp(
     const { id, source, path, method, language, runtime, handlerKey } = route
     return { id, source, path, method, language, runtime, handlerKey }
   })
+  routes.push(...registered.routes)
   // Plugin routes share the same immutable Manifest and Node generation as compiled handlers.
   if (!reuseNode) routes.push(...pluginRoutes)
   // Route metadata can change while the compiled Go registry remains compatible.
@@ -254,6 +263,9 @@ export async function buildApp(
   if (reusable) routes.push(...goRoutes.map(({ id, path, sourcePath, method, handlerKey }): RuntimeRoute => ({
     id, path, source: sourcePath, method: method as RuntimeRoute['method'], handlerKey, language: 'go', runtime: 'go',
   })))
+  // Gateway reuse assembles file/native routes in a different order. The same
+  // generation identity must always persist exactly the same Manifest array.
+  routes.sort((a, b) => a.id.localeCompare(b.id, 'en') || a.method.localeCompare(b.method, 'en'))
   const generation = { gatewayArtifactId, goRegistryId, nodeArtifactId, routes }
   const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId(generation), ...generation })
   if (!gatewayExecutable) throw new Error('Gateway executable is missing')
@@ -265,14 +277,14 @@ export async function buildApp(
   }
   if (reuseNode && reuseGateway) {
     const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; gatewayExecutablePath?: string }
-    nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath).map((destinationPath) => ({
+    nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath && path !== catalogPath).map((destinationPath) => ({
       sourcePath: join(reuseGateway.directory, ...destinationPath.split('/')),
       destinationPath,
     }))
   }
   const candidate: GenerationCandidate = {
     generatedNodeFiles, nodeInputFiles, manifest,
-    files: [...nodeFiles, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
+    files: [...nodeFiles, { sourcePath: join(scratch, catalogPath), destinationPath: catalogPath }, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
     gatewayExecutablePath: gatewayFilename,
   }
   let completed = candidate
