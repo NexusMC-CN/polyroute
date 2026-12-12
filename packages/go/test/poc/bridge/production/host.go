@@ -1,0 +1,79 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+func main() {
+	token := os.Getenv("POLYROUTE_IPC_TEST_TOKEN")
+	_ = os.Unsetenv("POLYROUTE_IPC_TEST_TOKEN")
+	gate := make(chan struct{})
+	orderGate := make(chan struct{})
+	var gateOnce, orderOnce sync.Once
+	var blocked, ordered atomic.Int64
+	release := func() { gateOnce.Do(func() { close(gate) }) }
+	releaseOrder := func() { orderOnce.Do(func() { close(orderGate) }) }
+	echo := func(_ context.Context, input []byte) ([]byte, error) { return input, nil }
+	operations := map[string]ipcOperation{
+		"echo.bytes": {Mode: 1, Handler: echo}, "echo.json": {Mode: 0, Handler: echo},
+		"panic.bytes":   {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) { panic("secret internal stack") }},
+		"failure.bytes": {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) { return nil, errors.New("secret internal failure") }},
+		"input.bytes":   {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) { return nil, ipcErrInput }},
+		"bad.json":      {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) { return []byte("{"), nil }},
+		"large.bytes":   {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) { return make([]byte, 1048577), nil }},
+		"ignore.bytes": {Mode: 1, Handler: func(_ context.Context, input []byte) ([]byte, error) {
+			blocked.Add(1)
+			defer blocked.Add(-1)
+			<-gate
+			return input, nil
+		}},
+		"order.bytes": {Mode: 1, Handler: func(_ context.Context, input []byte) ([]byte, error) {
+			ordered.Add(1)
+			<-orderGate
+			time.Sleep(time.Duration(63-int(input[0])) * 3 * time.Millisecond)
+			return input, nil
+		}},
+		"delay.bytes": {Mode: 1, Handler: func(ctx context.Context, input []byte) ([]byte, error) {
+			select {
+			case <-time.After(time.Duration(input[0]) * time.Millisecond):
+				return input, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}},
+	}
+	server, err := startIPCServer(token, "production-gateway", operations)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	output := json.NewEncoder(os.Stdout)
+	_ = output.Encode(map[string]any{"path": server.Path, "gatewayArtifactId": "production-gateway"})
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		switch scanner.Text() {
+		case "stats":
+			server.mu.Lock()
+			connections := len(server.connections)
+			server.mu.Unlock()
+			_ = output.Encode(map[string]any{"blocked": blocked.Load(), "ordered": ordered.Load(), "connections": connections, "executions": len(ipcExecutions), "requests": len(ipcRequests)})
+		case "release":
+			release()
+			_ = output.Encode(map[string]bool{"released": true})
+		case "order":
+			releaseOrder()
+			_ = output.Encode(map[string]bool{"released": true})
+		}
+	}
+	release()
+	releaseOrder()
+	server.Close()
+}
