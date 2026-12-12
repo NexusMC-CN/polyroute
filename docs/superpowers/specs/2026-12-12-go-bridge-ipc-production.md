@@ -1,6 +1,6 @@
 # Go Bridge 阶段 B：生产协议与客户端设计
 
-**状态：** 后续开发规格；本文件不表示生产运行时已经迁移。阶段 A 的实测数据和审查结果见[PoC 结果](2026-12-12-go-bridge-ipc-poc-results.md)。
+**状态：** 阶段 B 的内部模块已实现，见[实现与验证结果](2026-12-12-go-bridge-ipc-production-results.md)；生产运行时尚未迁移，正式切换按[阶段 C 计划](../plans/2026-12-12-go-bridge-ipc-runtime-migration.md)进行。阶段 A 的实测数据和审查结果见[PoC 结果](2026-12-12-go-bridge-ipc-poc-results.md)。
 
 ## 边界与用户体验
 
@@ -48,6 +48,8 @@ PoC 把 Promise pending、写预算和请求状态放在一起。生产客户端
 bytes 在 callBytes 返回 Promise 之前快照调用时的真实视图范围。使用内建 typed-array 内存复制，不调用输入的迭代器、slice、species 或自定义 getter；拒绝 Proxy、SharedArrayBuffer、已分离或不稳定的 backing storage。快照前按内建 byteLength 预留容量，失败归还；返回值拥有独立存储。没有零复制承诺。
 
 JSON 在入队前同步执行有界 plain-data 校验并编码；不保留可被调用方修改的原对象。拒绝循环、getter、Proxy、toJSON、稀疏数组、undefined、BigInt、非有限值和非安全整数；深度最多 128、节点最多 100000、payload 上限不变。小数遵循 JS number；不声称能恢复在 JSON.parse 前已经损失的精度。接近内存上限时先用保守预算拒绝，避免过载期间重复分配大字符串。
+
+Go JSON 输入和业务输出也校验相同的值域、深度和节点限制；非法输入返回 input，非法业务结果返回 business/RESULT，不能让一次业务结果损坏其他调用的连接。接收方的 1 MiB payload 限制按实际 wire 字节计算，域检查不通过重新编码后的长度拒绝原本合法的安全数值数组。
 
 每连接 Go 请求表最多 64，进程总请求最多 128，业务执行最多 64，连接最多 8（包括未认证连接）。不为拒绝的请求启动 goroutine。执行信用在 handler 真正退出时释放。响应 writer 只有一个，预算最多 8 MiB；保留 handler 输出、当前编码帧和排队帧会有额外有界内存，不能把该预算宣传为整个进程内存上限。
 
