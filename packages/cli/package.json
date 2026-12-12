@@ -30,5 +30,17 @@
     "@nexusmc/polyroute-typescript": "workspace:*",
     "acorn": "8.15.0",
     "es-module-lexer": "2.3.2"
+  },
+  "devDependencies": {
+    "@fastify/autoload": "6.3.1",
+    "@fastify/cookie": "11.1.5",
+    "@fastify/cors": "11.4.3",
+    "@fastify/formbody": "8.0.2",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/jwt": "10.2.9",
+    "@fastify/multipart": "9.4.0",
+    "@fastify/static": "8.3.0",
+    "@fastify/swagger": "9.10.0",
+    "@fastify/swagger-ui": "5.2.6"
   }
 }
