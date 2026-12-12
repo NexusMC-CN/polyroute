@@ -1,6 +1,6 @@
 # Go Bridge 阶段 C、公开流与 Go 依赖验收结果
 
-日期：2026-12-12。工作树：`E:/CodexTrees/polyroute-ipc-production-20261212/polyroute`；分支 `codex/ipc-runtime-streaming-20261212`；阶段 C 功能提交 `a8878c749b827a9788815e5dfdfa3161065e4a38`，Supervisor ACK 超时回归补充提交 `9e8371db863c052371f56b624e302d2c40418389`，基线阶段 B `0b487288b3ec576b58efdbb50f62c8bd7700a984`。
+日期：2026-12-12。工作树：`E:/CodexTrees/polyroute-ipc-production-20261212/polyroute`；分支 `codex/ipc-runtime-streaming-20261212`；阶段 C 功能提交 `a8878c749b827a9788815e5dfdfa3161065e4a38`，Supervisor ACK 超时回归提交 `9e8371db863c052371f56b624e302d2c40418389`，最终抽样前的文档快照提交 `9e42dce519af9af2dcf8452bf45876605e76bad5`，基线阶段 B `0b487288b3ec576b58efdbb50f62c8bd7700a984`。
 
 本记录适用于本机 Windows x64 的生产 Gateway、CLI、Node/ReScript facade 和 Go operation 路径；不会把未运行的平台验收写成通过。WebSocket/SSE 依用户确认仅覆盖公开路由；Bridge 保持 unary JSON/bytes。
 
@@ -30,7 +30,7 @@
 | `pnpm verify:install` | 十个真实 tarball 在 workspace 外安装成功；TypeScript、ReScript、Go 与 Fastify 插件均运行，通过私有 Bridge 调用 Go。文件路由、原生 Go 注册、Node-only 更新和 rollback 通过。 |
 | `git diff --check` | 提交前无空白错误；Git 只提示 LF/CRLF 将转换。 |
 
-独立集成审查先发现 Go SSE `WriteHeader(200)` 会在响应尚未到达客户端时解除请求启动时限。新增真实 Go 回归复现显式及隐式 buffered SSE，以及 flush 失败；随后只在 `ResponseController.Flush` 成功后晋升 SSE。回归和公开流套件通过。第二次只读复核确认没有剩余 P1/P2；评审未执行测试或修改文件。
+独立集成审查先发现 Go SSE `WriteHeader(200)` 会在响应尚未到达客户端时解除请求启动时限。新增真实 Go 回归复现显式及隐式 buffered SSE，以及 flush 失败；随后只在 `ResponseController.Flush` 成功后晋升 SSE。回归和公开流套件通过。第二次只读复核确认没有剩余 P1/P2；评审未执行测试或修改文件。 Supervisor rebind 新增匹配 requestId ACK 与 ACK 丢失超时回归；陈旧 ACK 被忽略，20 秒未收到 ACK 时旧 Gateway 关联保留。新测试先按预期失败，修复后通过。
 
 Supervisor 的 request/ACK 相关性也增加了真实消息边界测试：过期 requestId 的 ACK 被忽略；ACK 永不返回时，20 秒 startup 窗口到期并保留旧 Gateway 关联。新增测试先按预期失败，再抽出同一 Supervisor 操作供集成和测试使用；超时/匹配成功两种场景通过。
 
@@ -41,27 +41,27 @@ Supervisor 的 request/ACK 相关性也增加了真实消息边界测试：过�
 冻结源码后、没有测试/构建并行运行时执行：
 
 ~~~sh
-node scripts/bridge/production.mjs --output=.codex/bridge-stage-c-production.json --duration-ms=1000 --warmup-ms=250 --trials=3 --concurrencies=16,64
+node scripts/bridge/production.mjs --output=.codex/bridge-stage-c-production.json --duration-ms=1000 --warmup-ms=1000 --trials=3 --concurrencies=16,64
 ~~~
 
-[首次机器报告](../benchmarks/2026-12-12-bridge-stage-c-production.windows.json)记录 36/36 行完成，source commit 为 `a8878c749b827a9788815e5dfdfa3161065e4a38`，开始时工作树为空。此份抽样先于 ACK 超时测试补充提交；最终代码还会重新采样。36 组共 221,574 次成功、0 次错误。工作负载是 256 B 小消息、524,288 B 大消息、约 8:1 混合；两种 JSON/bytes 模式，逻辑并发 16/64，各三轮。计时包含 admission wait 和 drain，吞吐只计成功；JSON 会解析返回值，bytes 则回传相同 JSON 表示的原始字节。
+最终机器报告位于[阶段 C benchmark JSON](../benchmarks/2026-12-12-bridge-stage-c-production.windows.json)，source commit 是 `9e42dce519af9af2dcf8452bf45876605e76bad5`，36/36 组完成，开始时工作树为空。共 636,443 次成功、0 次错误。负载为 256 B 小消息、524,288 B 大消息、约 8:1 混合；JSON/bytes 两种模式，并发 16/64，各三轮。吞吐包含 admission wait 和 drain，只计成功。JSON 会解析返回值，bytes 回传相同 JSON 表示的字节。
 
 | mode | workload | 并发 | 成功 req/s（三轮中位） | P99 ms（三轮中位） | 排队 P99 ms（三轮中位） |
 | --- | --- | ---: | ---: | ---: | ---: |
-| bytes | small | 16 | 13,380 | 2.36 | 0.07 |
-| bytes | small | 64 | 14,271 | 7.93 | 0.10 |
-| bytes | large | 16 | 755 | 34.70 | 12.38 |
-| bytes | large | 64 | 793 | 107.60 | 88.73 |
-| bytes | mixed | 16 | 5,002 | 8.10 | 0.27 |
-| bytes | mixed | 64 | 5,205 | 23.90 | 0.27 |
-| json | small | 16 | 14,034 | 2.50 | 0.08 |
-| json | small | 64 | 16,833 | 8.25 | 0.11 |
-| json | large | 16 | 212 | 87.96 | 28.23 |
-| json | large | 64 | 233 | 290.39 | 230.37 |
-| json | mixed | 16 | 1,642 | 22.96 | 1.92 |
-| json | mixed | 64 | 1,497 | 60.15 | 7.43 |
+| bytes | small | 16 | 50,563 | 0.83 | 0.03 |
+| bytes | small | 64 | 48,344 | 3.43 | 0.03 |
+| bytes | large | 16 | 1,145 | 25.83 | 5.78 |
+| bytes | large | 64 | 1,175 | 67.97 | 57.82 |
+| bytes | mixed | 16 | 7,761 | 10.24 | 0.17 |
+| bytes | mixed | 64 | 8,259 | 17.84 | 0.12 |
+| json | small | 16 | 42,311 | 1.01 | 0.04 |
+| json | small | 64 | 47,877 | 3.70 | 0.05 |
+| json | large | 16 | 240 | 73.53 | 18.28 |
+| json | large | 64 | 238 | 280.73 | 223.89 |
+| json | mixed | 16 | 1,967 | 18.71 | 1.40 |
+| json | mixed | 64 | 2,036 | 41.58 | 4.04 |
 
-机器负载未固定。相同机器上阶段 B 报告记录了更高的小消息吞吐；按 B 的结果文件对照，bytes/JSON 小消息的三轮中位吞吐约为 41.7k–47.9k req/s，阶段 C 为 13.4k–16.8k。C 大消息 bytes 为 755–793 req/s，JSON 为 212–233。这个短时结果提示需要单独做性能分析；由于两次来自不同源码提交、Go/Node 实现和日期，且不是受控基准，不把差值归因于某一代码路径，也不作倍数保证。阶段 C 的主目标是生产接入/正确性，容量上限仍由独立状态机测试保证。
+两个 250 ms 预热试跑的小消息首轮明显偏低，试次在约 10k 与 45k+ req/s 之间；最终报告把预热提高到 1 秒，三轮结果收敛到表中范围。机器负载未锁定，阶段 B/C 使用不同源码提交且预热不同，短时样本不构成受控 A/B 测试；这里不声称性能提升或回归，也不作长期性能保证。容量上限由独立状态机测试保证。
 
 ## 平台边界
 

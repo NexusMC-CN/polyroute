@@ -93,5 +93,5 @@ gateway: {
 | 打包安装 | 新建及已有应用在独立安装目录运行，依赖诊断正确，模块元数据不变 |
 
 - [x] 运行 `pnpm test`、`pnpm typecheck`、`pnpm build`、`pnpm check:structure`、`pnpm verify:packages`、`pnpm verify:install`、`git diff --check`。有 C 编译器的平台另跑 Go race；缺环境就准确记录未运行。
-- [x] 重复 B 的抽样命令，分别报告 admission、排队时延、成功吞吐、错误率；运行时验收不能由性能或独立宿主结果替代。
+- [x] 重复 B 的消息尺寸/并发/负载形状并报告 admission、排队时延、吞吐和错误；两个 250 ms 预热试跑显示首轮差异，最终用 1 秒预热复测，采样边界见结果记录。运行时验收不由性能数据替代。
 - [x] 完成独立规格与质量审查、迁移和平台验证记录后，方可声明 C 完成。GraphQL/Mercurius 的 resolver/loader 真实生态验收属于阶段 D，不在此处宣称完成。未经用户授权不推送、创建 PR 或合并。
