@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { createServer } from 'node:net'
+import { createServer, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -181,4 +181,22 @@ it('rejects a full large-JSON queue before allocating another serialized body', 
     await expect(bridge.callJson('echo.json', value)).rejects.toMatchObject({ kind: 'overload' })
     expect(stringify.mock.calls.some(([input]) => input === value)).toBe(false)
   } finally { stringify.mockRestore(); await Promise.all(pending); await bridge.close() }
+})
+
+it('releases request budget when a valid response arrives before the local write callback', async () => {
+  const bridge = await client(), value = { data: 'x'.repeat(524277) }
+  const original = Socket.prototype.write
+  const spy = vi.spyOn(Socket.prototype, 'write').mockImplementation(function(this: Socket, chunk: any, ...args: any[]) {
+    if (chunk instanceof Uint8Array && chunk[0] === 80 && chunk[1] === 82 && chunk[3] === 3 && typeof args.at(-1) === 'function') {
+      const callback = args.at(-1); args[args.length - 1] = (error: any) => setTimeout(() => callback(error), 100)
+    }
+    return Reflect.apply(original, this, [chunk, ...args])
+  } as any)
+  const calls = Array.from({ length: 15 }, () => bridge.callJson('echo.json', value))
+  try {
+    await calls[0]
+    const next = bridge.callJson('echo.json', value)
+    await expect(next).resolves.toEqual(value)
+    await Promise.all(calls)
+  } finally { spy.mockRestore(); await Promise.allSettled(calls); await bridge.close() }
 })

@@ -12,8 +12,8 @@ export interface BridgeClient {
 export class BridgeError extends Error {
   constructor(readonly kind: string, message: string, readonly code = '') { super(message); this.name = 'BridgeError' }
 }
-interface Pending { mode: number; deadline: number; sent: boolean; resolve(v: any): void; reject(e: Error): void; cleanup(): void }
-interface Queued { id: bigint; mode: number; operation?: string; payload: Uint8Array; cost: number }
+interface Pending { mode: number; deadline: number; sent: boolean; releaseWrite(): void; resolve(v: any): void; reject(e: Error): void; cleanup(): void }
+interface Queued { id: bigint; mode: number; operation?: string; payload: Uint8Array; release(): void }
 const MAX_QUEUED = 8 * 1024 * 1024
 const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
@@ -21,6 +21,11 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
   const opened = await openConnection(connection), socket = opened.socket
   const pending = new Map<bigint, Pending>(), queue: Queued[] = []
   let nextId = 0n, queuedBytes = 0, pumping = false, closed = false
+  function reserve(cost: number): () => void {
+    queuedBytes += cost
+    let held = true
+    return () => { if (held) { held = false; if (!closed) queuedBytes -= cost } }
+  }
   function fail(error: BridgeError) {
     if (closed) return
     closed = true; socket.destroy(); queue.length = 0; queuedBytes = 0
@@ -36,7 +41,7 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
     settle(id, new BridgeError(kind, kind === 'timeout' ? 'Bridge deadline exceeded' : 'Bridge call cancelled'))
     if (!call.sent) return
     if (queuedBytes + 24 > MAX_QUEUED) { fail(new BridgeError('unavailable', 'Cancel queue full')); return }
-    queue.unshift({ id, mode: 0, payload: new Uint8Array(), cost: 24 }); queuedBytes += 24; void pump()
+    queue.unshift({ id, mode: 0, payload: new Uint8Array(), release: reserve(24) }); void pump()
   }
   async function pump() {
     if (pumping || closed) return
@@ -44,9 +49,9 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
     try {
       while (queue.length && !closed) {
         const entry = queue.shift()!, call = pending.get(entry.id)
-        if (entry.operation && !call) { queuedBytes -= entry.cost; continue }
+        if (entry.operation && !call) { entry.release(); continue }
         const remaining = call ? Math.ceil(call.deadline - performance.now()) : 0
-        if (entry.operation && remaining <= 0) { queuedBytes -= entry.cost; cancel(entry.id, 'timeout'); continue }
+        if (entry.operation && remaining <= 0) { entry.release(); cancel(entry.id, 'timeout'); continue }
         const frame: Frame = { kind: entry.operation ? 3 : 6, mode: entry.mode, requestId: entry.id,
           metadata: entry.operation ? { operation: entry.operation, timeoutMs: remaining } : undefined, payload: entry.payload }
         const wire = encodeFrame(frame)
@@ -65,7 +70,7 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
           drained = socket.write(wire, error => { sent = true; finish(error) })
           if (!drained) socket.once('drain', onDrain)
         })
-        queuedBytes -= entry.cost
+        entry.release()
       }
     } catch { fail(new BridgeError('unavailable', 'IPC write failed')) }
     finally { pumping = false }
@@ -76,17 +81,19 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
         if (frame.requestId < 1n || frame.requestId > nextId || ![4, 5].includes(frame.kind)) throw new Error('Unexpected response')
         const call = pending.get(frame.requestId)
         if (!call) continue // a completed cancellation may receive a late result
-        if (frame.mode !== call.mode) throw new Error('Response mode mismatch')
+        if (!call.sent || frame.mode !== call.mode) throw new Error('Response mode or request state mismatch')
         const metadata = frame.metadata
         if (frame.kind === 5) {
           if (!metadata || Object.keys(metadata).sort().join(',') !== 'code,kind,message' || frame.payload.length
             || typeof metadata.code !== 'string' || typeof metadata.message !== 'string'
             || !['input', 'business', 'timeout', 'cancelled', 'overload'].includes(String(metadata.kind))) throw new Error('Invalid error')
+          call.releaseWrite() // A valid response proves the peer received the request.
           settle(frame.requestId, new BridgeError(String(metadata.kind), metadata.message, metadata.code))
         } else {
           if (!metadata || Object.keys(metadata).length) throw new Error('Invalid result metadata')
           const value = frame.mode === 1 ? frame.payload : JSON.parse(text.decode(frame.payload))
           if (frame.mode === 0) assertJson(value)
+          call.releaseWrite()
           settle(frame.requestId, undefined, value)
         }
       }
@@ -118,11 +125,12 @@ export async function connectBridge(connection: BridgeConnection): Promise<Bridg
       if (nextId === 0xffffffffffffffffn) { fail(new BridgeError('protocol', 'Request ID exhausted')); throw new BridgeError('unavailable', 'Request ID exhausted') }
       const id = ++nextId
       return new Promise((resolve, reject) => {
+        const releaseWrite = reserve(cost)
         const abort = () => cancel(id, 'cancelled')
         const timer = setTimeout(() => cancel(id, 'timeout'), Math.max(1, duration - (performance.now() - began)))
-        pending.set(id, { mode, deadline: began + duration, sent: false, resolve, reject, cleanup() { clearTimeout(timer); options.signal?.removeEventListener('abort', abort) } })
+        pending.set(id, { mode, deadline: began + duration, sent: false, releaseWrite, resolve, reject, cleanup() { clearTimeout(timer); options.signal?.removeEventListener('abort', abort) } })
         options.signal?.addEventListener('abort', abort, { once: true })
-        queue.push({ id, mode, operation, payload, cost }); queuedBytes += cost; void pump()
+        queue.push({ id, mode, operation, payload, release: releaseWrite }); void pump()
       })
     } catch (error) { return Promise.reject(error instanceof BridgeError ? error : new BridgeError('input', (error as Error).message)) }
   }
