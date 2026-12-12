@@ -1,5 +1,10 @@
 {
   "name": "polyroute-bridge-ipc-fixture",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@rescript/runtime": "12.3.1",
+    "protobufjs": "8.8.1"
+  },
+  "devDependencies": { "rescript": "12.3.1" }
 }
