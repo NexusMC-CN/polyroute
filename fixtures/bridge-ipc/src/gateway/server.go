@@ -41,6 +41,28 @@ func peak(target *atomic.Int64, value int64) {
 }
 
 type activeCall struct{ cancel context.CancelFunc }
+
+// Idle sessions stay open; a started frame has one fixed completion budget.
+type frameBudgetReader struct {
+	net.Conn
+	started bool
+}
+
+func (r *frameBudgetReader) Read(p []byte) (int, error) {
+	n, err := r.Conn.Read(p)
+	if n > 0 && !r.started {
+		r.started = true
+		_ = r.Conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	}
+	return n, err
+}
+func readBoundedFrame(conn net.Conn) (Frame, error) {
+	reader := &frameBudgetReader{Conn: conn}
+	frame, err := readFrame(reader)
+	_ = conn.SetReadDeadline(time.Time{})
+	return frame, err
+}
+
 type session struct {
 	conn   net.Conn
 	ctx    context.Context
@@ -68,7 +90,7 @@ func serveConnection(conn net.Conn) {
 	}()
 	var lastID uint64
 	for {
-		frame, err := readFrame(conn)
+		frame, err := readBoundedFrame(conn)
 		if err != nil {
 			return
 		}

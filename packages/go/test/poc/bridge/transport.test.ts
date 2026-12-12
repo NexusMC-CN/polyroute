@@ -5,6 +5,35 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { prepareFixture, type PreparedFixture } from './support.js'
 import { encodeFrame } from '../../../../../fixtures/bridge-ipc/src/bridge/frame.js'
+import { openConnection } from '../../../../../fixtures/bridge-ipc/src/bridge/connection.js'
+
+// The enclosing test must cover 5s startup, two 2s handshakes and 3s cleanup.
+// Protocol and per-operation deadlines remain unchanged and directly tested.
+vi.setConfig({ testTimeout: 15000 })
+
+it('keeps idle sessions alive but closes an authenticated incomplete frame within its read budget', async () => {
+  const server = await fixture.start()
+  const opened = await openConnection(server.connection)
+  try {
+    await new Promise(resolve => setTimeout(resolve, 2300))
+    const response = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('idle session failed a complete request')), 1500)
+      const receive = (chunk: Buffer) => {
+        try { const frames = opened.decoder.push(chunk); if (frames.length) { clearTimeout(timer); opened.socket.off('data', receive); resolve(frames[0]) } }
+        catch (error) { clearTimeout(timer); reject(error) }
+      }
+      opened.socket.on('data', receive)
+    })
+    opened.socket.resume()
+    opened.socket.write(encodeFrame({ kind: 3, mode: 0, requestId: 1n, metadata: { operation: 'echo.json', timeoutMs: 1000 }, payload: Buffer.from('true') }))
+    expect(await response).toMatchObject({ kind: 4, requestId: 1n })
+    const closed = once(opened.socket, 'close')
+    opened.socket.write(Uint8Array.of(80))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try { await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('partial authenticated frame exceeded read budget')), 3000) })]) }
+    finally { clearTimeout(timer) }
+  } finally { await opened.close(); await server.stop() }
+})
 
 let fixture: PreparedFixture
 beforeAll(async () => { fixture = await prepareFixture() }, 120000)
@@ -55,7 +84,7 @@ it('closes a client that never supplies HELLO and allows the next handshake', as
     const good = await openConnection(server.connection)
     await good.close()
   } finally { await server.stop() }
-}, 7000)
+}, 15000)
 
 it('rejects non-HELLO or malformed handshake frames without killing the listener', async () => {
   const { openConnection } = await connectionModule()
