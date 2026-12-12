@@ -1,6 +1,19 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-11。当前为 0.1.0-preview.0 开发预览阶段，Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。
+更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI 和 npm 发布尚未完成。下一阶段已完成开发准备，Go 数据桥与插件路由自动发现仍未实现。
+
+## 下一阶段开发准备（2026-12-12）
+
+已读取并承接上一轮关于 TS/ReScript 调用 Go、Fastify 原生扩展范围的确认，执行顺序如下：
+
+1. [Go 数据桥](superpowers/plans/2026-12-12-go-bridge.md)：私有 loopback HTTP、独立凭证、共享 Node 客户端与 ReScript 绑定；先解决插件初始化调用 Go 时的启动依赖，再完成更新、恢复和 rollback。
+2. [Fastify 路由发现与扩展兼容性](superpowers/plans/2026-12-12-fastify-discovery-compatibility.md)：候选 Node 原生采集路由、Core 所有权校验、最终不可变 Manifest、正式启动对账，以及代表性真实插件 fixtures。
+
+范围以[已确认的设计规格](superpowers/specs/2026-12-11-go-bridge-fastify-extensions-design.md)为准。Node HTTP 扩展采用 Fastify 原生机制；普通 npm 库仍直接运行在 Node 中。两项验收后再安排性能优化。
+
+准备工作使用独立工作区 E:/CodexTrees/polyroute-go-bridge-20261212/polyroute，分支 codex/go-bridge-fastify-20261212；从已拉取的 origin/main 36a7a63 起步，带入上一轮设计提交。本轮没有修改运行时代码。原始主目录中未提交的 control.go 修改未带入该分支。
+
+在该工作区重新执行的基线检查：pnpm install --frozen-lockfile、pnpm check:structure（113 个代码文件）、pnpm build、pnpm typecheck、pnpm test（37 个文件、409 个用例）、pnpm verify:packages 和 pnpm verify:install 均通过。十包真实 tarball 在仓库外安装后，CLI init/build/start 通过同一公网端口提供 TS、ReScript 和 Go 路由。实现计划中的新增验收尚未执行；不能将基线测试视为新功能已通过验收。
 
 ## 已实现
 
@@ -42,9 +55,9 @@
 
 ## GitHub CI 实际状态
 
-构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。后续自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 实现继续使用原分支 codex/routes-staging-fastify-plugins-20261211，由[草稿 PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 交付。
+构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。2026-12-12 拉取 origin/main 后确认，[PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 的自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 已进入 main，合并提交为 36a7a63。
 
-本次 middleware 实现继续更新 PR #4；按用户要求仅执行本地测试和安装验收，不查询本次更新的远端 CI。下列远端运行记录为此前已经核查的历史证据。
+此前 middleware 实现由 PR #4 交付；按用户要求仅执行本地测试和安装验收，没有查询该次更新的远端 CI。本轮准备也没有重新查询远端 CI。下列远端运行记录为此前已经核查的历史证据。
 
 [已核查的 OPTIONS 代码 push 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48783238274)对应 fa264ff。Windows、Linux、macOS 三个平台均在启动前失败，steps 数组均为空；三个 check run 的 GitHub annotation 均明确指出账号付款失败或支出上限限制。后续[PR #4 运行](https://github.com/NexusMC-CN/polyroute/actions/runs/48784549322)对应 2959333，三个任务同样因该账号限制在执行前失败，均为 0 steps。macOS 已结束，不能再记为排队，也不能把未执行步骤记作测试通过。
 
@@ -58,6 +71,8 @@
 
 | 优先级 | 工作 | 尚缺内容 |
 | --- | --- | --- |
+| 下一阶段 1 | Go 数据桥 | 已确认范围并编写实现计划；私有 handler、客户端、绑定、启动依赖和更新/回滚验收尚未实现 |
+| 下一阶段 2 | 插件路由自动发现 | 已编写实现计划；候选采集、Core 校验、最终 Manifest 冻结和启动一致性仍待按计划实施；当前静态路由声明继续有效 |
 | 扩展 | 更多社区插件 | 原生 register、CJS/ESM、prefix、继承/关闭生命周期、autoload/static 已验证；新插件按自身依赖扩充 fixtures |
 | 扩展 | 高级构建追溯 | 静态 ESM/CommonJS 与显式插件资源已收集；计算引用和任意 fs 读取不自动推断，完整 Descriptor 调试落盘可另行扩展 |
 | 发布前 | npm 发布流程 | 真实 tarball 安装已通过；许可证、公开发布元数据、版本与发布顺序、registry 权限仍需正式发布决策 |
