@@ -1,6 +1,18 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段，Go 数据桥、插件路由自动发现、Fastify 原生插件、Go Gateway middleware、构建管线加固与独立 tarball 安装已完成本地验收；远端 CI、npm 发布及性能优化尚未完成。
+更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段。新增统一路由入口与 Go 原生注册见下节；远端三平台以本分支 PR 最新 checks 为准，下方历史账单限制与旧轮次测试数量不代表本轮结果。npm 发布尚未执行。
+
+## 统一路由与跨平台修复（2026-12-12）
+
+一个 routing 配置支持关闭文件扫描、扫描目录、静态 prefix、exclude 和动态目录；保留 routesDir/routeParams 兼容并拒绝相互矛盾的设置。Go 包导出 RegisterRoutes，通过结构接口 Handle(method,path,http.Handler) 注册，不依赖新 Go SDK；Node 保留 Fastify 原生方式。Core 负责身份与冲突，统一 Manifest；Go 仍由 Gateway 直接执行。
+
+私有 Go 构建收集并冻结目录，启动/候选检查严格对账；nil handler、非法签名/路径/方法、重复、环境漂移拒绝发布。注册包与依赖进入 Go 身份，私有 Bridge 独立；Node-only 继续复用 Gateway。可在同一个可导入 Go 包中使用文件与代码注册，绑定共享原始 package 状态。新增 polyroute routes / routes --json 查看 current 代次的定义来源。
+
+本轮实际读取 CI run 48960624326 的失败日志：Linux 的 scanner 冲突诊断依赖遍历顺序；macOS 两个 Go workspace PoC 把 /var 临时路径与 /private/var 实际路径混用。已用反向枚举回归固定诊断顺序，并统一临时 workspace 的真实路径；没有跳过测试或缩减三平台矩阵。
+
+验收中另修复 prefix 前错误拒绝业务 /api/readyz、build→dev 复用导致同 generation 清单数组顺序不同，以及同包两种入口全局状态分裂。所有问题先确认失败再修复。已完成一次全量本地回归（60 个测试文件、574 个用例）、十包构建/类型/结构及仓库外安装；最终同包绑定改动另通过两项真实进程验收，分支发布后继续运行完整本地与远端检查。独立 npm 安装已验证 Go 代码注册、文件路由共存、routes --json、私有桥、Node-only 更新和 rollback。本轮按计划内联实现与自审，未获得独立代理评审。
+
+规格：[统一路由入口](superpowers/specs/2026-12-12-unified-routing-design.md)。执行步骤：[实现计划](superpowers/plans/2026-12-12-unified-routing.md)。实际最终提交及三平台结论以本分支 PR 为准。
 
 ## 插件自动发现与原生兼容性（2026-12-12）
 

@@ -1,7 +1,7 @@
 import type { RuntimeRoute } from './manifest.js'
 import { HTTP_METHODS, validateRouteSet, type HttpMethod } from './conflict.js'
 import { parseRoutePattern } from './path.js'
-import { assertUniqueRouteIds, deriveRouteId } from './id.js'
+import { assertUniqueRouteIds, deriveRouteId, normalizeSourcePath } from './id.js'
 import { createHash } from 'node:crypto'
 import { deriveNodeArtifactId } from '../artifact/id.js'
 export interface FrozenNodeCatalog { catalogVersion: 1; routes: readonly { method: HttpMethod; path: string }[] }
@@ -32,6 +32,13 @@ export function freezeNodeRouteCatalog(value: unknown): FrozenNodeCatalog {
 export function deriveDiscoveredRouteId(namespace: string, path: string): string {
   parseRoutePattern(path)
   return deriveRouteId({ namespace, language: 'plugin', sourceFile: 'node/catalog/' + createHash('sha256').update(path).digest('hex') + '.json' })
+}
+
+/** Native Go registrations have source and URL identity, independent of method/order. */
+export function deriveRegisteredGoRouteId(namespace: string, source: string, path: string): string {
+  parseRoutePattern(path)
+  const identity = JSON.stringify([normalizeSourcePath(source), path])
+  return deriveRouteId({ namespace, language: 'go', sourceFile: 'go/catalog/' + createHash('sha256').update(identity).digest('hex') + '.json' })
 }
 
 export function materializeNodeRouteCatalog(namespace: string, known: readonly RuntimeRoute[], value: FrozenNodeCatalog): RuntimeRoute[] {

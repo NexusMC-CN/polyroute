@@ -102,11 +102,79 @@ export default {
       },
     ]
 
-includes 将插件 options 中的文件或目录路径绑定到不可变构建代次，并进入开发模式的变更跟踪。每条新增公开路由都必须声明稳定 ID、方法和最终 URL。应用自己创建 Fastify 实例时，可从 @nexusmc/polyroute 导入 polyroute 并用已构建代次的 manifestPath 调用 app.register(polyroute, options)。嵌入模式不要求 Gateway token，也不创建监听器；宿主应用控制 listen、数据库初始化和 onClose，PolyRoute handlers 继承宿主 decorators/hooks，并继续使用 Fastify 插件 scope。
+includes 将插件 options 中的文件或目录路径绑定到不可变构建代次，并进入开发模式的变更跟踪。插件的 routes 可省略，由私有构建发现实际注册结果；显式 routes 用于指定稳定 ID 和断言接口存在，不重复定义 handler。应用自己创建 Fastify 实例时，可从 @nexusmc/polyroute 导入 polyroute 并用已构建代次的 manifestPath 调用 app.register(polyroute, options)。嵌入模式不要求 Gateway token，也不创建监听器；宿主应用控制 listen、数据库初始化和 onClose，PolyRoute handlers 继承宿主 decorators/hooks，并继续使用 Fastify 插件 scope。
 
 `namespace` 缺省时使用应用 `package.json` 的名称，再缺省为 `app`。路径配置相对于项目根目录，不能越出项目。TypeScript 配置文件通过 Node 加载，配置自身应使用可直接擦除的类型语法；业务 TypeScript 路由仍由应用自己的 `tsc` 编译。
 
 ## 路由约定
+
+### 文件路由与代码注册共存
+
+两种入口共用一份路由清单及冲突检查。Go 路由在 Gateway 内直接调用标准 handler，TS/ReScript 路由和原生插件由 Fastify 执行；内部 Go Bridge 不自动成为公网路由。
+
+全局配置仍只有一份，不需要给每条文件路由再配 JSON：
+
+~~~ts
+import { defineConfig } from '@nexusmc/polyroute'
+
+export default defineConfig({
+  routing: {
+    filesystem: {
+      directory: 'src/routes',
+      prefix: '/api',
+      routeParams: true,
+      exclude: ['src/routes/private'],
+    },
+    go: [{
+      package: 'example.com/my-app/internal/api',
+      function: 'RegisterRoutes',
+    }],
+  },
+  plugins: [{ name: 'app', module: './app.mjs' }],
+})
+~~~
+
+默认扫描 src/routes，保留 route.ts、route.go、route_<UniqueModuleName>.res 约定。prefix 应为静态路径且不带结尾斜杠；根目录 route 对应 prefix 本身。exclude 使用项目相对路径或目录名，按完整名称排除，不是 glob。未配置 routing 时，原 routesDir/routeParams 继续生效；新旧配置同时指定不同值时明确报错。
+
+纯代码注册项目设置 routing.filesystem: false，不需要空的 src/routes 目录。纯文件项目省略 routing.go 和 plugins 即可。可在同一业务目录混用入口，但相同方法与路径结构不能重复；不同参数名也不能规避冲突。跨 Go/Node 的路径交集继续遵循下文的所有权规则，不按加载顺序覆盖。
+
+Go 注册入口放在普通 Go package 中，可用应用自己命名的结构接口，无需额外 Go SDK：
+
+~~~go
+package api
+
+import "net/http"
+
+type Registrar interface {
+    Handle(method, path string, handler http.Handler)
+}
+
+func RegisterRoutes(r Registrar) {
+    r.Handle("GET", "/catalog/:id", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+        w.Write([]byte(req.PathValue("id")))
+    }))
+    r.Handle("POST", "/catalog", http.HandlerFunc(CreateCatalog))
+}
+
+func CreateCatalog(w http.ResponseWriter, req *http.Request) {
+    w.WriteHeader(http.StatusCreated)
+}
+~~~
+
+Go 代码注册路径是完整 URL，不追加文件扫描的 prefix。handler 可用闭包或标准 middleware 包装。包使用现有 go.mod/go.work，不为每条路由新建 module；多 module 项目通过 goModuleDir 选择 Gateway 的构建上下文。internal 可见性、build tags、embed 及依赖检查沿用 Go 工具链与现有构建约束。
+
+注册函数应同步、确定地声明路由：构建收集、候选验证和正式启动都可能执行它，因此注册阶段不依赖仅执行一次的外部副作用。Go 初始化失败、nil handler、重复/非法方法或路径、启动目录与冻结结果不同，均阻止候选发布。第一版限制单次构建最多 4096 条代码注册 Go 路由；注册过程有执行超时。不支持 Go wildcard 或启动后增删公网路由。
+
+Node 代码注册继续使用原生 Fastify app.get/app.route/app.register，ReScript 可以通过现有绑定或 Node 模块参与。Schema/Hook 仍由各运行时执行，不会因清单统一自动跨语言执行。
+
+~~~sh
+polyroute build
+polyroute routes
+polyroute routes --json
+polyroute dev
+~~~
+
+routes 查看 current 指针所选的已构建代次，显示方法、URL、语言、定义方式及来源；不代表尚未构建的源码。尚无构建时会提示先 build。dev 中 Node-only 更新复用 Gateway；Go 注册或依赖修改重建 Gateway；候选失败继续服务旧代次，rollback 恢复被冻结的路由与二进制。
 
 路由扫描只遍历 routesDir，树外的 symlink 和无关 ReScript 文件不影响发现；树内 symlink 仍拒绝。ReScript 唯一模块名检查覆盖编译器实际选择的全部源码，编译器排除的路由不能发布。
 

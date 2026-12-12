@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -16,7 +16,7 @@ const sourceDir = 'src/routes/users/[id]'
 const routeId = 'go.user-by-id'
 
 async function withFixture(run: (moduleRoot: string) => Promise<void>) {
-  const temporaryRoot = await mkdtemp(join(tmpdir(), 'polyroute-go-poc-'))
+  const temporaryRoot = await realpath(await mkdtemp(join(tmpdir(), 'polyroute-go-poc-')))
   const moduleRoot = join(temporaryRoot, 'app')
   try {
     await cp(fixture, moduleRoot, { recursive: true })

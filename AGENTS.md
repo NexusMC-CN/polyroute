@@ -46,6 +46,8 @@
 
 ## Source Documents
 
+- Unified filesystem/programmatic routing and native Go registration: docs/superpowers/specs/2026-12-12-unified-routing-design.md
+
 - Active routing and plugin contract: docs/superpowers/specs/2026-12-11-fastify-native-routing-design.md
 - Active routing and plugin implementation plan: docs/superpowers/plans/2026-12-11-fastify-routing-plugins.md
 - Active Go bridge and native extension contract: docs/superpowers/specs/2026-12-11-go-bridge-fastify-extensions-design.md

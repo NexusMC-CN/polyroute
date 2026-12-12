@@ -54,6 +54,8 @@ try {
   await writeFile(join(project, 'internal/pricing/pricing.go'), [
     'package pricing', 'import ("net/http"; "encoding/json")',
     'func Quote(w http.ResponseWriter,r *http.Request) { w.Header().Set("Content-Type","application/json"); json.NewEncoder(w).Encode(map[string]string{"amount":"9223372036854775807","at":"2026-12-12T12:00:00+08:00"}) }',
+    'type Registrar interface { Handle(string,string,http.Handler) }',
+    'func RegisterRoutes(r Registrar) { r.Handle("GET","/nativequote",http.HandlerFunc(Quote)) }',
   ].join('\n'))
   await writeFile(join(project, 'src/routes/tsquote/route.ts'), [
     'import type { Handler } from "@nexusmc/polyroute"',
@@ -77,6 +79,7 @@ try {
     '}',
   ].join('\n'))
   await writeFile(join(project, 'polyroute.config.ts'), 'export default ' + JSON.stringify({
+    routing: { go: [{ package: 'example.com/my-app/internal/pricing', function: 'RegisterRoutes' }] },
     gateway: { bridge: { routes: [{ method: 'GET', path: '/quote', package: 'example.com/my-app/internal/pricing', function: 'Quote' }] } },
     plugins: [{ name: 'local', module: './plugin.mjs' },
       { name: 'static', module: '@fastify/static', options: { root: 'public', prefix: '/assets/' }, includes: { root: 'public' } }],
@@ -120,6 +123,12 @@ try {
     assert.equal(response.status, 200, path)
     assert.deepEqual(await response.json(), { amount: '9223372036854775807', at: '2026-12-12T12:00:00+08:00' }, path)
   }
+  const native = await fetch(base + '/nativequote', { signal: AbortSignal.timeout(5000) })
+  assert.equal(native.status, 200)
+  assert.deepEqual(await native.json(), { amount: '9223372036854775807', at: '2026-12-12T12:00:00+08:00' })
+  const listed = await exec(process.execPath, [bin, 'routes', '--json'], { ...options, cwd: project })
+  assert(JSON.parse(listed.stdout).some(route => route.path === '/nativequote' && route.definition === 'programmatic' && route.language === 'go'))
+  console.log('Installed native Go registration and frozen route inspection passed alongside filesystem routes.')
   assert.notEqual((await fetch(base + '/quote', { signal: AbortSignal.timeout(5000) })).status, 200)
   console.log('Installed TypeScript, ReScript binding and local Fastify plugin called the same private Go bridge.')
   assert.equal(await (await fetch(base + '/assets/message.txt')).text(), 'installed-resource-one')

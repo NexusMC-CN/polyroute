@@ -83,6 +83,9 @@ func main() {
 	check := flag.Bool("check", false, "validate the manifest and exit")
 	bootstrap := flag.Bool("bootstrap", false, "start private listeners before public activation")
 	flag.Parse()
+	if err := bindRegisteredRoutes(); err != nil {
+		fatal(err)
+	}
 	state, err := loadState(*manifestPath, *buildRoot, *nodeEndpoint, *nodeToken)
 	if err != nil {
 		fatal(err)

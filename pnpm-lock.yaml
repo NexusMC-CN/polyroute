@@ -96,7 +96,11 @@ importers:
 
   packages/core: {}
 
-  packages/go: {}
+  packages/go:
+    dependencies:
+      '@nexusmc/polyroute-core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/node:
     dependencies:
