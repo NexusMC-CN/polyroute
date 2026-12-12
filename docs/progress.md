@@ -2,6 +2,14 @@
 
 更新日期：2026-12-12。当前为 0.1.0-preview.0 开发预览阶段。新增统一路由入口与 Go 原生注册见下节；远端三平台以本分支 PR 最新 checks 为准，下方历史账单限制与旧轮次测试数量不代表本轮结果。npm 发布尚未执行。
 
+## Go Bridge 阶段 C、公开流与 Go 依赖（2026-12-12）
+
+生产 Bridge 已切换为静态 registry + v2 本机 IPC unary JSON/bytes，包含 async Fastify/ReScript facade、插件启动握手、rebind ACK、Go 更新/崩溃恢复/rollback，以及旧 HTTP API 的迁移诊断。新增 `polyroute go get`，实测下载 UUID 后 Go route 导入、编译并服务依赖结果；普通构建保持 readonly/vendor。公开 WebSocket/SSE 通过同一 Gateway 端口工作，Go 使用 net/http，Node 使用 Fastify 原生插件和 handler，流连接保留在原代次并按界限关闭。
+
+最终验证：`pnpm typecheck`、`pnpm build`、`pnpm test`（77 个文件、702 项通过、1 项默认网络跳过）、网络启用的 Go 依赖验收（3 文件/11 项）、真实公开流验收（5 文件/17 项）、`pnpm check:structure`（213 文件）、`pnpm verify:packages` 与 `pnpm verify:install` 全部退出 0。独立审查发现的缓冲 SSE 启动超时缺口已先红灯复现后修复并定向复审。
+
+冻结源码性能抽样 36 组全部完成，221,574 次调用零错误；小消息吞吐比阶段 B 同机历史结果低，短测未隔离原因，列为后续性能分析。验收只在 Windows x64、Go 1.26.3 上实跑；Linux/macOS UDS 和 Go race 仍待对应平台/工具链。详见[阶段 C 结果](superpowers/specs/2026-12-12-go-bridge-ipc-runtime-c-results.md)。
+
 ## 统一路由与跨平台修复（2026-12-12）
 
 一个 routing 配置支持关闭文件扫描、扫描目录、静态 prefix、exclude 和动态目录；保留 routesDir/routeParams 兼容并拒绝相互矛盾的设置。Go 包导出 RegisterRoutes，通过结构接口 Handle(method,path,http.Handler) 注册，不依赖新 Go SDK；Node 保留 Fastify 原生方式。Core 负责身份与冲突，统一 Manifest；Go 仍由 Gateway 直接执行。

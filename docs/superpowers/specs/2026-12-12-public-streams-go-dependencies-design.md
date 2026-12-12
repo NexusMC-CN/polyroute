@@ -24,14 +24,16 @@ Bridge C 按[已有五任务计划](../plans/2026-12-12-go-bridge-ipc-runtime-mi
 
 流连接不跨进程迁移。Node-only 更新仍不重启 Gateway，candidate 健康检查成功后才停止旧 Node；旧流可能关闭，客户端按原生协议重连。Go 更新或崩溃恢复可能中断旧流和公网端口，仍需保留旧 executable/Node/generation 以完成失败恢复或 rollback。关闭有界，不允许活跃长流让 supervisor 无限等待。
 
+实施结论与逐项证据见[阶段 C 验收记录](2026-12-12-go-bridge-ipc-runtime-c-results.md)。Linux/macOS UDS 实际运行与 Go race 仍保留为平台门槛。以下勾选标记本轮已完成的集成工作；跨平台实际运行验收仍见状态说明。
+
 ## 执行与文件边界
 
-- [ ] Go C：operations 配置、依赖准入、生成 registry/IPC 模板、startup 实例身份；Go 源与模板由独立实现者负责。
-- [ ] Node/shared/CLI C：生产启动解析切到 v2，异步连接后安装稳定 facade，串行 rebind 并在握手成功后 ACK，更新 ReScript binding。
-- [ ] 依赖：显式 Go 安装命令、新项目声明、有效模块路径与 workspace 检查、失败诊断；证明第三方依赖被路由实际导入和使用。
-- [ ] 流路由：先重现真实公开端口 WS/SSE 缺口，再补齐 writer/代理和测试，避免覆盖其他实现者的文件。
-- [ ] 集成：迁移旧 request/config 示例、现有 Bridge 测试与安装验收，保留 A 的历史测量及其冻结版本说明。
-- [ ] 评审与验证：独立规格/质量审查、全部测试/类型/构建/打包安装、Windows 实跑与 Unix 条件门槛分别记录。
+- [x] Go C：operations 配置、依赖准入、生成 registry/IPC 模板、startup 实例身份；Go 源与模板由独立实现者负责。
+- [x] Node/shared/CLI C：生产启动解析切到 v2，异步连接后安装稳定 facade，串行 rebind 并在握手成功后 ACK，更新 ReScript binding。
+- [x] 依赖：显式 Go 安装命令、新项目声明、有效模块路径与 workspace 检查、失败诊断；证明第三方依赖被路由实际导入和使用。
+- [x] 流路由：先重现真实公开端口 WS/SSE 缺口，再补齐 writer/代理和测试，避免覆盖其他实现者的文件。
+- [x] 集成：迁移旧 request/config 示例、现有 Bridge 测试与安装验收，保留 A 的历史测量及其冻结版本说明。
+- [x] 评审与验证：独立规格/质量审查、全部测试/类型/构建/打包安装、Windows 实跑与 Unix 条件门槛分别记录。
 
 ## 验收
 

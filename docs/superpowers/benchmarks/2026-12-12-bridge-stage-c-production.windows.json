@@ -1,0 +1,1774 @@
+{
+  "protocol": 2,
+  "isComplete": true,
+  "startedAt": "2026-12-12T14:54:17.942Z",
+  "sourceCommit": "a8878c749b827a9788815e5dfdfa3161065e4a38",
+  "sourceStatus": "",
+  "platform": {
+    "os": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "logicalCPUs": 18,
+    "memoryBytes": 33846259712,
+    "node": "v24.13.0",
+    "go": "go version go1.26.3 windows/amd64"
+  },
+  "parameters": {
+    "durationMs": 1000,
+    "warmupMs": 250,
+    "trials": 3,
+    "concurrencies": [
+      16,
+      64
+    ],
+    "sizes": [
+      256,
+      524288
+    ],
+    "mixed": "8 small : 1 large",
+    "admissionBytes": 7340032,
+    "admissionCalls": 64
+  },
+  "notes": [
+    "Production IPC modules in an independent readonly application; standalone module sampling does not exercise generated Gateway or CLI startup, updates, or rollback.",
+    "Shared FIFO admission reserves payloadBytes + 4120, caps 7 MiB and 64 calls, and includes admission wait in latency.",
+    "The 7 MiB cap leaves room for the JSON client conservative pre-encoding reserve. Capacity is independently tested.",
+    "JSON returns parsed values; bytes returns the same JSON representation without parsing. This is not a pure transport comparison.",
+    "Throughput includes drain time. Only successes contribute to throughput and latency. Warmup is fully drained.",
+    "Process-wide memory and CPU are not attributed; runtime internal counters are not exposed."
+  ],
+  "rows": [
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "mixed",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1002.7408999999998,
+      "successes": 3552,
+      "errors": {},
+      "successesPerSecond": 3542.2909347768705,
+      "latencyMs": {
+        "p50": 3.8888999999999214,
+        "p95": 10.216100000000552,
+        "p99": 14.852000000000771
+      },
+      "queueMs": {
+        "p50": 0.009500000000116415,
+        "p95": 0.2510000000002037,
+        "p99": 0.3591999999998734
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 1642112
+      },
+      "bySize": {
+        "small": {
+          "successes": 3158,
+          "latencyMs": {
+            "p50": 3.808499999999185,
+            "p95": 10.095700000000761,
+            "p99": 14.476200000000063
+          }
+        },
+        "large": {
+          "successes": 394,
+          "latencyMs": {
+            "p50": 4.448699999999917,
+            "p95": 12.04950000000008,
+            "p99": 15.656100000000151
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "mixed",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1041.2885000000006,
+      "successes": 1476,
+      "errors": {},
+      "successesPerSecond": 1417.4745999787756,
+      "latencyMs": {
+        "p50": 43.65020000000004,
+        "p95": 59.08770000000004,
+        "p99": 74.67389999999978
+      },
+      "queueMs": {
+        "p50": 0.02570000000014261,
+        "p95": 2.447700000000623,
+        "p99": 8.996100000000297
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 4996352
+      },
+      "bySize": {
+        "small": {
+          "successes": 1312,
+          "latencyMs": {
+            "p50": 42.59270000000106,
+            "p95": 56.31319999999869,
+            "p99": 69.65070000000014
+          }
+        },
+        "large": {
+          "successes": 164,
+          "latencyMs": {
+            "p50": 49.966200000000754,
+            "p95": 64.11470000000008,
+            "p99": 80.10390000000007
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "small",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1005.9467000000004,
+      "successes": 20507,
+      "errors": {},
+      "successesPerSecond": 20385.77193006348,
+      "latencyMs": {
+        "p50": 2.6463999999996304,
+        "p95": 6.567200000001321,
+        "p99": 7.851500000000669
+      },
+      "queueMs": {
+        "p50": 0.0030000000006111804,
+        "p95": 0.03919999999925494,
+        "p99": 0.10429999999905704
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 280064
+      },
+      "bySize": {
+        "small": {
+          "successes": 20507,
+          "latencyMs": {
+            "p50": 2.6463999999996304,
+            "p95": 6.567200000001321,
+            "p99": 7.851500000000669
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "small",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1001.7552000000014,
+      "successes": 14059,
+      "errors": {},
+      "successesPerSecond": 14034.366879253515,
+      "latencyMs": {
+        "p50": 1.0311999999994441,
+        "p95": 2.158400000000256,
+        "p99": 2.4971999999997934
+      },
+      "queueMs": {
+        "p50": 0.002599999999802094,
+        "p95": 0.03349999999954889,
+        "p99": 0.0838000000003376
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 70016
+      },
+      "bySize": {
+        "small": {
+          "successes": 14059,
+          "latencyMs": {
+            "p50": 1.0311999999994441,
+            "p95": 2.158400000000256,
+            "p99": 2.4971999999997934
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "small",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1001.3255000000008,
+      "successes": 14600,
+      "errors": {},
+      "successesPerSecond": 14580.67331751762,
+      "latencyMs": {
+        "p50": 1.1162999999996828,
+        "p95": 2.0416999999997643,
+        "p99": 2.3632999999990716
+      },
+      "queueMs": {
+        "p50": 0.0021999999989930075,
+        "p95": 0.020900000001347507,
+        "p99": 0.073500000000422
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 70016
+      },
+      "bySize": {
+        "small": {
+          "successes": 14600,
+          "latencyMs": {
+            "p50": 1.1162999999996828,
+            "p95": 2.0416999999997643,
+            "p99": 2.3632999999990716
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "mixed",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1033.8252999999986,
+      "successes": 1548,
+      "errors": {},
+      "successesPerSecond": 1497.3516318472784,
+      "latencyMs": {
+        "p50": 39.535400000000664,
+        "p95": 55.497699999999895,
+        "p99": 60.14760000000024
+      },
+      "queueMs": {
+        "p50": 0.0235000000011496,
+        "p95": 1.8086999999995896,
+        "p99": 5.6924999999992
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 4996352
+      },
+      "bySize": {
+        "small": {
+          "successes": 1376,
+          "latencyMs": {
+            "p50": 38.88789999999972,
+            "p95": 54.741900000000896,
+            "p99": 56.44620000000032
+          }
+        },
+        "large": {
+          "successes": 172,
+          "latencyMs": {
+            "p50": 45.119699999999284,
+            "p95": 61.536299999999756,
+            "p99": 66.8226999999988
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "small",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1000.431099999998,
+      "successes": 13386,
+      "errors": {},
+      "successesPerSecond": 13380.231782078774,
+      "latencyMs": {
+        "p50": 1.3276999999998225,
+        "p95": 2.0833000000002357,
+        "p99": 2.330200000000332
+      },
+      "queueMs": {
+        "p50": 0.0021999999989930075,
+        "p95": 0.023999999999432475,
+        "p99": 0.06940000000031432
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 70016
+      },
+      "bySize": {
+        "small": {
+          "successes": 13386,
+          "latencyMs": {
+            "p50": 1.3276999999998225,
+            "p95": 2.0833000000002357,
+            "p99": 2.330200000000332
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "large",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1099.4624000000003,
+      "successes": 781,
+      "errors": {},
+      "successesPerSecond": 710.3471660331446,
+      "latencyMs": {
+        "p50": 83.70230000000083,
+        "p95": 114.74880000000121,
+        "p99": 129.20910000000003
+      },
+      "queueMs": {
+        "p50": 66.88910000000033,
+        "p95": 94.66730000000098,
+        "p99": 105.72630000000208
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 781,
+          "latencyMs": {
+            "p50": 83.70230000000083,
+            "p95": 114.74880000000121,
+            "p99": 129.20910000000003
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "small",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1004.9248000000007,
+      "successes": 12565,
+      "errors": {},
+      "successesPerSecond": 12503.42314171169,
+      "latencyMs": {
+        "p50": 5.236799999998766,
+        "p95": 7.861300000000483,
+        "p99": 10.362499999999272
+      },
+      "queueMs": {
+        "p50": 0.0026999999972758815,
+        "p95": 0.0286999999989348,
+        "p99": 0.10630000000310247
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 280064
+      },
+      "bySize": {
+        "small": {
+          "successes": 12565,
+          "latencyMs": {
+            "p50": 5.236799999998766,
+            "p95": 7.861300000000483,
+            "p99": 10.362499999999272
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "large",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1017.0354000000007,
+      "successes": 768,
+      "errors": {},
+      "successesPerSecond": 755.1359569194932,
+      "latencyMs": {
+        "p50": 20.669799999999668,
+        "p95": 30.854699999999866,
+        "p99": 34.6961999999985
+      },
+      "queueMs": {
+        "p50": 3.492099999999482,
+        "p95": 7.14010000000053,
+        "p99": 12.375099999997474
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 768,
+          "latencyMs": {
+            "p50": 20.669799999999668,
+            "p95": 30.854699999999866,
+            "p99": 34.6961999999985
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "small",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1002.8963000000003,
+      "successes": 17293,
+      "errors": {},
+      "successesPerSecond": 17243.058928425595,
+      "latencyMs": {
+        "p50": 3.2076000000015483,
+        "p95": 7.3858000000000175,
+        "p99": 7.928100000000995
+      },
+      "queueMs": {
+        "p50": 0.002300000000104774,
+        "p95": 0.02049999999871943,
+        "p99": 0.08269999999902211
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 280064
+      },
+      "bySize": {
+        "small": {
+          "successes": 17293,
+          "latencyMs": {
+            "p50": 3.2076000000015483,
+            "p95": 7.3858000000000175,
+            "p99": 7.928100000000995
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "large",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1018.678899999999,
+      "successes": 701,
+      "errors": {},
+      "successesPerSecond": 688.146186202542,
+      "latencyMs": {
+        "p50": 21.371800000000803,
+        "p95": 38.00799999999799,
+        "p99": 40.259799999999814
+      },
+      "queueMs": {
+        "p50": 3.713400000000547,
+        "p95": 7.119100000003527,
+        "p99": 17.986500000002707
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 701,
+          "latencyMs": {
+            "p50": 21.371800000000803,
+            "p95": 38.00799999999799,
+            "p99": 40.259799999999814
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "small",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1000.770199999999,
+      "successes": 12542,
+      "errors": {},
+      "successesPerSecond": 12532.347585889362,
+      "latencyMs": {
+        "p50": 1.4472999999998137,
+        "p95": 2.1146999999982654,
+        "p99": 2.362699999997858
+      },
+      "queueMs": {
+        "p50": 0.0022000000026309863,
+        "p95": 0.02020000000266009,
+        "p99": 0.0658000000003085
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 70016
+      },
+      "bySize": {
+        "small": {
+          "successes": 12542,
+          "latencyMs": {
+            "p50": 1.4472999999998137,
+            "p95": 2.1146999999982654,
+            "p99": 2.362699999997858
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "large",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1055.8957999999984,
+      "successes": 245,
+      "errors": {},
+      "successesPerSecond": 232.03047118853996,
+      "latencyMs": {
+        "p50": 67.4359000000004,
+        "p95": 79.32649999999921,
+        "p99": 87.90609999999651
+      },
+      "queueMs": {
+        "p50": 12.168899999996938,
+        "p95": 19.390299999999115,
+        "p99": 28.231299999999464
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 245,
+          "latencyMs": {
+            "p50": 67.4359000000004,
+            "p95": 79.32649999999921,
+            "p99": 87.90609999999651
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "mixed",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1009.723399999999,
+      "successes": 1715,
+      "errors": {},
+      "successesPerSecond": 1698.484951423332,
+      "latencyMs": {
+        "p50": 8.806000000000495,
+        "p95": 17.171800000000076,
+        "p99": 22.870599999998376
+      },
+      "queueMs": {
+        "p50": 0.025900000000547152,
+        "p95": 1.7456999999994878,
+        "p99": 1.9166000000004715
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 2690176
+      },
+      "bySize": {
+        "small": {
+          "successes": 1525,
+          "latencyMs": {
+            "p50": 8.39470000000074,
+            "p95": 15.048000000002503,
+            "p99": 19.88680000000022
+          }
+        },
+        "large": {
+          "successes": 190,
+          "latencyMs": {
+            "p50": 15.036800000001676,
+            "p95": 21.849499999996624,
+            "p99": 25.57760000000053
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "mixed",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1048.940300000002,
+      "successes": 1807,
+      "errors": {},
+      "successesPerSecond": 1722.6909863220974,
+      "latencyMs": {
+        "p50": 35.50430000000051,
+        "p95": 46.61079999999856,
+        "p99": 51.983100000001286
+      },
+      "queueMs": {
+        "p50": 0.018899999999121064,
+        "p95": 1.6956000000027416,
+        "p99": 7.429299999999785
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 4996352
+      },
+      "bySize": {
+        "small": {
+          "successes": 1607,
+          "latencyMs": {
+            "p50": 34.65469999999914,
+            "p95": 44.93260000000009,
+            "p99": 50.24040000000241
+          }
+        },
+        "large": {
+          "successes": 200,
+          "latencyMs": {
+            "p50": 41.29000000000087,
+            "p95": 51.983100000001286,
+            "p99": 56.495999999999185
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "large",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1250.1573000000026,
+      "successes": 293,
+      "errors": {},
+      "successesPerSecond": 234.37050681542186,
+      "latencyMs": {
+        "p50": 270.78559999999925,
+        "p95": 285.98739999999816,
+        "p99": 287.78670000000056
+      },
+      "queueMs": {
+        "p50": 216.58050000000003,
+        "p95": 228.6165000000001,
+        "p99": 230.37219999999797
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 293,
+          "latencyMs": {
+            "p50": 270.78559999999925,
+            "p95": 285.98739999999816,
+            "p99": 287.78670000000056
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "large",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1071.6350999999995,
+      "successes": 876,
+      "errors": {},
+      "successesPerSecond": 817.4424297972326,
+      "latencyMs": {
+        "p50": 77.15840000000026,
+        "p95": 85.03259999999864,
+        "p99": 88.69050000000061
+      },
+      "queueMs": {
+        "p50": 61.5769999999975,
+        "p95": 67.03250000000116,
+        "p99": 73.66739999999845
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 876,
+          "latencyMs": {
+            "p50": 77.15840000000026,
+            "p95": 85.03259999999864,
+            "p99": 88.69050000000061
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "large",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1281.4099999999962,
+      "successes": 299,
+      "errors": {},
+      "successesPerSecond": 233.33671502485612,
+      "latencyMs": {
+        "p50": 265.41219999999885,
+        "p95": 281.633600000001,
+        "p99": 290.39420000000246
+      },
+      "queueMs": {
+        "p50": 211.337099999997,
+        "p95": 220.80879999999888,
+        "p99": 226.4247000000032
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 299,
+          "latencyMs": {
+            "p50": 265.41219999999885,
+            "p95": 281.633600000001,
+            "p99": 290.39420000000246
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "mixed",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1011.1015000000043,
+      "successes": 5263,
+      "errors": {},
+      "successesPerSecond": 5205.214313300868,
+      "latencyMs": {
+        "p50": 11.710000000006403,
+        "p95": 16.86149999999907,
+        "p99": 23.904499999996915
+      },
+      "queueMs": {
+        "p50": 0.004099999998288695,
+        "p95": 0.033300000002782326,
+        "p99": 0.32259999999951106
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 4472320
+      },
+      "bySize": {
+        "small": {
+          "successes": 4679,
+          "latencyMs": {
+            "p50": 11.603599999994913,
+            "p95": 16.782100000003993,
+            "p99": 23.664899999996123
+          }
+        },
+        "large": {
+          "successes": 584,
+          "latencyMs": {
+            "p50": 12.470600000000559,
+            "p95": 17.72309999999561,
+            "p99": 25.119700000002922
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "small",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1002.1059999999998,
+      "successes": 12870,
+      "errors": {},
+      "successesPerSecond": 12842.95274152635,
+      "latencyMs": {
+        "p50": 1.315099999999802,
+        "p95": 2.1397999999971944,
+        "p99": 2.3562999999994645
+      },
+      "queueMs": {
+        "p50": 0.0021000000051571988,
+        "p95": 0.03659999999945285,
+        "p99": 0.08909999999741558
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 70016
+      },
+      "bySize": {
+        "small": {
+          "successes": 12870,
+          "latencyMs": {
+            "p50": 1.315099999999802,
+            "p95": 2.1397999999971944,
+            "p99": 2.3562999999994645
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "small",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1006.5437999999995,
+      "successes": 11552,
+      "errors": {},
+      "successesPerSecond": 11476.897478281626,
+      "latencyMs": {
+        "p50": 5.865599999997357,
+        "p95": 8.2245000000039,
+        "p99": 8.643900000002759
+      },
+      "queueMs": {
+        "p50": 0.002700000004551839,
+        "p95": 0.05939999999827705,
+        "p99": 0.12309999999706633
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 280064
+      },
+      "bySize": {
+        "small": {
+          "successes": 11552,
+          "latencyMs": {
+            "p50": 5.865599999997357,
+            "p95": 8.2245000000039,
+            "p99": 8.643900000002759
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "small",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1006.7232000000004,
+      "successes": 14367,
+      "errors": {},
+      "successesPerSecond": 14271.05285742893,
+      "latencyMs": {
+        "p50": 4.7370000000009895,
+        "p95": 7.133099999999104,
+        "p99": 7.867599999997765
+      },
+      "queueMs": {
+        "p50": 0.0025000000023283064,
+        "p95": 0.036699999996926636,
+        "p99": 0.10359999999491265
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 280064
+      },
+      "bySize": {
+        "small": {
+          "successes": 14367,
+          "latencyMs": {
+            "p50": 4.7370000000009895,
+            "p95": 7.133099999999104,
+            "p99": 7.867599999997765
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "large",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1018.0643999999957,
+      "successes": 830,
+      "errors": {},
+      "successesPerSecond": 815.272589828309,
+      "latencyMs": {
+        "p50": 19.54989999999816,
+        "p95": 24.090500000005704,
+        "p99": 33.99060000000463
+      },
+      "queueMs": {
+        "p50": 3.3559000000022934,
+        "p95": 6.4473999999972875,
+        "p99": 8.248599999998987
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 830,
+          "latencyMs": {
+            "p50": 19.54989999999816,
+            "p95": 24.090500000005704,
+            "p99": 33.99060000000463
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "mixed",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1002.8802999999971,
+      "successes": 5028,
+      "errors": {},
+      "successesPerSecond": 5013.559444731355,
+      "latencyMs": {
+        "p50": 2.9073000000062166,
+        "p95": 5.906699999999546,
+        "p99": 8.096900000004098
+      },
+      "queueMs": {
+        "p50": 0.005999999993946403,
+        "p95": 0.17339999999967404,
+        "p99": 0.2716000000000349
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 1642112
+      },
+      "bySize": {
+        "small": {
+          "successes": 4470,
+          "latencyMs": {
+            "p50": 2.8729999999995925,
+            "p95": 5.860000000000582,
+            "p99": 8.008900000000722
+          }
+        },
+        "large": {
+          "successes": 558,
+          "latencyMs": {
+            "p50": 3.2356999999974505,
+            "p95": 6.304599999995844,
+            "p99": 8.571799999997893
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "large",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1289.539300000004,
+      "successes": 275,
+      "errors": {},
+      "successesPerSecond": 213.2544545172056,
+      "latencyMs": {
+        "p50": 292.3593000000037,
+        "p95": 316.03830000000016,
+        "p99": 320.83400000000256
+      },
+      "queueMs": {
+        "p50": 232.15149999999994,
+        "p95": 255.2841000000044,
+        "p99": 257.238400000002
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 275,
+          "latencyMs": {
+            "p50": 292.3593000000037,
+            "p95": 316.03830000000016,
+            "p99": 320.83400000000256
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "small",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1001.3180999999968,
+      "successes": 14299,
+      "errors": {},
+      "successesPerSecond": 14280.177298303151,
+      "latencyMs": {
+        "p50": 0.9752999999982421,
+        "p95": 2.1559999999954016,
+        "p99": 3.008300000001327
+      },
+      "queueMs": {
+        "p50": 0.0028000000020256266,
+        "p95": 0.03380000000470318,
+        "p99": 0.07779999999911524
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 70016
+      },
+      "bySize": {
+        "small": {
+          "successes": 14299,
+          "latencyMs": {
+            "p50": 0.9752999999982421,
+            "p95": 2.1559999999954016,
+            "p99": 3.008300000001327
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "mixed",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1001.5271999999968,
+      "successes": 5010,
+      "errors": {},
+      "successesPerSecond": 5002.36039520446,
+      "latencyMs": {
+        "p50": 3.017199999994773,
+        "p95": 5.782299999998941,
+        "p99": 7.343699999997625
+      },
+      "queueMs": {
+        "p50": 0.004700000004959293,
+        "p95": 0.14710000000195578,
+        "p99": 0.19539999999688007
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 1642112
+      },
+      "bySize": {
+        "small": {
+          "successes": 4454,
+          "latencyMs": {
+            "p50": 2.9826000000030035,
+            "p95": 5.72269999999844,
+            "p99": 7.256099999998696
+          }
+        },
+        "large": {
+          "successes": 556,
+          "latencyMs": {
+            "p50": 3.3379999999961,
+            "p95": 6.188300000001618,
+            "p99": 8.126900000002934
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "json",
+      "workload": "mixed",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1012.0156999999963,
+      "successes": 1662,
+      "errors": {},
+      "successesPerSecond": 1642.2670122607842,
+      "latencyMs": {
+        "p50": 9.092900000003283,
+        "p95": 17.230999999999767,
+        "p99": 22.956899999997404
+      },
+      "queueMs": {
+        "p50": 0.026799999999639113,
+        "p95": 1.72269999999844,
+        "p99": 1.8773000000001048
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 2690176
+      },
+      "bySize": {
+        "small": {
+          "successes": 1478,
+          "latencyMs": {
+            "p50": 8.61760000000504,
+            "p95": 14.789100000001781,
+            "p99": 20.096300000004703
+          }
+        },
+        "large": {
+          "successes": 184,
+          "latencyMs": {
+            "p50": 15.52730000000156,
+            "p95": 22.186699999998382,
+            "p99": 38.04960000000574
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "large",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1066.0962999999974,
+      "successes": 205,
+      "errors": {},
+      "successesPerSecond": 192.2903212402111,
+      "latencyMs": {
+        "p50": 78.494200000001,
+        "p95": 113.39049999999406,
+        "p99": 126.87879999999859
+      },
+      "queueMs": {
+        "p50": 14.760599999994156,
+        "p95": 24.591800000001967,
+        "p99": 31.051500000001397
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 205,
+          "latencyMs": {
+            "p50": 78.494200000001,
+            "p95": 113.39049999999406,
+            "p99": 126.87879999999859
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "bytes",
+      "workload": "large",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1073.0936000000002,
+      "successes": 851,
+      "errors": {},
+      "successesPerSecond": 793.0342702630971,
+      "latencyMs": {
+        "p50": 78.94340000000375,
+        "p95": 92.93319999999949,
+        "p99": 107.59939999999915
+      },
+      "queueMs": {
+        "p50": 62.552999999999884,
+        "p95": 75.39639999999781,
+        "p99": 88.72699999999895
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 851,
+          "latencyMs": {
+            "p50": 78.94340000000375,
+            "p95": 92.93319999999949,
+            "p99": 107.59939999999915
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "large",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1064.4512000000032,
+      "successes": 226,
+      "errors": {},
+      "successesPerSecond": 212.31598029106388,
+      "latencyMs": {
+        "p50": 73.35970000000088,
+        "p95": 85.40769999999611,
+        "p99": 87.96220000000176
+      },
+      "queueMs": {
+        "p50": 13.648600000000442,
+        "p95": 20.040899999999965,
+        "p99": 23.365499999999884
+      },
+      "admission": {
+        "peakCalls": 13,
+        "peakBytes": 6869304
+      },
+      "bySize": {
+        "small": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        },
+        "large": {
+          "successes": 226,
+          "latencyMs": {
+            "p50": 73.35970000000088,
+            "p95": 85.40769999999611,
+            "p99": 87.96220000000176
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "json",
+      "workload": "mixed",
+      "logicalConcurrency": 16,
+      "elapsedMs": 1021.9109000000026,
+      "successes": 1560,
+      "errors": {},
+      "successesPerSecond": 1526.551874532306,
+      "latencyMs": {
+        "p50": 9.21480000000156,
+        "p95": 19.704200000000128,
+        "p99": 31.21929999999702
+      },
+      "queueMs": {
+        "p50": 0.02899999999499414,
+        "p95": 1.7397999999957392,
+        "p99": 2.0542999999961467
+      },
+      "admission": {
+        "peakCalls": 16,
+        "peakBytes": 2166144
+      },
+      "bySize": {
+        "small": {
+          "successes": 1387,
+          "latencyMs": {
+            "p50": 8.806599999996251,
+            "p95": 18.53240000000369,
+            "p99": 25.69129999999859
+          }
+        },
+        "large": {
+          "successes": 173,
+          "latencyMs": {
+            "p50": 15.574899999999616,
+            "p95": 33.20440000000235,
+            "p99": 43.14619999999559
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "mode": "bytes",
+      "workload": "mixed",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1009.613099999995,
+      "successes": 5130,
+      "errors": {},
+      "successesPerSecond": 5081.154355069309,
+      "latencyMs": {
+        "p50": 11.915000000000873,
+        "p95": 19.037499999998545,
+        "p99": 27.453999999997905
+      },
+      "queueMs": {
+        "p50": 0.004999999997380655,
+        "p95": 0.034899999998742715,
+        "p99": 0.26529999999911524
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 4472320
+      },
+      "bySize": {
+        "small": {
+          "successes": 4560,
+          "latencyMs": {
+            "p50": 11.79439999999886,
+            "p95": 18.92280000000028,
+            "p99": 27.39140000000043
+          }
+        },
+        "large": {
+          "successes": 570,
+          "latencyMs": {
+            "p50": 12.735999999997148,
+            "p95": 20.121800000000803,
+            "p99": 28.786100000004808
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "mode": "json",
+      "workload": "small",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1007.623599999999,
+      "successes": 16961,
+      "errors": {},
+      "successesPerSecond": 16832.674423266802,
+      "latencyMs": {
+        "p50": 3.3038000000015018,
+        "p95": 7.314399999995658,
+        "p99": 8.2471000000005
+      },
+      "queueMs": {
+        "p50": 0.002599999999802094,
+        "p95": 0.03670000000420259,
+        "p99": 0.11110000000189757
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 280064
+      },
+      "bySize": {
+        "small": {
+          "successes": 16961,
+          "latencyMs": {
+            "p50": 3.3038000000015018,
+            "p95": 7.314399999995658,
+            "p99": 8.2471000000005
+          }
+        },
+        "large": {
+          "successes": 0,
+          "latencyMs": {
+            "p50": null,
+            "p95": null,
+            "p99": null
+          }
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "bytes",
+      "workload": "mixed",
+      "logicalConcurrency": 64,
+      "elapsedMs": 1011.5987999999998,
+      "successes": 6472,
+      "errors": {},
+      "successesPerSecond": 6397.793275357782,
+      "latencyMs": {
+        "p50": 9.360899999999674,
+        "p95": 13.805999999996857,
+        "p99": 16.325500000006286
+      },
+      "queueMs": {
+        "p50": 0.005599999996775296,
+        "p95": 0.026799999999639113,
+        "p99": 0.2438999999940279
+      },
+      "admission": {
+        "peakCalls": 64,
+        "peakBytes": 4472320
+      },
+      "bySize": {
+        "small": {
+          "successes": 5753,
+          "latencyMs": {
+            "p50": 9.26589999999851,
+            "p95": 13.662099999994098,
+            "p99": 16.24539999999979
+          }
+        },
+        "large": {
+          "successes": 719,
+          "latencyMs": {
+            "p50": 10.1362999999983,
+            "p95": 14.532800000000861,
+            "p99": 17.586499999997613
+          }
+        }
+      }
+    }
+  ],
+  "order": [
+    {
+      "trial": 1,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 2,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 3,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 2,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 2,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 3,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 1,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 1,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 1,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 1,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 1,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 3,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 1,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 1,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 1,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 1,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 2,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "small"
+    },
+    {
+      "trial": 2,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 2,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 3,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "concurrency": 16,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 1,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 3,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "large"
+    },
+    {
+      "trial": 2,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "large"
+    },
+    {
+      "trial": 3,
+      "concurrency": 16,
+      "mode": "json",
+      "workload": "mixed"
+    },
+    {
+      "trial": 1,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "mixed"
+    },
+    {
+      "trial": 2,
+      "concurrency": 64,
+      "mode": "json",
+      "workload": "small"
+    },
+    {
+      "trial": 3,
+      "concurrency": 64,
+      "mode": "bytes",
+      "workload": "mixed"
+    }
+  ],
+  "finishedAt": "2026-12-12T14:55:16.224Z"
+}
