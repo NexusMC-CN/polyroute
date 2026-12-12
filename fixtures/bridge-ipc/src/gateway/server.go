@@ -25,7 +25,8 @@ type operation struct {
 }
 
 var operations = map[string]operation{
-	"echo.json": {0, service.Echo}, "echo.bytes": {1, service.Echo}, "delay.json": {0, service.Delay},
+	"pricing.quote": {1, service.Quote},
+	"echo.json":     {0, service.Echo}, "echo.bytes": {1, service.Echo}, "delay.json": {0, service.Delay},
 	"wait.bytes": {1, service.Wait}, "ignore.bytes": {1, service.Ignore}, "panic.bytes": {1, service.Panic},
 	"service.stats": {0, service.Stats}, "bridge.stats": {0, nil},
 }
@@ -165,7 +166,11 @@ func (s *session) execute(frame Frame, handler func(context.Context, []byte) ([]
 		return
 	}
 	if err != nil {
-		s.failure(frame, "business", "HANDLER")
+		kind := "business"
+		if errors.Is(err, service.ErrInput) {
+			kind = "input"
+		}
+		s.failure(frame, kind, "HANDLER")
 		return
 	}
 	if len(output) > maxPayloadBytes || frame.Mode == 0 && !json.Valid(output) {
@@ -232,4 +237,3 @@ func (s *session) writeLoop() {
 		}
 	}
 }
-
