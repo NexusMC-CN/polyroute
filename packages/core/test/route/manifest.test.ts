@@ -24,6 +24,22 @@ const manifest = {
 } as const
 
 describe('RouteManifest', () => {
+  it('round trips a named Go catch-all and keeps its capture name', () => {
+    const input = { ...manifest, routes: [{ ...go, path: '/users/:id/*', catchAllParam: 'path' }] }
+    expect(core.parseManifest(JSON.parse(JSON.stringify(input)))).toEqual(input)
+  })
+
+  it.each([
+    { ...go, path: '/users/*', catchAllParam: 'bad-name' },
+    { ...go, path: '/users/*', catchAllParam: 123 },
+    { ...go, path: '/users/*', catchAllParam: '' },
+    { ...go, path: '/users/:id/*', catchAllParam: 'id' },
+    { ...go, catchAllParam: 'path' },
+    { ...node, catchAllParam: 'path' },
+  ])('rejects invalid or misplaced catch-all capture metadata %j', route => {
+    expect(() => core.parseManifest({ ...manifest, routes: [route] })).toThrow(/catchAllParam|catch-all/)
+  })
+
   it('round trips a plugin wildcard declaration without handler module fields', () => {
     const descriptor: RouteBuildDescriptor = plugin
     const input = { ...manifest, routes: [descriptor, go] }

@@ -1,11 +1,13 @@
 export type RouteSegment =
   | { kind: 'static'; value: string }
   | { kind: 'param'; name: string }
+  | { kind: 'wildcard'; name: string }
 
 export type RoutePatternSegment = RouteSegment | { kind: 'wildcard' }
 
 export interface ParseRouteDirectoryOptions {
   routeParams?: boolean
+  catchAll?: boolean
 }
 
 export interface ParsedRoutePattern {
@@ -37,11 +39,20 @@ export function parseRouteDirectory(
   }
 
   const params = new Set<string>()
-  const segments: RouteSegment[] = relativeDirectory.split('/').map((segment) => {
+  const directories = relativeDirectory.split('/')
+  const segments: RouteSegment[] = directories.map((segment, index) => {
     if (segment === '' || segment === '.' || segment === '..') {
       fail('empty and traversal segments are not supported')
     }
     if (segment.startsWith('[') || (options.routeParams && segment.startsWith('_'))) {
+      const catchAll = options.catchAll ? /^\[\.\.\.([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(segment) : null
+      if (catchAll) {
+        const name = catchAll[1]!
+        if (index !== directories.length - 1) fail('catch-all must be the final directory')
+        if (params.has(name)) fail(`duplicate parameter ${JSON.stringify(name)}`)
+        params.add(name)
+        return { kind: 'wildcard', name }
+      }
       const match = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(segment)
       const underscoreMatch = options.routeParams ? /^_([A-Za-z_][A-Za-z0-9_]*)$/.exec(segment) : null
       if (!match && !underscoreMatch) fail('parameters must use a single [name] or _name identifier')
@@ -59,6 +70,7 @@ export function parseRouteDirectory(
   return {
     path: '/' + segments.map((segment) => {
       if (segment.kind === 'static') return segment.value
+      if (segment.kind === 'wildcard') return '*'
       return `:${segment.name}`
     }).join('/'),
     segments,

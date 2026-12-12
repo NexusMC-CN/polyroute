@@ -30,5 +30,6 @@ export type RouteBuildDescriptor = RouteBase & (
       packageName: string
       goPackageKey: string
       handlerKey: string
+      catchAllParam?: string
     }
 )

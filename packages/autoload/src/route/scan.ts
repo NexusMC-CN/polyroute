@@ -38,6 +38,7 @@ export interface DiscoveredRoute {
   methods: HttpMethod[]
   exports: Partial<Record<HttpMethod, string>>
   packageName?: string
+  catchAllParam?: string
 }
 
 export interface GoBuildPackage {
@@ -134,8 +135,12 @@ async function mapRoute(
   if (!discovered) return undefined
   const relativeDirectory = relative(routeRoot, dirname(file.absolutePath)).split(sep).join('/')
   let parsedPath: string
+  let catchAllParam: string | undefined
   try {
-    parsedPath = parseRouteDirectory(relativeDirectory === '.' ? '' : relativeDirectory, { routeParams }).path
+    const parsed = parseRouteDirectory(relativeDirectory === '.' ? '' : relativeDirectory, { routeParams, catchAll: discovered.language === 'go' })
+    parsedPath = parsed.path
+    const catchAll = parsed.segments.find(segment => segment.kind === 'wildcard')
+    if (catchAll?.kind === 'wildcard') catchAllParam = catchAll.name
   } catch (error) {
     sourceError(source, error)
   }
@@ -143,6 +148,7 @@ async function mapRoute(
     ...discovered,
     id: deriveRouteId({ namespace, language: discovered.language, sourceFile: source }),
     path: prefix ? prefix + (parsedPath === '/' ? '' : parsedPath) : parsedPath,
+    ...(catchAllParam ? { catchAllParam } : {}),
   }
 }
 
@@ -205,6 +211,7 @@ export function toBuildDescriptors(routes: readonly DiscoveredRoute[], mappings:
         packageName: route.packageName!,
         ...packageInfo,
         handlerKey: `handler_${createHash('sha256').update(JSON.stringify([route.id, method])).digest('hex').slice(0, 16)}`,
+        ...(route.catchAllParam ? { catchAllParam: route.catchAllParam } : {}),
       }
     }
     const entry = mappings.nodeEntries.get(route.source)

@@ -33,6 +33,35 @@ async function fixture(files: Record<string, string>) {
 }
 
 describe('route discovery', () => {
+  it('discovers Go named catch-all routes and materializes the capture name', async () => {
+    const source = 'src/routes/files/[...path]/route.go'
+    const routes = await scanRoutes(await fixture({ [source]: goHandler }))
+    expect(routes).toMatchObject([{ path: '/files/*', catchAllParam: 'path', methods: ['GET'] }])
+    expect(toBuildDescriptors(routes, { nodeEntries: new Map(), goPackages: new Map([[source, { importPath: 'example.com/app/generated/files', goPackageKey: 'files' }]]) }))
+      .toMatchObject([{ path: '/files/*', catchAllParam: 'path', runtime: 'go' }])
+  })
+
+  it('rejects a Go catch-all that would shadow a more specific Node route', async () => {
+    const options = await fixture({
+      'src/routes/files/[...path]/route.go': goHandler,
+      'src/routes/files/read/Read.ts': tsHandler,
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/collision.*route\.go.*Read\.ts|collision.*Read\.ts.*route\.go/)
+  })
+
+  it('rejects catch-all name changes as a workaround for a same-method conflict', async () => {
+    const options = await fixture({
+      'src/routes/files/[...path]/route.go': goHandler,
+      'src/routes/files/[...rest]/route.go': goHandler,
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/route collision/)
+  })
+
+  it('continues rejecting Node filesystem catch-all directories', async () => {
+    const options = await fixture({ 'src/routes/files/[...path]/Read.ts': tsHandler })
+    await expect(scanRoutes(options)).rejects.toThrow(/Invalid route directory/)
+  })
+
   it('discovers freely named Node routes by their method exports and directory', async () => {
     const options = await fixture({
       'src/routes/users/Users.res': 'let label = "users"\nlet get = () => label',

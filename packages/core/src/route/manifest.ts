@@ -19,6 +19,7 @@ export type RuntimeRoute = RouteBase & (
       language: 'go'
       runtime: 'go'
       handlerKey: string
+      catchAllParam?: string
     }
 )
 
@@ -78,12 +79,19 @@ const pluginRoute = objectSchema({
   pluginName: { ...nonEmpty, pattern: '\\S' },
 })
 
-const goRoute = objectSchema({
+const goRouteRequired = objectSchema({
   ...routeBase,
   language: { const: 'go' },
   runtime: { const: 'go' },
   handlerKey: { ...nonEmpty, pattern: '^[A-Za-z_][A-Za-z0-9_-]*(?![\\s\\S])' },
 })
+const goRoute: ObjectSchema = {
+  ...goRouteRequired,
+  properties: {
+    ...goRouteRequired.properties,
+    catchAllParam: { ...nonEmpty, pattern: '^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])' },
+  },
+}
 
 /** Structural validation. Collection-wide identity and route conflict rules apply in parseManifest. */
 export const routeManifestSchema = {
@@ -144,6 +152,10 @@ function schemaError(schema: Schema, value: unknown, at: string): string | undef
       }
       for (const key of Object.keys(value)) {
         if (!Object.hasOwn(schema.properties, key)) return `${at}.${key} is unexpected`
+        if (!schema.required.includes(key)) {
+          const error = schemaError(schema.properties[key]!, value[key], `${at}.${key}`)
+          if (error) return error
+        }
       }
       return undefined
   }
@@ -161,8 +173,16 @@ export function parseManifest(value: unknown, expected: ManifestExpectations = {
   }
 
   assertUniqueRouteIds(manifest.routes.map(({ id, source, language }) => ({ id, sourceFile: source, language })))
-  const goWildcard = manifest.routes.find((route) => route.runtime === 'go' && route.path.split('/').includes('*'))
-  if (goWildcard) throw new Error(`Manifest route path for ${JSON.stringify(goWildcard.id)} uses a wildcard unsupported by Go`)
+  for (const route of manifest.routes) {
+    if (route.runtime !== 'go') continue
+    const wildcard = route.path.split('/').includes('*')
+    if (wildcard !== (route.catchAllParam !== undefined)) {
+      throw new Error(`Manifest route path for ${JSON.stringify(route.id)} requires catchAllParam exactly for a Go catch-all`)
+    }
+    if (route.catchAllParam && route.path.split('/').includes(':' + route.catchAllParam)) {
+      throw new Error(`Manifest catchAllParam for ${JSON.stringify(route.id)} duplicates a route parameter`)
+    }
+  }
   let conflicts: ReturnType<typeof validateRouteSet>
   try {
     conflicts = validateRouteSet(manifest.routes.map((route) => ({ ...route, methods: [route.method] })))
