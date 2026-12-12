@@ -36,6 +36,7 @@ export interface FixtureServer {
 }
 export interface PreparedFixture {
   directory: string
+  compileBridge(): Promise<string>
   start(options?: { path?: string }): Promise<FixtureServer>
   verifyVendorBuild(): Promise<void>
   close(): Promise<void>
@@ -78,6 +79,15 @@ export async function prepareFixture(): Promise<PreparedFixture> {
     if (await metadata(directory) !== before) throw new Error('readonly build rewrote Go module metadata')
     return {
       directory,
+      async compileBridge() {
+        const root = fileURLToPath(new URL('../../../../../', import.meta.url))
+        await execute(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--ignoreConfig', '--target', 'ES2022',
+          '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--types', 'node', '--typeRoots', join(root, 'node_modules/@types'),
+          '--strict', '--skipLibCheck', '--rootDir', 'src', '--outDir', 'build',
+          'src/bridge/frame.ts', 'src/bridge/connection.ts', 'src/bridge/json.ts', 'src/bridge/client.ts'],
+          { cwd: directory, windowsHide: true, timeout: 30000 })
+        return join(directory, 'build/bridge/client.js')
+      },
       async start(options = {}) {
         const token = randomBytes(24).toString('hex')
         const child = spawn(executable, options.path ? ['--path', options.path] : [], {

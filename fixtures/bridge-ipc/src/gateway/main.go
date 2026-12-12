@@ -135,9 +135,7 @@ func run() error {
 			if !handshake(conn, token) {
 				return
 			}
-			// Task 3 replaces this established-session loop with bounded request dispatch.
-			// Until then no business messages are accepted after authentication.
-			_, _ = readFrame(conn)
+			serveConnection(conn)
 		}()
 	}
 }
