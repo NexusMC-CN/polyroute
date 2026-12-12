@@ -21,7 +21,8 @@ async function project(freeNames = false) {
     await rename(join(root, 'src/routes/catalog/route_CatalogRoute.res'), join(root, 'src/routes/catalog/Catalog.res'))
     await mkdir(join(root, 'src/routes/helpers'))
     await writeFile(join(root, 'src/routes/helpers/values.ts'), 'throw new Error("helper must not execute"); export const label = "helper"')
-    await writeFile(join(root, 'src/routes/helpers/Helpers.res'), 'let label = "helper"')
+    await writeFile(join(root, 'src/routes/helpers/Helpers.res'), 'let get = () => "hidden"\nlet label = get()')
+    await writeFile(join(root, 'src/routes/helpers/Helpers.resi'), 'let label: string')
   }
   return root
 }
@@ -129,6 +130,70 @@ test('build and start serve freely named TypeScript and ReScript alongside Go th
     }
   } finally {
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('serves named Go catch-all params with precedence, frozen names and Node-only reuse', { timeout: 150_000 }, async () => {
+  const root = await project(true)
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    const routes = {
+      'files/[...path]': 'fmt.Fprintf(w, "rest=%s", r.PathValue("path"))',
+      'files/[id]': 'fmt.Fprintf(w, "id=%s", r.PathValue("id"))',
+      'files/read': 'fmt.Fprint(w, "static")',
+      'nested/[id]/[...rest]': 'fmt.Fprintf(w, "%s:%s", r.PathValue("id"), r.PathValue("rest"))',
+    }
+    for (const [directory, body] of Object.entries(routes)) {
+      await mkdir(join(root, 'src/routes', directory), { recursive: true })
+      await writeFile(join(root, 'src/routes', directory, 'route.go'), 'package files\nimport ("net/http";"fmt")\nfunc GET(w http.ResponseWriter,r *http.Request) {' + body + '}\n')
+    }
+    server = await serve(root, 'dev')
+    const initial = await server.next()
+    for (const [path, body] of [['/files/read', 'static'], ['/files/a', 'id=a'], ['/files/a/b/c', 'rest=a/b/c'], ['/files/a%20b/c', 'rest=a b/c'], ['/files/%252F/c', 'rest=%2F/c'], ['/nested/42/a/b', '42:a/b']]) {
+      const response = await request(initial, path)
+      expect(response.status, path).toBe(200)
+      expect(await response.text(), path).toBe(body)
+    }
+    for (const path of ['/files', '/files/', '/files/a/', '/files/a//b']) expect((await request(initial, path)).status, path).toBe(404)
+    for (const path of ['/files/a%2Fb/c', '/files/a%5Cb/c', '/files/%FF/c']) expect((await request(initial, path)).status, path).toBe(400)
+    const { request: rawRequest } = await import('node:http')
+    const dotStatus = await new Promise<number | undefined>((resolve, reject) => {
+      const raw = rawRequest('http://' + initial.publicAddress, { path: '/files/%2e%2e/c' }, response => { response.resume(); resolve(response.statusCode) })
+      raw.on('error', reject)
+      raw.end()
+    })
+    expect(dotStatus).toBe(400)
+    const head = await request(initial, '/files/a/b', 'HEAD')
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
+    const options = await request(initial, '/files/a/b', 'OPTIONS')
+    expect(options.status).toBe(204)
+    expect(options.headers.get('allow')?.split(/, */).sort()).toEqual(['GET', 'HEAD', 'OPTIONS'])
+    const rejected = await request(initial, '/files/a/b', 'POST')
+    expect(rejected.status).toBe(405)
+    expect(rejected.headers.get('allow')?.split(/, */).sort()).toEqual(['GET', 'HEAD'])
+
+    const generation = join(root, '.polyroute/builds', initial.generationId)
+    const manifest = JSON.parse(await readFile(join(generation, 'manifest.json'), 'utf8'))
+    expect(manifest.routes).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/files/*', catchAllParam: 'path' })]))
+    const tampered = { ...manifest, routes: manifest.routes.map((route: { path: string }) => route.path === '/files/*' ? { ...route, catchAllParam: 'other' } : route) }
+    await writeFile(join(generation, 'tampered.json'), JSON.stringify(tampered))
+    await expect(execute(join(generation, process.platform === 'win32' ? 'gateway.exe' : 'gateway'), [
+      '--manifest', join(generation, 'tampered.json'), '--build-root', join(root, '.polyroute/builds'), '--check',
+    ], { cwd: root, windowsHide: true })).rejects.toThrow(/compiled handlerKey/)
+
+    await writeFile(join(root, 'src/user/label.ts'), "export const userLabel = 'catchall-update'\n")
+    const updated = await server.next()
+    expect(updated.gatewayPid).toBe(initial.gatewayPid)
+    expect(updated.gatewayArtifactId).toBe(initial.gatewayArtifactId)
+    expect(updated.goRegistryId).toBe(initial.goRegistryId)
+    expect(await (await request(updated, '/files/a/b')).text()).toBe('rest=a/b')
+    expect(await (await request(updated, '/profiles/me')).json()).toMatchObject({ user: 'catchall-update' })
+    const updatedManifest = JSON.parse(await readFile(join(root, '.polyroute/builds', updated.generationId, 'manifest.json'), 'utf8'))
+    expect(updatedManifest.routes).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/files/*', catchAllParam: 'path' })]))
+  } finally {
+    await server?.stop()
+    await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
 })
 

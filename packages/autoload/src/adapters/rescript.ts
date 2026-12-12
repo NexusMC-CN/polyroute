@@ -56,8 +56,8 @@ function tokenize(source: string): Token[] {
   return tokens
 }
 
-export function scanRescriptRoute(sourcePath: string, source: string, strict = true): SourceRoute | undefined {
-  const exports = new Map<string, string>()
+function publicBindings(sourcePath: string, source: string, strict: boolean): string[] {
+  const names: string[] = []
   const tokens = tokenize(source)
   let privateBinding = false
   for (let index = 0; index < tokens.length; index++) {
@@ -74,14 +74,24 @@ export function scanRescriptRoute(sourcePath: string, source: string, strict = t
       if (strict) throw new Error(`${sourcePath}: route bindings must use a simple identifier after let`)
       continue
     }
-    if (!strict && !isMethodName(binding.value)) continue
-    const method = rescriptMethod(binding.value)
-    if (!method) assertMethodExport(sourcePath, binding.value)
-    if (binding.value !== method!.toLowerCase()) {
-      throw new Error(`${sourcePath}: unknown route export ${JSON.stringify(binding.value)}; ReScript route bindings use lowercase method names`)
+    names.push(binding.value)
+  }
+  return names
+}
+
+export function scanRescriptRoute(sourcePath: string, source: string, strict = true, signature?: string): SourceRoute | undefined {
+  const exports = new Map<string, string>()
+  const visible = signature === undefined ? undefined : new Set(publicBindings(sourcePath + 'i', signature, false))
+  for (const name of publicBindings(sourcePath, source, strict)) {
+    if (visible && !visible.has(name)) continue
+    if (!strict && !isMethodName(name)) continue
+    const method = rescriptMethod(name)
+    if (!method) assertMethodExport(sourcePath, name)
+    if (name !== method!.toLowerCase()) {
+      throw new Error(`${sourcePath}: unknown route export ${JSON.stringify(name)}; ReScript route bindings use lowercase method names`)
     }
     if (exports.has(method!)) throw new Error(`${sourcePath}: duplicate ${method} route binding`)
-    exports.set(method!, binding.value)
+    exports.set(method!, name)
   }
   const mapped = methodsFromExports(sourcePath, exports)
   if (Object.keys(mapped).length === 0) {

@@ -242,7 +242,7 @@ routes 查看 current 指针所选的已构建代次，显示方法、URL、语�
 
 ### 文件路由约定
 
-路由扫描只遍历 routing.filesystem.directory（兼容旧 routesDir）。在该目录内，.ts 文件导出大写 GET/POST 等方法、.res 文件公开绑定小写 get/post 等方法时识别为路由；没有方法的 helper 和 .d.ts 声明文件跳过，扫描不会执行源码。普通命名的路由允许辅助导出，注释、字符串、嵌套或 @private 绑定不会成为 Handler。旧 route.ts 与 route_*.res 保留严格的导出诊断。业务辅助模块若也导出 HTTP 方法，请放到路由目录外或通过 exclude 排除。树外 symlink 和无关 ReScript 文件不影响发现；树内 symlink 仍拒绝。ReScript 模块唯一性由真实编译项目验证；路由排除规则不替代编译器配置。
+路由扫描只遍历 routing.filesystem.directory（兼容旧 routesDir）。在该目录内，.ts 文件导出大写 GET/POST 等方法、.res 文件公开绑定小写 get/post 等方法时识别为路由；没有方法的 helper 和 .d.ts 声明文件跳过，扫描不会执行源码。普通命名的路由允许辅助导出，注释、字符串、嵌套、@private 绑定以及被相邻 .resi 接口隐藏的方法不会成为 Handler。旧 route.ts 与 route_*.res 保留严格的导出诊断。业务辅助模块若也导出 HTTP 方法，请放到路由目录外或通过 exclude 排除。树外 symlink 和无关 ReScript 文件不影响发现；树内 symlink 仍拒绝。ReScript 模块唯一性由真实编译项目验证；路由排除规则不替代编译器配置。
 
 ```text
 src/routes/
@@ -253,7 +253,7 @@ src/routes/
 
 在空前缀配置下，上述文件分别对应 /profiles/me、/users/:id、/catalog。目录决定 URL，文件类型决定语言。文件路由的默认 Route ID 由命名空间、语言和项目相对源码身份派生，修改函数体不会改变该身份。
 
-- 支持静态路径和单段 [name] 参数；routeParams: true 时也接受 Autoload 风格的 _name 目录。Go 源码目录只支持单段参数。
+- 支持静态路径和单段 [name] 参数；routeParams: true 时也接受 Autoload 风格的 _name 目录。Go 文件路由还支持末尾 [...name] 命名 catch-all，捕获一个或多个非空路径段。
 - 首版方法为 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`、`OPTIONS`。
 - 同一方法的同形路径冲突会在构建时拒绝，参数名称不同不能绕过冲突。
 - Fastify 自己处理 Node 路由的静态、参数和 wildcard 优先级；Go 更具体时由 Gateway 执行。跨 Runtime 的 Node 更具体/同等优先冲突会在构建时拒绝。
@@ -303,6 +303,22 @@ func GET(w http.ResponseWriter, r *http.Request) {
 ```
 
 路由目录视作完整 Go package。生成器保留同目录 helper、构建标签、平台文件后缀和 embed 资源，并检查 `internal` 导入范围。`[id]` 不会进入 Go import path；生成源码位于所属 module 的合法 `polyroute_generated/` 后代。框架不改写用户的 `go.mod` / `go.work`，首版拒绝 cgo。
+
+多级路径使用末尾的 `[...path]` 目录，例如 `src/routes/files/[...path]/route.go`：
+
+```go
+package files
+
+import "net/http"
+
+func GET(w http.ResponseWriter, r *http.Request) {
+    _, _ = w.Write([]byte(r.PathValue("path")))
+}
+```
+
+`GET /files/a/b/c` 返回 `a/b/c`，清单中的规范路径为 `/files/*`。可以组合单段参数，例如 `users/[id]/[...path]`，分别通过 PathValue("id") 和 PathValue("path") 取值。静态段优先于单段参数，单段参数优先于 catch-all；相同方法的同形 catch-all 不允许改名绕过冲突。
+
+catch-all 必须是最后一段、参数名不能重复，且至少匹配一个非空段；`/files`、`/files/`、重复斜杠和末尾空段不匹配。各段只解码一次，编码的路径分隔符和点段仍拒绝。Go catch-all 不能遮蔽更具体的 Node 路由，这类跨运行时冲突在构建阶段报告。当前仅为 Go 文件路由开放；Go 代码注册和 Node 文件目录仍不接受 catch-all，Node 插件可继续声明原生 wildcard。
 
 ### Go Gateway middleware
 
@@ -451,11 +467,14 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 
 CI 在 push、pull_request 和手动触发时执行目录规范、构建、类型、测试、包内容与独立安装检查。当前边界包括：
 
-- Go 源码路由目录首版不支持 catch-all、可选段或正则路径；Fastify 插件可声明原生 wildcard。cgo、WebSocket 和无停机 Go 更新不在预览范围。
+- Go 文件路由支持末尾命名 catch-all；可选段、可选 catch-all 和正则路径不在范围内。Fastify 插件可声明原生 wildcard；Go 代码注册仍不支持 wildcard。cgo 和无停机 Go 更新不在预览范围。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
 - Go 指纹扫描采用轻量 import / embed 分析，复杂导入与少见 glob 边界仍需继续验证。
 
 ## 开发文档
+
+- [自由命名的 TS/ReScript 文件路由](docs/superpowers/specs/2026-12-13-free-route-names-design.md)
+- [Go 文件路由命名 catch-all](docs/superpowers/specs/2026-12-13-go-catchall-design.md)
 
 源码按功能放在各包的 `src/<功能>/`，测试放在 `test/<功能>/`。源码根目录只保留包入口；文件名使用简短单词，功能通过目录表达，例如 `generation/pointer.ts`。Go 平台后缀、ReScript 模块名等语言约定保留。
 

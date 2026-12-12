@@ -27,19 +27,20 @@ const goRegistryID = "@@GO_REGISTRY_ID@@"
 
 var tokenPattern = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 
-type compiledRoute struct{ id, method, path string }
+type compiledRoute struct{ id, method, path, catchAllParam string }
 
 type route struct {
-	ID         string `json:"id"`
-	Path       string `json:"path"`
-	Method     string `json:"method"`
-	Source     string `json:"source"`
-	Language   string `json:"language"`
-	Runtime    string `json:"runtime"`
-	HandlerKey string `json:"handlerKey,omitempty"`
-	Entry      string `json:"entry,omitempty"`
-	ExportName string `json:"exportName,omitempty"`
-	PluginName string `json:"pluginName,omitempty"`
+	ID            string `json:"id"`
+	Path          string `json:"path"`
+	Method        string `json:"method"`
+	Source        string `json:"source"`
+	Language      string `json:"language"`
+	Runtime       string `json:"runtime"`
+	HandlerKey    string `json:"handlerKey,omitempty"`
+	Entry         string `json:"entry,omitempty"`
+	ExportName    string `json:"exportName,omitempty"`
+	PluginName    string `json:"pluginName,omitempty"`
+	CatchAllParam string `json:"catchAllParam,omitempty"`
 }
 type manifest struct {
 	ManifestVersion   int     `json:"manifestVersion"`
@@ -176,7 +177,7 @@ func loadState(manifestPath, buildRoot, endpoint, token string) (*runtimeState, 
 	registered := 0
 	for _, r := range value.Routes {
 		if r.Runtime == "go" {
-			if compiled, ok := compiledRoutes[r.HandlerKey]; !ok || compiled != (compiledRoute{r.ID, r.Method, r.Path}) {
+			if compiled, ok := compiledRoutes[r.HandlerKey]; !ok || compiled != (compiledRoute{r.ID, r.Method, r.Path, r.CatchAllParam}) {
 				return nil, fmt.Errorf("Go route does not match compiled handlerKey %q", r.HandlerKey)
 			}
 			registered++
@@ -240,10 +241,14 @@ func validateRoutes(routes []route) error {
 			if r.Language != "go" || !validHandlerKey.MatchString(r.HandlerKey) || r.Entry != "" || r.ExportName != "" || r.PluginName != "" {
 				return errors.New("invalid Go route shape")
 			}
+			wildcard := strings.HasSuffix(r.Path, "/*")
+			if wildcard != (r.CatchAllParam != "") || (r.CatchAllParam != "" && !validParam(r.CatchAllParam)) {
+				return errors.New("invalid Go catch-all parameter")
+			}
 		} else if r.Runtime == "node" {
 			validPlugin := r.Language == "plugin" && strings.TrimSpace(r.PluginName) != "" && r.Entry == "" && r.ExportName == ""
 			validSource := (r.Language == "typescript" || r.Language == "rescript") && r.PluginName == "" && validRelativePath(r.Entry, true) && nodeEntryPattern.MatchString(r.Entry) && r.ExportName != ""
-			if r.HandlerKey != "" || (!validPlugin && !validSource) {
+			if r.HandlerKey != "" || r.CatchAllParam != "" || (!validPlugin && !validSource) {
 				return errors.New("invalid Node route shape")
 			}
 		} else {
@@ -256,7 +261,7 @@ func validateRoutes(routes []route) error {
 		normalized := make([]string, len(parts))
 		params := make(map[string]bool)
 		for i, part := range parts {
-			if part == "*" && r.Runtime == "node" && i == len(parts)-1 {
+			if part == "*" && (r.Runtime == "node" || r.CatchAllParam != "") && i == len(parts)-1 {
 				normalized[i] = "*"
 			} else if strings.HasPrefix(part, ":") {
 				name := strings.TrimPrefix(part, ":")
@@ -273,6 +278,9 @@ func validateRoutes(routes []route) error {
 				}
 				normalized[i] = part
 			}
+		}
+		if r.CatchAllParam != "" && params[r.CatchAllParam] {
+			return errors.New("duplicate catch-all parameter")
 		}
 		structure := [2]string{strings.Join(normalized, "/"), r.Method}
 		if structures[structure] {
@@ -404,6 +412,10 @@ func selectGoRoute(state *runtimeState, method string, segments []string) (match
 		if !matched {
 			continue
 		}
+		if candidate.CatchAllParam != "" {
+			params[candidate.CatchAllParam] = params["*"]
+			delete(params, "*")
+		}
 		headAlias := method == http.MethodHead && candidate.Method == http.MethodGet && !state.headPatterns[structuralPath(candidate.Path)]
 		if candidate.Method == method || headAlias {
 			return matchedRoute{candidate, params}, nil
@@ -438,12 +450,12 @@ func routePrecedes(first, second string) bool {
 		length = len(b)
 	}
 	for index := 0; index < length; index++ {
-		leftStatic := !strings.HasPrefix(a[index], ":")
-		rightStatic := !strings.HasPrefix(b[index], ":")
-		if leftStatic != rightStatic {
-			return leftStatic
+		leftRank := routeSegmentRank(a[index])
+		rightRank := routeSegmentRank(b[index])
+		if leftRank != rightRank {
+			return leftRank < rightRank
 		}
-		if leftStatic && a[index] != b[index] {
+		if leftRank == 0 && a[index] != b[index] {
 			return a[index] < b[index]
 		}
 	}
@@ -453,6 +465,16 @@ func routePrecedes(first, second string) bool {
 	leftTrailing := strings.HasSuffix(first, "/") && first != "/"
 	rightTrailing := strings.HasSuffix(second, "/") && second != "/"
 	return !leftTrailing && rightTrailing
+}
+
+func routeSegmentRank(segment string) int {
+	if segment == "*" {
+		return 2
+	}
+	if strings.HasPrefix(segment, ":") {
+		return 1
+	}
+	return 0
 }
 
 func routeSegments(path string) []string {
@@ -499,11 +521,21 @@ func matchPath(pattern string, segments []string) (map[string]string, bool) {
 	if pattern == "/" {
 		want = []string{}
 	}
-	if len(want) != len(segments) {
+	wildcard := len(want) > 0 && want[len(want)-1] == "*"
+	if (!wildcard && len(want) != len(segments)) || (wildcard && len(segments) < len(want)) {
 		return nil, false
 	}
 	params := map[string]string{}
 	for i, item := range want {
+		if item == "*" {
+			for _, segment := range segments[i:] {
+				if segment == "" {
+					return nil, false
+				}
+			}
+			params["*"] = strings.Join(segments[i:], "/")
+			return params, true
+		}
 		if strings.HasPrefix(item, ":") {
 			if segments[i] == "" {
 				return nil, false

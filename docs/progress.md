@@ -6,7 +6,17 @@
 
 TS/ReScript 文件路由取消固定文件名限制，按公开 HTTP 方法识别，目录继续决定 URL；无方法的辅助模块、声明文件和私有绑定跳过。旧入口兼容并保留严格诊断。ReScript 在原目录用项目编译器构建，保留真实模块唯一性、配置、相对资源和实际输出后缀。旧前缀去除后的名称不再被额外保留。
 
-定向验证：Autoload 44 项、ReScript 34 项、CLI integration 4 项通过；真实公网覆盖普通命名入口、routes 清单、helper 跳过、Node-only 更新、失败保留旧代次和 rollback。构建、类型和目录检查通过；全量检查在本次追加的 Go catch-all 工作完成后统一执行。规格见[自由命名路由](superpowers/specs/2026-12-13-free-route-names-design.md)。
+定向验证：Autoload 49 项、ReScript 34 项、CLI integration 5 项通过。真实编译器另复现并验证 .resi 接口只公开 label 时隐藏 get；扫描同步遵循接口可见性。公网覆盖普通命名入口、routes 清单、helper 跳过、Node-only 更新、失败保留旧代次和 rollback；同一 CLI 用例在临时恢复旧扫描实现后按预期失败，当前产物已按字节还原并复验。规格见[自由命名路由](superpowers/specs/2026-12-13-free-route-names-design.md)。
+
+## Go 文件路由命名 catch-all（2026-12-13）
+
+支持末尾 `[...name]`，例如 files/[...path]/route.go 匹配 /files/a/b/c，Handler 通过 r.PathValue("path") 读取 a/b/c。至少一个非空段；静态 > 单段参数 > catch-all。目录名不进入 Go import path；项目 module/workspace 不改写。catchAllParam 由 Core 验证并进入构建描述、运行期 Manifest、Gateway/registry 身份与编译注册表，运行期不能单独篡改名字。Node-only 更新保留名称并复用 Gateway。Go 代码注册 wildcard、Node 文件目录 catch-all、可选段仍不在本次范围。
+
+真实公网断言覆盖多段捕获、单段与静态优先、单段参数组合、HEAD/OPTIONS/405、空段拒绝、一次解码、编码分隔符/点段/无效 UTF-8 拒绝、篡改清单拒绝及 Node-only 复用。跨 Go/Node 所有权与同形冲突继续在构建时校验。规格见[Go catch-all](superpowers/specs/2026-12-13-go-catchall-design.md)。
+
+本地 Windows 最终验证：`pnpm check:structure`（214 个代码文件）、`pnpm build`、`pnpm typecheck`、十包 `pnpm verify:packages` 与仓库外 `pnpm verify:install` 均退出 0。独立安装验证自由命名 TS/ReScript、Go catch-all、原生注册、私有 Go bridge、资源更新和 rollback。最终逐包覆盖 77 个文件、738 项通过、1 项按默认配置跳过的网络测试。未运行本分支远端 CI，未发布 npm。
+
+验证观察：首轮 `pnpm test` 全量为 737 项通过、1 项跳过；新增 .resi 回归后，第二轮全量有一次 CLI 初次启动控制 HTTP 探测 `fetch failed`，其余包通过。该单例隔离复验、带底层网络诊断的 CLI 整包复验（20 文件、136 通过、1 跳过）和顶层包 2 项均退出 0；20 次控制监听器复用探针也未复现。未将原因归咎于环境，也未放宽断言或修改生产启动逻辑；偶发启动探测失败保留为稳定性观察项。本轮实现与 diff 进行了本地规格和质量自查；实现/审查代理分派不可用，未声称获得独立代码审查。
 
 ## Go Bridge 阶段 C、公开流与 Go 依赖（2026-12-12）
 

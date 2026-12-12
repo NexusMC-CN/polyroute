@@ -22,6 +22,7 @@
 - Cross-Runtime route overlap must have an unambiguous owner; a more-specific Node route cannot be shadowed by a Go route. A Node wildcard fallback may coexist with more-specific Go routes. Node 404/handler failures never fall back to Go.
 - CLI control reload uses a loopback-only control listener and a random token distinct from the Node proxy token.
 - Reject route collisions at build time. Static segments precede single-segment params; Fastify wildcard plugin routes are delegated to Fastify. Autoload-style dynamic directories use _name and map to :name; legacy [name] folders remain accepted.
+- TS/ReScript file routes may use ordinary filenames and are discovered by public HTTP method exports. Preserve helper skipping and legacy explicit-entry diagnostics. Go filesystem routes support a final named [...name] catch-all; keep its catchAllParam frozen in the Descriptor, Manifest, Gateway identity, and compiled registry. Static > single param > catch-all; Node-only reuse must preserve capture names.
 - Scan and validate mappings before writing; stage immutable build generations; publish only after all required artifacts validate. Any failure keeps the active generation serving.
 - Managed plugin discovery runs only in a private child against snapshotted inputs. Freeze and validate actual routes before constructing the final immutable Manifest; ordinary start and rollback must match that catalog. Never rewrite an existing generation after boot.
 - Go bridge credentials, control credentials, and Node proxy credentials are distinct. Keep private bridge handlers outside the public registry; Node clients bind the actual Gateway artifact and may reconnect only to that artifact.
@@ -45,6 +46,9 @@
 - Acceptance fixtures retain their required route layout and compiler naming conventions. Avoid hyphens in handwritten code filenames there as well.
 
 ## Source Documents
+
+- Freely named Node file routes: docs/superpowers/specs/2026-12-13-free-route-names-design.md
+- Named Go filesystem catch-all: docs/superpowers/specs/2026-12-13-go-catchall-design.md
 
 - Unified filesystem/programmatic routing and native Go registration: docs/superpowers/specs/2026-12-12-unified-routing-design.md
 

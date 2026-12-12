@@ -121,14 +121,16 @@ async function mapRoute(
   namespace: string,
   routeParams: boolean,
   prefix: string,
+  signature?: WalkFile,
 ): Promise<DiscoveredRoute | undefined> {
   const source = normalizeSourcePath(file.source)
   const sourceContents = await readFile(file.absolutePath, 'utf8')
+  const signatureContents = signature ? await readFile(signature.absolutePath, 'utf8') : undefined
   let discovered: SourceRoute | undefined
   try {
     if (file.name.endsWith('.ts')) discovered = scanTypeScriptRoute(source, sourceContents, file.name === 'route.ts')
     else if (file.name === 'route.go') discovered = scanGoRoute(source, sourceContents)
-    else discovered = scanRescriptRoute(source, sourceContents, /^route_.*\.res$/.test(file.name))
+    else discovered = scanRescriptRoute(source, sourceContents, /^route_.*\.res$/.test(file.name), signatureContents)
   } catch (error) {
     sourceError(source, error)
   }
@@ -178,7 +180,8 @@ export async function scanRoutes({
   if (!containedPath(absoluteRoot, routeRoot)) throw new Error(`Route root ${JSON.stringify(routesDir)} resolves outside the project`)
   const routeFiles = await walk(routeRoot, absoluteRoot, new Set([...DEFAULT_EXCLUDED_DIRECTORIES, ...excludedDirs]))
   const selected = routeFiles.filter(({ name }) => (name.endsWith('.ts') && !name.endsWith('.d.ts')) || name === 'route.go' || name.endsWith('.res'))
-  const routes = (await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace, routeParams, prefix))))
+  const signatures = new Map(routeFiles.filter(file => file.name.endsWith('.resi')).map(file => [file.source.slice(0, -1), file]))
+  const routes = (await Promise.all(selected.map((file) => mapRoute(file, routeRoot, namespace, routeParams, prefix, signatures.get(file.source)))))
     .filter((route): route is DiscoveredRoute => route !== undefined)
     .sort((a, b) => compareRouteSpecificity(a, b) || a.source.localeCompare(b.source, 'en'))
   validateRescriptFilenames(routeFiles, routes)

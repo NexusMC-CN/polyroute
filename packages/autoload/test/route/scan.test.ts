@@ -101,6 +101,18 @@ describe('route discovery', () => {
     ])
   })
 
+  it('uses ReScript interfaces to distinguish public methods from hidden helper bindings', async () => {
+    const options = await fixture({
+      'src/routes/helpers/Helpers.res': 'let get = () => "hidden"\nlet label = get()',
+      'src/routes/helpers/Helpers.resi': 'let label: string',
+      'src/routes/users/Users.res': 'let get = () => "hidden"\nlet post = () => "public"',
+      'src/routes/users/Users.resi': 'let post: unit => string',
+    })
+    expect((await scanRoutes(options)).map(({ path, methods }) => ({ path, methods }))).toEqual([
+      { path: '/users', methods: ['POST'] },
+    ])
+  })
+
   it('reports method collisions between freely named files', async () => {
     const options = await fixture({
       'src/routes/users/First.ts': tsHandler,
