@@ -41,7 +41,7 @@ PoC 把 Promise pending、写预算和请求状态放在一起。生产客户端
 
 1. **等待队列：** 最多 256 个调用，FIFO；等待时间属于调用截止时间。
 2. **wire 在途：** 每连接最多 64 个已经发送且尚未收到终结响应的请求。调用方取消或超时不立即退还该信用。
-3. **拥有的 payload / writer：** 等待及尚未完成本机写入的请求占用最多 8 MiB。使用实际编码字节加固定有界元数据成本；关闭时统一释放。writer 的成本只能释放一次。
+3. **payload 信用与 writer：** 等待和已发送请求共同预留最多 8 MiB，按实际编码字节加固定有界元数据成本收费。queued 取消可归还；sent 请求直到终结响应或连接关闭才归还，不能因本机写回调或调用方取消提前复用。writer 另有 8 MiB 输出预算，其成本只能释放一次。实际输入内存可在写完后更早回收，信用仍保守持有。
 
 在途上限与队列上限各自生效，超过任一上限返回 overload。已经发送的请求占用 wire 信用，直到 RESPONSE/ERROR 或连接关闭；忽略 context 的 Go 业务不能因 Node 提前结束 Promise 获得新执行槽。CANCEL 是协作式通知，绝不撤销已发生的副作用。
 
@@ -64,6 +64,8 @@ ERROR kind 仅为 input/business/timeout/cancelled/overload，code/message 限�
 Windows 使用固定版本 go-winio、byte-mode、本机连接限制、当前用户显式 ACL、随机实例名和排他创建；Unix 使用短私有目录 0700、socket 0600，不先删除任意用户路径。端点不进入不可变 generation，也不把用户 Route ID 拼入 Go import path。
 
 阶段 A 的 readonly/workspace/vendor 验证仅覆盖显式声明依赖的独立应用。生产生成器在阶段 C 做预检：已有应用缺少所需模块时给出准确诊断和用户执行的安装指令，不改 go.mod/go.work；新建项目模板可显式声明固定依赖。Go internal、build constraints、embed 和完整包映射保证保持原有验收。
+
+当前 Windows 候选 go-winio v0.6.4 要求 Go 1.26.0；PoC 的应用模块显式使用该版本，并在 Go 1.26.3 构建。不得由此推断更低 go directive 的已有应用兼容。生产准入必须核对应用 go directive、工具链及依赖图；不兼容时诊断阻止发布，不通过自动升级模块来绕开约束。
 
 ## 迁移与发布
 

@@ -50,6 +50,8 @@ for (let n = 0; n <= wire.length; n++) {
 
 - [ ] 写队列测试，验证等待 256、wire 64、拥有字节 8 MiB 三个独立限制；queued 取消不产生 CANCEL，sent 取消保留 wire 信用到终结响应；重复终结不能双释放。为快照定义如下行为：
 
+已发送请求的 payload 信用同样保留到终结响应。新增实际大消息测试：本机 write callback 已触发但服务端尚未响应时，不能因 writer 额度释放而继续无限发送；收到终结响应后才允许 FIFO 中的下一项。写预算和调用信用用两个独立、幂等的释放操作，不能混用。
+
 ```ts
 const source = Uint8Array.of(9, 0, 255, 8).subarray(1, 3)
 Object.defineProperty(source, Symbol.iterator, { value() { throw new Error('must not execute') } })

@@ -8,7 +8,7 @@
 
 **技术栈：** 仓库本地 Node/TypeScript/ReScript、Go、Vitest；Windows 候选 go-winio；验收应用使用 protobufjs 和 Go protobuf 库。外部编解码依赖只属于 fixture，Bridge 核心不依赖它们。保留现有十个 workspace 包。
 
-**状态：** 已完成规划，下面任务均未实现、未执行。用户已明确 Protobuf/GraphQL 交给外部生态，其他实现细节由本计划收敛。依据：[评估与职责边界](../specs/2026-12-12-go-bridge-ipc-evaluation.md)。
+**状态：** 独立原型、Windows 正确性与四类测量已交付；生产未迁移。结果、源版本和最终 55 文件/547 用例证据见[阶段 A 结果](../specs/2026-12-12-go-bridge-ipc-poc-results.md)。最后补充工具的独立复审尚未完成，不能将下方全部审查门槛视为已关闭。阶段 B [规格](../specs/2026-12-12-go-bridge-ipc-production.md)和[计划](2026-12-12-go-bridge-ipc-production.md)已编写但未执行。
 
 ## 总体开发顺序
 
@@ -47,6 +47,8 @@ B/C/D 各自编写对应生产规格和可执行计划。本计划不将 PoC 的
 | `packages/go/test/poc/bridge/frame.test.ts`、`transport.test.ts`、`client.test.ts`、`interop.test.ts` | 从仓库测试入口驱动临时应用、构建和真实跨进程交互 |
 | `packages/go/test/poc/bridge/support.ts` | 临时项目准备、构建、进程探针、退出与清理的共享支持 |
 | `scripts/bridge/benchmark.mjs` | 分离传输与业务编解码测量，保存 JSON 和 Markdown 报告 |
+| `scripts/bridge/quote.mjs`、`load.mjs`、`faults.mjs`、`environment.mjs` | 等价报价/codec、混合及故障测量，记录实际环境与原始 JSON |
+| `fixtures/bridge-ipc/src/gateway/capacity_test.go`、`packages/go/test/poc/bridge/protocol.test.ts`、`load.test.ts` | 可控取消持槽、坏 ERROR 类型、实际负载工具及 native Node 入口回归 |
 | `packages/go/test/poc/bridge/benchmark.test.ts` | 统计口径、预热排除、错误计数和运行清理 |
 | `docs/superpowers/specs/2026-12-12-go-bridge-ipc-poc-results.md` | 实际结果、版本、限制及生产方案决策 |
 
@@ -92,7 +94,7 @@ REQUEST metadata：`{operation,timeoutMs}`；RESPONSE metadata 为 `{}`；ERROR 
 
 **文件：** frame.ts、frame.go/frame_test.go、frame.test.ts、fixture manifest 和 support.ts。
 
-- [ ] 写固定向量、每个字节切分、多个帧合并、长度溢出、未知字段值和截断 EOF 的失败测试。
+- [x] 写固定向量、每个字节切分、多个帧合并、长度溢出、未知字段值和截断 EOF 的失败测试。
 
 ```ts
 const frame = { kind: 3, mode: 1, requestId: 1n, metadata: { operation: 'echo.bytes', timeoutMs: 5000 }, payload: Uint8Array.of(0, 255, 1) }
@@ -105,16 +107,16 @@ for (let split = 0; split <= encoded.length; split++) {
 }
 ```
 
-- [ ] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/frame.test.ts`，确认失败来自缺少编码器/行为，而非安装错误。
-- [ ] 实现最小 TS/Go parser；对声明长度先做上限和总长度检查，保留分片队列/游标，避免每个 chunk 反复拼接整个缓冲。测试固定 frame 的十六进制在两端相同；任意 bytes 不作 UTF-8 解码。
-- [ ] 相同测试转绿；Go 端执行 `go test ./src/gateway`（工作目录为 fixture 的临时副本）。畸形长度不能触发按攻击者声明的巨大分配。
-- [ ] 通过规格/代码质量审查，提交该任务，记录实际命令与结果。
+- [x] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/frame.test.ts`，确认失败来自缺少编码器/行为，而非安装错误。
+- [x] 实现最小 TS/Go parser；对声明长度先做上限和总长度检查，保留分片队列/游标，避免每个 chunk 反复拼接整个缓冲。测试固定 frame 的十六进制在两端相同；任意 bytes 不作 UTF-8 解码。
+- [x] 相同测试转绿；Go 端执行 `go test ./src/gateway`（工作目录为 fixture 的临时副本）。畸形长度不能触发按攻击者声明的巨大分配。
+- [x] 通过规格/代码质量审查，提交该任务，记录实际命令与结果。
 
 ## 任务 2：真实本地传输和模块边界
 
 **文件：** transport_windows.go、transport_unix.go、main.go、connection.ts、transport.test.ts、fixture go.mod/go.sum。
 
-- [ ] 写真实进程测试，等待受控 stdout 启动对象 `{path,gatewayArtifactId}`；无配置的旧业务桥不受影响。验证 endpoint 类型、未握手超时、错误 token、错误 artifact、客户端关闭、重复运行和进程退出清理。
+- [x] 写真实进程测试，等待受控 stdout 启动对象 `{path,gatewayArtifactId}`；无配置的旧业务桥不受影响。验证 endpoint 类型、未握手超时、错误 token、错误 artifact、客户端关闭、重复运行和进程退出清理。
 
 ```ts
 // startFixture 在 support.ts 创建临时应用并启动原型 executable。
@@ -127,18 +129,18 @@ await connection.close()
 await server.stop()
 ```
 
-- [ ] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/transport.test.ts`，确认尚无 IPC listener 的预期失败。
-- [ ] Unix 使用 Go net 的 UDS，在私有短目录内监听并设置权限；Windows 使用 go-winio 的 byte-mode pipe，配置当前用户允许的 security descriptor、本机拒绝远端和随机名称，验证占名失败而非连接错误服务。选库源码/选项要核对，不能假定默认安全参数满足要求。
-- [ ] 原型模块显式声明 go-winio `v0.6.4`、Go protobuf `v1.36.12`；应用 fixture 显式声明 protobufjs `8.8.1`。这些是本轮注册表核对到的候选版本，实施时记录许可证、传递依赖、工具链约束和实际安装结果；不用浮动 latest。
-- [ ] 在 fixture 临时副本中记录 go.mod/go.work/go.sum 的 hash，执行只读构建并复核内容未变化；独立子用例由 fixture 自身先准备 vendor，再执行 vendor 模式构建。生产现有应用不被自动添加依赖；后续 init 可为新应用模板显式生成依赖。
-- [ ] 用 Node net 连接真实 Go listener，确认握手成功后可双向收发并正确释放资源。记录每个实际执行平台；交叉编译不算运行验收。
-- [ ] 通过两阶段审查并提交。若 Windows 候选库无法满足权限、取消/关闭或只读模块构建，先记录证据并调整本阶段方案，不静默回退 HTTP/TCP。
+- [x] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/transport.test.ts`，确认尚无 IPC listener 的预期失败。
+- [x] Unix 使用 Go net 的 UDS，在私有短目录内监听并设置权限；Windows 使用 go-winio 的 byte-mode pipe，配置当前用户允许的 security descriptor、本机拒绝远端和随机名称，验证占名失败而非连接错误服务。选库源码/选项要核对，不能假定默认安全参数满足要求。
+- [x] 原型模块显式声明 go-winio `v0.6.4`、Go protobuf `v1.36.12`；应用 fixture 显式声明 protobufjs `8.8.1`。这些是本轮注册表核对到的候选版本，实施时记录许可证、传递依赖、工具链约束和实际安装结果；不用浮动 latest。
+- [x] 在 fixture 临时副本中记录 go.mod/go.work/go.sum 的 hash，执行只读构建并复核内容未变化；独立子用例由 fixture 自身先准备 vendor，再执行 vendor 模式构建。生产现有应用不被自动添加依赖；后续 init 可为新应用模板显式生成依赖。
+- [x] 用 Node net 连接真实 Go listener，确认握手成功后可双向收发并正确释放资源。记录每个实际执行平台；交叉编译不算运行验收。
+- [x] 通过两阶段审查并提交。若 Windows 候选库无法满足权限、取消/关闭或只读模块构建，先记录证据并调整本阶段方案，不静默回退 HTTP/TCP。
 
 ## 任务 3：共享 JSON/bytes 客户端与有界并发
 
 **文件：** client.ts、server.go、handlers.go、client.test.ts、support.ts。
 
-- [ ] 写失败测试：64 个不同延迟请求乱序完成、模式不匹配、未知操作、超限、慢消费者、两客户端隔离、handler panic、断线、取消/完成竞态、输入快照和返回值生命周期。
+- [x] 写失败测试：64 个不同延迟请求乱序完成、模式不匹配、未知操作、超限、慢消费者、两客户端隔离、handler panic、断线、取消/完成竞态、输入快照和返回值生命周期。
 
 ```ts
 const source = Uint8Array.of(9, 0, 255, 8)
@@ -148,17 +150,17 @@ expect(await pending).toEqual(Uint8Array.of(0, 255))
 await expect(client.callJson('echo.bytes', {})).rejects.toMatchObject({ kind: 'input' })
 ```
 
-- [ ] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/client.test.ts`，记录失败。
-- [ ] 实现在途请求 Map、单一有界 writer、drain 等待、剩余超时预算、连接关闭统一终结和 Go 执行槽。读循环持续处理 CANCEL/响应，不为每个读到的请求无限创建 goroutine；过载返回稳定错误。
-- [ ] 增加并运行故障测试：写停滞关闭连接、handler 忽略取消仍占执行槽、重复完成只终结一次、上一连接结果无法进入新连接在途表。断线后的在途调用失败，原型不自动重连或重放；生产重连交给既有 supervisor 迁移阶段。
-- [ ] 真实 JSON 对象嵌套/中文/null 往返；非有限值、BigInt、循环对象和超限输入在业务执行前拒绝。bytes 的空值、随机值、0x00、Buffer 子视图和最大合法帧逐字节往返。
+- [x] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/client.test.ts`，记录失败。
+- [x] 实现在途请求 Map、单一有界 writer、drain 等待、剩余超时预算、连接关闭统一终结和 Go 执行槽。读循环持续处理 CANCEL/响应，不为每个读到的请求无限创建 goroutine；过载返回稳定错误。
+- [x] 增加并运行故障测试：写停滞关闭连接、handler 忽略取消仍占执行槽、重复完成只终结一次、上一连接结果无法进入新连接在途表。断线后的在途调用失败，原型不自动重连或重放；生产重连交给既有 supervisor 迁移阶段。
+- [x] 真实 JSON 对象嵌套/中文/null 往返；非有限值、BigInt、循环对象和超限输入在业务执行前拒绝。bytes 的空值、随机值、0x00、Buffer 子视图和最大合法帧逐字节往返。
 - [ ] 检查慢消费者/取消风暴下队列与执行计数从未超过常量限制；通过两阶段审查并提交。
 
 ## 任务 4：外部 Protobuf 与 ReScript 真实互操作
 
 **文件：** quote.proto、quote.pb.go、handlers.go、Bindings.res、Smoke.res、rescript.json、interop.test.ts、fixture manifests。
 
-- [ ] 在 fixture 应用定义以下业务 schema，生成 Go 类型并记录 protoc/protoc-gen-go 的精确版本；生产框架不提供生成器。
+- [x] 在 fixture 应用定义以下业务 schema，生成 Go 类型并记录 protoc/protoc-gen-go 的精确版本；生产框架不提供生成器。
 
 ```proto
 syntax = "proto3";
@@ -168,7 +170,7 @@ message QuoteRequest { int64 account_id = 1; int32 quantity = 2; bytes attachmen
 message QuoteResponse { int64 account_id = 1; int64 total_minor = 2; bytes attachment = 3; }
 ```
 
-- [ ] 写失败测试：protobufjs 在应用侧加载 schema，构造 account_id 为字符串的消息并编码；调用 `callBytes('pricing.quote', bytes)`；Go 业务用 proto.Unmarshal/Marshal 返回 quantity×125 的金额；Node 解码后以字符串比较 account_id 和 total_minor。涵盖超过 JS 安全整数的 int64 和含零字节附件，不先转换为 JS number。
+- [x] 写失败测试：protobufjs 在应用侧加载 schema，构造 account_id 为字符串的消息并编码；调用 `callBytes('pricing.quote', bytes)`；Go 业务用 proto.Unmarshal/Marshal 返回 quantity×125 的金额；Node 解码后以字符串比较 account_id 和 total_minor。涵盖超过 JS 安全整数的 int64 和含零字节附件，不先转换为 JS number。
 
 ```ts
 const request = Request.fromObject({ accountId: '9223372036854775807', quantity: 2, attachment: Uint8Array.of(0, 255) })
@@ -177,29 +179,36 @@ const result = Response.toObject(Response.decode(bytes), { longs: String, bytes:
 expect(result).toMatchObject({ accountId: '9223372036854775807', totalMinor: '250', attachment: [0, 255] })
 ```
 
-- [ ] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/interop.test.ts`，确认新业务/绑定尚缺的预期失败。
-- [ ] 实现业务适配器：畸形 Protobuf 请求返回 application input 错误，Bridge 不查看 schema；合法 frame 内返回的不可解码字节只让调用方 decoder 报错，之后同一连接仍能成功调用 JSON/bytes。
-- [ ] ReScript binding 直接绑定同一个 JS `callJson` 和 `callBytes`，bytes 使用原生 Uint8Array。真实本地 ReScript 编译后运行 Smoke：JSON、字节、取消均使用同一 Node 客户端，不另建一条 ReScript 通信协议。
+- [x] 运行 `pnpm exec vitest run --config vitest.config.ts packages/go/test/poc/bridge/interop.test.ts`，确认新业务/绑定尚缺的预期失败。
+- [x] 实现业务适配器：畸形 Protobuf 请求返回 application input 错误，Bridge 不查看 schema；合法 frame 内返回的不可解码字节只让调用方 decoder 报错，之后同一连接仍能成功调用 JSON/bytes。
+- [x] ReScript binding 直接绑定同一个 JS `callJson` 和 `callBytes`，bytes 使用原生 Uint8Array。真实本地 ReScript 编译后运行 Smoke：JSON、字节、取消均使用同一 Node 客户端，不另建一条 ReScript 通信协议。
 - [ ] 搜索 fixture 传输目录，确认不导入 protobufjs、不读 `.proto`；Protobuf 只出现在 schema、业务和互操作测试中。通过两阶段审查并提交。
 
 ## 任务 5：可比较的性能证据与后续决策
 
 **文件：** benchmark.mjs、benchmark.test.ts、PoC results 文档；按需要复用已有 HTTP Bridge 构建支持，不改生产业务语义。
 
-- [ ] 为 benchmark 的统计/输入选择写小型工具级测试，确认 warmup 不计入样本、payload 实际字节大小准确、错误单独计数、所有连接和进程在运行结束时关闭。
-- [ ] 先执行 smoke：256 B、并发 1、预热 1 s、测量 3 s，确认报告 JSON 字段完整，无未结束调用。
-- [ ] 正式比较两组：相同 JSON 业务走现有 HTTP/新 IPC；相同二进制 payload 走新 IPC（隔离传输成本）。另列应用 JSON/Protobuf 编解码及相同计算业务的端到端数据，不能把“二进制比 JSON 小”误报为传输收益。
-- [ ] 使用 256 B/4 KiB/64 KiB/512 KiB、并发 1/16/64/256，预热 3 s、每轮测量 10 s、至少 3 轮，随机化实现的运行顺序。并发 256 包含有界等待/过载指标，不将拒绝的调用计为成功吞吐。
-- [ ] 记录吞吐、P50/P95/P99、错误率、CPU 时间、Node/Go 内存及队列/执行峰值；另测大小消息混合、取消风暴和慢消费者。记录 Node/Go/OS/CPU、依赖版本、HTTP 连接策略、硬件负载和所有命令。
-- [ ] 一次工具等待不超过 60 s；较长矩阵通过可轮询进程执行，并在有意义的阶段报告进度。首次 smoke 未通过不运行完整矩阵。
-- [ ] 编写真实 results 文档，清楚区分实际运行与未运行平台。根据证据决定是否保留单连接、是否需要大消息单独通道、依赖方案是否满足现有构建约束。没有证据时不添加 shared memory/连接池/零复制 API。
-- [ ] 在文档中给出阶段 B 的具体设计输入，再编写 B 的生产协议规格和实现计划；不能直接把 fixture 复制成生产实现而省略生命周期审查。
+- [x] 为 benchmark 的统计/输入选择写小型工具级测试，确认 warmup 不计入样本、payload 实际字节大小准确、错误单独计数、所有连接和进程在运行结束时关闭。
+- [x] 先执行 smoke：256 B、并发 1、预热 1 s、测量 3 s，确认报告 JSON 字段完整，无未结束调用。
+- [x] 正式比较两组：相同 JSON 业务走现有 HTTP/新 IPC；相同二进制 payload 走新 IPC（隔离传输成本）。另列应用 JSON/Protobuf 编解码及相同计算业务的端到端数据，不能把“二进制比 JSON 小”误报为传输收益。
+- [x] 使用 256 B/4 KiB/64 KiB/512 KiB、并发 1/16/64/256，预热 3 s、每轮测量 10 s、至少 3 轮，随机化实现的运行顺序。并发 256 包含有界等待/过载指标，不将拒绝的调用计为成功吞吐。
+- [x] 记录吞吐、P50/P95/P99、错误率、CPU 时间、Node/Go 内存及队列/执行峰值；另测大小消息混合、取消风暴和慢消费者。记录 Node/Go/OS/CPU、依赖版本、HTTP 连接策略、硬件负载和所有命令。
+- [x] 一次工具等待不超过 60 s；较长矩阵通过可轮询进程执行，并在有意义的阶段报告进度。首次 smoke 未通过不运行完整矩阵。
+- [x] 编写真实 results 文档，清楚区分实际运行与未运行平台。根据证据决定是否保留单连接、是否需要大消息单独通道、依赖方案是否满足现有构建约束。没有证据时不添加 shared memory/连接池/零复制 API。
+- [x] 在文档中给出阶段 B 的具体设计输入，再编写 B 的生产协议规格和实现计划；不能直接把 fixture 复制成生产实现而省略生命周期审查。
 
 ## 全阶段完成检查
 
 - [ ] 上述每项任务的失败→通过证据、规格审查和代码质量审查均已记录。
-- [ ] `pnpm check:structure`、新原型定向套件、`pnpm typecheck` 与 `git diff --check` 通过。
-- [ ] 现有 Bridge 五个定向文件及 CLI bridge 更新/rollback 回归通过，确认 PoC 没有改变生产通道。
+- [x] `pnpm check:structure`、新原型定向套件、`pnpm typecheck` 与 `git diff --check` 通过。
+- [x] 现有 Bridge 五个定向文件及 CLI bridge 更新/rollback 回归通过，确认 PoC 没有改变生产通道。
 - [ ] 若修改包清单、构建或分发脚本，再运行 `pnpm build`、`pnpm verify:packages`、`pnpm verify:install`；只增加独立 fixture 时不把未执行的检查写成通过。
-- [ ] 十个 workspace 包名未变；框架核心没有 Protobuf/npm GraphQL 运行时依赖；原应用 go.mod/go.work 和未提交的 control.go 未被修改。
-- [ ] 交付说明明确：PoC 实际平台、依赖、性能数据、已知限制、尚未迁移生产运行时。没有 Windows/Linux/macOS 全部运行证据时不宣称三平台通过。
+- [x] 十个 workspace 包名未变；框架核心没有 Protobuf/npm GraphQL 运行时依赖；原应用 go.mod/go.work 和未提交的 control.go 未被修改。
+- [x] 交付说明明确：PoC 实际平台、依赖、性能数据、已知限制、尚未迁移生产运行时。没有 Windows/Linux/macOS 全部运行证据时不宣称三平台通过。
+
+
+## 审查及未执行项说明
+
+任务 1/2 的独立规格/质量审查通过。冻结版 Node、Go、benchmark 又经三份独立只读审查；反馈已补回归和测量。最终 b606c72 的字节硬化及补充工具由主代理复核，独立复审未能启动，所以上述对应复审复选框保持未关闭。
+
+十包 verify:packages / verify:install 本轮未执行；生产包清单和分发没有变化，独立 fixture 安装验收不冒充该结果。Linux/macOS 运行、race detector 和生产运行时迁移也未执行。性能和最终命令细节以阶段 A 结果文件为准。
