@@ -123,7 +123,10 @@ export async function runApplication(
           : await manager.publishGatewayCandidate(candidate, transactionSupervisor)
         if (mode !== 'gateway') inputGeneration = active
       })
-      inputFingerprints = await buildInputFingerprints(root, activeConfig, inputGeneration ?? active!, toolchain!)
+      const refreshed = await buildInputFingerprints(root, activeConfig, inputGeneration ?? active!, toolchain!)
+      // Refresh compiler input layout, but do not acknowledge Go edits that
+      // arrived after the inputs used to build this published candidate.
+      inputFingerprints = { node: refreshed.node, gateway: nextFingerprints.gateway }
     } catch (error) {
       // A post-commit fingerprint or scratch-cleanup failure is diagnostic only;
       // the new runtime is already serving and must not be published a second time.
@@ -137,7 +140,7 @@ export async function runApplication(
           })
           inputFingerprints = {
             node: nextFingerprints.node,
-            gateway: (await buildInputFingerprints(root, activeConfig, inputGeneration ?? active!, toolchain!)).gateway,
+            gateway: nextFingerprints.gateway,
           }
         } catch (fallbackError) {
           const detail = active !== current ? 'Go-only generation committed; input refresh failed: ' : 'Go-only update failed: '

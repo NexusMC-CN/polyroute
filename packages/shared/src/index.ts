@@ -15,3 +15,5 @@ export {
   assertBridgeJson, parseGoBridgeConnection, parseLoopbackOrigin,
 } from './bridge/index.js'
 export type { GoBridgeConnection, GoBridgeErrorKind } from './bridge/index.js'
+export { parseGatewayStartup, parseActivationRequest } from './startup/index.js'
+export type { GatewayStartup, ActivationRequest } from './startup/index.js'
