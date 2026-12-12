@@ -43,6 +43,31 @@ afterEach(async () => {
   if (projectRoot) await rm(projectRoot, { recursive: true, force: true })
 })
 
+it.each(['Users.res', 'users.res', 'route.res', 'route_lower.res'])('builds freely named %s with shared modules, relative resources and incremental updates', async filename => {
+  await setup()
+  const userSource = 'src/routes/users/' + filename
+  const postSource = 'src/routes/posts/Posts.res'
+  await rename(join(projectRoot, users), join(projectRoot, userSource))
+  await rename(join(projectRoot, posts), join(projectRoot, postSource))
+  const options = { projectRoot, sourceFiles: [userSource, postSource] }
+  const configPath = join(projectRoot, 'rescript.json')
+  const configContents = await readFile(configPath, 'utf8')
+  const result = await adapter.buildReScript(options)
+  expect(result.entries.get(userSource)).toBe('src/routes/users/' + filename.slice(0, -4) + '.route.mjs')
+  expect(result.entries.get(postSource)).toBe('src/routes/posts/Posts.route.mjs')
+  const script = 'const modules = await Promise.all(process.argv.slice(1).map(path => import(path))); console.log(JSON.stringify(modules.map(module => module.get())))'
+  expect(JSON.parse(load(result.entries, script))).toEqual(['shared:users-local', 'shared:posts-resource:posts-template'])
+  const source = await readFile(join(projectRoot, userSource), 'utf8')
+  await writeFile(join(projectRoot, userSource), source.replace('Shared.decorate(getLabel())', 'Shared.decorate(getLabel()) ++ ":edited"'))
+  const updated = await adapter.buildReScript(options)
+  expect(JSON.parse(load(updated.entries, script))).toEqual(['shared:users-local:edited', 'shared:posts-resource:posts-template'])
+  expect(await readFile(configPath, 'utf8')).toBe(configContents)
+  await writeFile(join(projectRoot, userSource), 'let get = () => Shared.decorate(123)\n')
+  const error = await adapter.buildReScript(options).catch(String)
+  expect(String(error)).toContain(filename + ':1:')
+  expect(String(error)).toContain('expecting: string')
+}, 30_000)
+
 it('loads compiler-reported suffixes with shared modules and original relative assets', async () => {
   const options = await setup()
   const configPath = join(projectRoot, 'rescript.json')
@@ -93,10 +118,21 @@ it('preserves original source locations from compiler failure', async () => {
   await expect(adapter.buildReScript(options)).rejects.toThrow(/route_UsersRoute\.res:1:.*expecting: string/s)
 }, 30_000)
 
-it('rejects a route module name that conflicts with another actually compiled source', async () => {
+it('allows a helper whose name matches only the old route suffix', async () => {
   const options = await setup()
   await writeFile(join(projectRoot, 'src/UsersRoute.res'), 'let label = "other"')
-  await expect(adapter.buildReScript(options)).rejects.toThrow(/route_UsersRoute\.res.*UsersRoute\.res/s)
+  const result = await adapter.buildReScript(options)
+  expect(result.files).toContain('src/UsersRoute.route.mjs')
+  expect(load(result.entries, 'console.log((await import(process.argv[1])).get())')).toBe('shared:users-local')
+}, 30_000)
+
+it('rejects an actual duplicate module with both original sources', async () => {
+  const options = await setup()
+  await writeFile(join(projectRoot, 'src/Route_UsersRoute.res'), 'let label = "other"')
+  const error = await adapter.buildReScript(options).catch(String)
+  expect(String(error)).toContain('Duplicate module name')
+  expect(String(error)).toContain('route_UsersRoute.res')
+  expect(String(error)).toContain('Route_UsersRoute.res')
 }, 30_000)
 
 it('ignores unrelated ReScript files excluded from the compiler project', async () => {
@@ -156,9 +192,9 @@ it('compiles typed Go bridge cancellation against the shared Node client', async
   expect(JSON.parse(output)).toMatchObject({ kind: 'cancelled', sent: 0 })
 }, 30000)
 
-it('rejects the ambiguous route.res name before building', async () => {
+it('rejects a non-ReScript build entry before invoking the compiler', async () => {
   const options = await setup()
-  await expect(adapter.buildReScript({ ...options, sourceFiles: ['src/routes/users/route.res'] })).rejects.toThrow(
-    /route_<UniqueModuleName>\.res/,
+  await expect(adapter.buildReScript({ ...options, sourceFiles: ['src/routes/users/Users.ts'] })).rejects.toThrow(
+    /\.res source file/,
   )
 })
