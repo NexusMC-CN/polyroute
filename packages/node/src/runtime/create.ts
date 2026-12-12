@@ -1,11 +1,12 @@
 import { timingSafeEqual } from 'node:crypto'
-import { HTTP_METHODS, type HttpMethod, type RuntimeRoute } from '@nexusmc/polyroute-core'
+import { HTTP_METHODS, assertNodeCatalogMatches, freezeNodeRouteCatalog, type FrozenNodeCatalog, type HttpMethod, type RuntimeRoute } from '@nexusmc/polyroute-core'
 import { Readable } from 'node:stream'
 import { registerPlugins, type RuntimePlugin } from '@nexusmc/polyroute-plugin'
 import fastify, { type FastifyInstance, type FastifyPluginAsync, type FastifyRequest, type RouteOptions } from 'fastify'
 import { NODE_MISS_CHALLENGE_HEADER, NODE_MISS_HEADER, NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
 import { registerReadiness } from '../health/index.js'
 import { loadRoutes } from '../route/load.js'
+import { recordRuntimeCatalog } from '../route/catalog.js'
 import { installRuntimeBridge } from '../bridge/runtime.js'
 import type { GoBridgeConnection } from '@nexusmc/polyroute-shared'
 
@@ -18,6 +19,8 @@ type PlannedRoute = { route: NodeRoute; method: RouteOptions['method'] }
 type ManifestRouteRegistration = { method: RouteOptions['method']; url: string }
 
 export interface RuntimeOptions {
+  routeMode?: 'strict' | 'discover'
+  expectedCatalog?: FrozenNodeCatalog
   goBridge?: GoBridgeConnection
   manifestPath: string
   expectedNodeArtifactId?: string
@@ -48,6 +51,10 @@ export async function registerRuntimeRoutes(
     throw new Error('Node runtime requires a startup token')
   }
   const { manifest, routes } = await loadRoutes(options.manifestPath, options.expectedNodeArtifactId)
+  if (registration.embedded && options.routeMode === 'discover') throw new Error('Route discovery requires a managed private Node Runtime')
+  if (options.expectedCatalog) assertNodeCatalogMatches(options.expectedCatalog, freezeNodeRouteCatalog({
+    catalogVersion: 1, routes: manifest.routes.filter(route => route.runtime === 'node').map(({ method, path }) => ({ method, path })),
+  }))
   if (options.goBridge) {
     if (options.goBridge.gatewayArtifactId !== manifest.gatewayArtifactId) throw new Error('Go bridge does not match the Node Manifest Gateway artifact')
     installRuntimeBridge(runtime, options.goBridge)
@@ -97,6 +104,9 @@ export async function registerRuntimeRoutes(
   }))
   const expected = [...expectedNode, ...expectedPlugins]
   const registered: ManifestRouteRegistration[] = []
+  const rootAliases: ManifestRouteRegistration[] = []
+  let catalogError: Error | undefined
+  const finalRegistrationChecks: Array<() => void> = []
   const mountPrefix = registration.embedded ? runtime.prefix.replace(/\/$/, '') : ''
   const rootMethods = new Set<string>()
   const routeIds = new Map<string, string>()
@@ -110,6 +120,27 @@ export async function registerRuntimeRoutes(
     for (const method of methods) registerRouteIdentity(routeIds, method, route.path, route.id)
   }
   runtime.addHook('onRoute', (routeOptions) => {
+    if ((options.routeMode === 'discover' || options.expectedCatalog) && Object.keys(routeOptions.constraints ?? {}).length > 0) {
+      catalogError = new Error('Node route discovery does not support Fastify constraints: ' + routeOptions.url)
+    }
+    const native = routeOptions as typeof routeOptions & { prefix?: string; routePath?: string }
+    if (options.routeMode === 'discover' || options.expectedCatalog) {
+      const initialUrl = routeOptions.url
+      const initialMethod = JSON.stringify(routeOptions.method)
+      const aliasPrefix = (native.routePath === '' || native.routePath === '/') && native.prefix
+        ? native.prefix.replace(/\/$/, '') : undefined
+      finalRegistrationChecks.push(() => {
+        if (Object.keys(routeOptions.constraints ?? {}).length > 0) throw new Error('Node route discovery does not support Fastify constraints: ' + initialUrl)
+        const nativeAlias = aliasPrefix !== undefined && (routeOptions.url === aliasPrefix || routeOptions.url === aliasPrefix + '/')
+        if ((!nativeAlias && routeOptions.url !== initialUrl) || JSON.stringify(routeOptions.method) !== initialMethod) {
+          throw new Error('A later onRoute hook changed route registration; URL and method mutation is not supported during discovery')
+        }
+      })
+    }
+    if ((native.routePath === '/' || native.routePath === '') && native.prefix && !registration.embedded) {
+      const prefix = native.prefix.replace(/\/$/, '')
+      rootAliases.push({ method: routeOptions.method, url: prefix }, { method: routeOptions.method, url: prefix + '/' })
+    }
     const { method } = routeOptions
     if (routeOptions.url === undefined) return
     const url = mountPrefix ? routeOptions.url.slice(mountPrefix.length) || '/' : routeOptions.url
@@ -171,7 +202,23 @@ export async function registerRuntimeRoutes(
       handler: routes.get(route)!,
     })
   }
-  runtime.addHook('onReady', async () => assertRegisteredRoutes(expected, registered))
+  runtime.addHook('onReady', async () => {
+    for (const check of finalRegistrationChecks) check()
+    if (catalogError) throw catalogError
+    if (!options.expectedCatalog && options.routeMode !== 'discover') { assertRegisteredRoutes(expected, registered); return }
+    const actual = registered.flatMap(({ method, url }) => (Array.isArray(method) ? method : [method]).map(item => ({ method: item, path: url })))
+    const present = new Set(actual.map(route => JSON.stringify([route.method, route.path])))
+    // Fastify omits onRoute for an internal GET prefix-root alias. Confirm
+    // candidate aliases with its native exact-route API after boot.
+    for (const alias of rootAliases) for (const method of Array.isArray(alias.method) ? alias.method : [alias.method]) {
+      const key = JSON.stringify([method, alias.url])
+      if (!present.has(key) && runtime.hasRoute({ method: method as HttpMethod, url: alias.url })) {
+        actual.push({ method, path: alias.url }); present.add(key)
+      }
+    }
+    const catalog = recordRuntimeCatalog(runtime, { catalogVersion: 1, routes: actual })
+    if (options.expectedCatalog) assertNodeCatalogMatches(options.expectedCatalog, catalog)
+  })
 }
 
 function pluginHasHeadOverride(

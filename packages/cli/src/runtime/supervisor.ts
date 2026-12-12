@@ -2,12 +2,13 @@ import { fork, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { freezeNodeRouteCatalog, type FrozenNodeCatalog } from '@nexusmc/polyroute-core'
 import { fileURLToPath } from 'node:url'
 import {
   CONTROL_TOKEN_HEADER, GATEWAY_READY_PATH, NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, RELOAD_PATH,
   parseGatewayReadiness, parseNodeReadiness, parseReloadResponse,
-  ACTIVATE_PATH, parseActivationRequest, parseGatewayStartup, type GoBridgeConnection,
+  ACTIVATE_PATH, parseActivationRequest, parseGatewayStartup, parseNodeStartup, type GoBridgeConnection,
 } from '@nexusmc/polyroute-shared'
 import type {
   GatewayIdentity, GenerationSupervisor, ManagedGatewayProcess, ManagedNodeRuntime, StagedGeneration,
@@ -16,6 +17,7 @@ import type {
 interface NodeProcess extends ManagedNodeRuntime {
   process: ChildProcess
   gateway: GatewayProcess
+  catalog?: FrozenNodeCatalog
 }
 
 interface GatewayProcess extends ManagedGatewayProcess {
@@ -115,7 +117,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     if (!gatewayExecutablePath) throw new Error('Generation has no Gateway executable')
     const flags = [
       '--manifest', manifestPath,
-      '--build-root', buildRoot,
+      '--build-root', bootstrap ? dirname(dirname(manifestPath)) : buildRoot,
       '--public-addr', address,
       '--control-addr', '127.0.0.1:0',
       '--control-token', controlToken,
@@ -180,7 +182,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       if (!activeGateway) throw new Error('No active Gateway')
       return activeGateway
     },
-    async startNode(generation) {
+    async startNode(generation: StagedGeneration, discover = false) {
       const nodeToken = createToken()
       const gateway = alive(activeGateway) && activeGateway.gatewayArtifactId === generation.manifest.gatewayArtifactId
         ? activeGateway : await prepareGateway(generation)
@@ -191,17 +193,24 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       child.stdout?.on('data', (data: Buffer) => onDiagnostic(data.toString('utf8').trimEnd()))
       let listener: (message: unknown) => void = () => {}
       try {
-        const readiness = new Promise<{ endpoint: unknown }>((resolve, reject) => {
+        const readiness = new Promise<{ endpoint: unknown; catalog?: unknown }>((resolve, reject) => {
           listener = message => {
-            const value = message as { type?: string; endpoint?: unknown } | null
-            if (value?.type === 'polyroute:boot') child.send({ type: 'polyroute:launch', bridge: gateway.bridge ?? null }, error => { if (error) reject(error) })
-            else if (value?.type === 'polyroute:ready') resolve({ endpoint: value.endpoint })
+            const value = message as { type?: string; endpoint?: unknown; catalog?: unknown } | null
+            if (value?.type === 'polyroute:boot') child.send({ type: 'polyroute:launch', bridge: gateway.bridge ?? null, routeMode: discover ? 'discover' : 'strict' }, error => { if (error) reject(error) })
+            else if (value?.type === 'polyroute:ready') {
+              try {
+                const ready = parseNodeStartup(value)
+                if (ready.generationId !== generation.manifest.generationId || ready.nodeArtifactId !== generation.manifest.nodeArtifactId) throw new Error('Node startup identity does not match candidate inputs')
+                resolve({ endpoint: ready.endpoint, catalog: ready.catalog })
+              } catch (error) { reject(error) }
+            }
             else reject(new Error('Invalid Node Runtime startup message'))
           }
           child.on('message', listener)
         })
-        const { endpoint } = await waitStartup(child, readiness, 'Node Runtime')
-        return { ...generationIdentity(generation), endpoint: parseOrigin(endpoint), nodeToken, process: child, gateway }
+        const { endpoint, catalog } = await waitStartup(child, readiness, 'Node Runtime')
+        return { ...generationIdentity(generation), endpoint: parseOrigin(endpoint), nodeToken, process: child, gateway,
+          ...(discover ? { catalog: freezeNodeRouteCatalog(catalog) } : {}) }
       } catch (error) {
         await stop(child)
         if (gateway.process !== activeGateway?.process) await stop(gateway.process)
@@ -274,6 +283,11 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
 
   return {
     supervisor,
+    async discover(generation: StagedGeneration): Promise<FrozenNodeCatalog> {
+      const node = await supervisor.startNode(generation, true)
+      try { return freezeNodeRouteCatalog(node.catalog) }
+      finally { await stopNode(node) }
+    },
     async recoverGateway(generation: StagedGeneration): Promise<boolean> {
       const gateway = supervisor.getActiveGateway()
       if (gateway.process.exitCode === null && gateway.process.signalCode === null) return false

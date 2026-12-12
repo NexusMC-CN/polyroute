@@ -58,7 +58,7 @@ const sourceSegment = '(?!\\.{1,2}(?:/|$))[^/\\\\\\x00]+'
 const artifactSegment = '[^/\\\\:\\x00-\\x1f\\x7f]*[^/\\\\:. \\x00-\\x1f\\x7f]'
 const routeBase = {
   id: { ...nonEmpty, pattern: routeIdPattern },
-  path: { ...nonEmpty, pattern: '^/' },
+  path: { ...nonEmpty, pattern: '^(?:/|\\*$)' },
   method: { enum: HTTP_METHODS },
   source: { ...nonBlank, pattern: '^(?![a-zA-Z]:)(?=.*\\S)' + sourceSegment + '(?:/' + sourceSegment + ')*$' },
 }

@@ -13,6 +13,7 @@ import type { GenerationCandidate, StagedGeneration } from '../generation/build.
 import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import { collectPluginResources } from './plugins.js'
 import { projectPath, readOptionalFile, type PolyRouteConfig } from '../config/index.js'
+import { discoverGeneration, type DiscoverNode } from './discovery.js'
 
 const gatewayFilename = process.platform === 'win32' ? 'gateway.exe' : 'gateway'
 const lockfiles = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb']
@@ -129,6 +130,7 @@ export async function buildInputFingerprints(
     hash.update(JSON.stringify([path, source ? createHash('sha256').update(source).digest('hex') : null]))
   }
   hash.update(pluginResources.digest)
+  hash.update(JSON.stringify(config))
   return { node: hash.digest('hex'), gateway: JSON.stringify(identity) }
 }
 
@@ -139,6 +141,7 @@ export async function buildApp(
   goToolchainVersion: string,
   reuseGateway?: StagedGeneration,
   mode: 'all' | 'node' | 'gateway' = 'all',
+  discover?: DiscoverNode,
 ): Promise<{ candidate: GenerationCandidate; reusedGateway: boolean }> {
   const { namespace, routesDir, tsconfig, rescriptConfig } = config
   const discovered = await scanRoutes({ projectRoot: root, namespace, routesDir, routeParams: config.routeParams })
@@ -267,15 +270,26 @@ export async function buildApp(
       destinationPath,
     }))
   }
+  const candidate: GenerationCandidate = {
+    generatedNodeFiles, nodeInputFiles, manifest,
+    files: [...nodeFiles, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
+    gatewayExecutablePath: gatewayFilename,
+  }
+  let completed = candidate
+  if (config.plugins.length > 0 && !reuseNode) {
+    const inputGeneration: StagedGeneration = {
+      manifest, directory: scratch, manifestPath: join(scratch, 'manifest.json'), generatedNodeFiles, nodeInputFiles,
+    }
+    const beforeDiscovery = await buildInputFingerprints(root, config, inputGeneration, goToolchainVersion)
+    completed = await discoverGeneration(root, scratch, config.namespace, candidate, discover)
+    const afterDiscovery = await buildInputFingerprints(root, config, inputGeneration, goToolchainVersion)
+    if (beforeDiscovery.node !== afterDiscovery.node || beforeDiscovery.gateway !== afterDiscovery.gateway) {
+      throw new Error('Build inputs changed during route discovery')
+    }
+  }
   return {
     reusedGateway: reusable,
-    candidate: {
-      generatedNodeFiles,
-      nodeInputFiles,
-      manifest,
-      files: [...nodeFiles, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
-      gatewayExecutablePath: gatewayFilename,
-    },
+    candidate: completed,
   }
 }
 

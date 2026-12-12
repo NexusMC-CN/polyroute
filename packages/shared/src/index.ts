@@ -17,3 +17,5 @@ export {
 export type { GoBridgeConnection, GoBridgeErrorKind } from './bridge/index.js'
 export { parseGatewayStartup, parseActivationRequest } from './startup/index.js'
 export type { GatewayStartup, ActivationRequest } from './startup/index.js'
+export { parseNodeStartup } from './discovery/index.js'
+export type { NodeStartup } from './discovery/index.js'

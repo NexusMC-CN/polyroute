@@ -116,7 +116,7 @@ export async function runApplication(
     const mode = nodeChanged && gatewayChanged ? 'all' : gatewayChanged ? 'gateway' : 'node'
     try {
       await buildWorkspace(root, async (scratch) => {
-        const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, mode)
+        const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, mode, runtime.discover)
         // Record the commit before workspace cleanup, which can itself fail.
         active = reusedGateway
           ? await manager.publishNodeCandidate(candidate, transactionSupervisor)

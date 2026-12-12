@@ -60,6 +60,17 @@ it('retains compiler provenance and inputs after loading an immutable generation
   expect(reloaded.nodeInputFiles).toEqual(['lib/handwritten.cjs'])
 })
 
+it('distinguishes parsed configuration from bytes edited after it was loaded', async () => {
+  const { root, generation } = await setup()
+  await writeFile(join(root, 'new.mjs'), 'export default async function() {}')
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ plugins: [{ name: 'changed', module: './new.mjs', options: { value: 1 } }] }))
+  const oldConfig = await readConfig(root)
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ plugins: [{ name: 'changed', module: './new.mjs', options: { value: 2 } }] }))
+  const stale = await buildInputFingerprints(root, oldConfig, generation, 'test-go')
+  const fresh = await buildInputFingerprints(root, await readConfig(root), generation, 'test-go')
+  expect(fresh.node).not.toBe(stale.node)
+})
+
 it('ignores generated JS contents and does not parse broken generated imports during polling', async () => {
   const { root, fingerprint } = await setup()
   const before = await fingerprint()

@@ -225,7 +225,8 @@ func validateRoutes(routes []route) error {
 	structures := map[[2]string]bool{}
 	methods := map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
 	for _, r := range routes {
-		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || !strings.HasPrefix(r.Path, "/") || strings.HasPrefix(r.Path, "//") || !methods[r.Method] {
+		nativeStar := r.Path == "*" && r.Runtime == "node" && r.Language == "plugin" && r.Method == "OPTIONS"
+		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || (!strings.HasPrefix(r.Path, "/") && !nativeStar) || strings.HasPrefix(r.Path, "//") || !methods[r.Method] {
 			return errors.New("invalid route identity, path, source, or method")
 		}
 		if prior, ok := ids[r.ID]; ok && (prior.Source != r.Source || prior.Path != r.Path || prior.Language != r.Language) {
