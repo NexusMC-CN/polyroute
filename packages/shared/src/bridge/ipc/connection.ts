@@ -24,7 +24,7 @@ export function parseIpcBridgeConnection(value: unknown): IpcBridgeConnection {
   if (Object.keys(data).length !== keys.length || Object.keys(data).some(key => !keys.includes(key)) || data.protocolVersion !== 2) throw new Error('Invalid IPC connection fields')
   const { path, token, gatewayArtifactId } = data
   const local = typeof path === 'string' && (process.platform === 'win32'
-    ? /^\\\\\.\\pipe\\[A-Za-z0-9._-]+$/.test(path)
+    ? path.startsWith(String.fromCharCode(92, 92, 46, 92, 112, 105, 112, 101, 92)) && /^[A-Za-z0-9._-]+/.exec(path.slice(9))?.[0] === path.slice(9)
     : path.startsWith('/') && path.length < 100 && posix.normalize(path) === path && !/[\\\x00-\x1f\x7f]/.test(path))
   if (!local || typeof token !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(token)
     || typeof gatewayArtifactId !== 'string' || !/^[A-Za-z0-9._-]{1,256}$/.test(gatewayArtifactId)) throw new Error('Invalid local IPC endpoint or identity')

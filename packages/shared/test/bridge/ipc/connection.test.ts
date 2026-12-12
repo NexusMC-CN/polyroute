@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { IPC_LIMITS, parseIpcBridgeConnection } from '../../../src/bridge/ipc/connection.js'
-const path = process.platform === 'win32' ? '\\\\.\\pipe\\polyroute-test' : '/tmp/polyroute-test/bridge.sock'
+const path = process.platform === 'win32' ? String.fromCharCode(92, 92, 46, 92, 112, 105, 112, 101, 92) + 'polyroute-test' : '/tmp/polyroute-test/bridge.sock'
 const connection = () => ({ protocolVersion: 2, path, token: 'secret', gatewayArtifactId: 'gateway', ...IPC_LIMITS })
 it('parses a local v2 connection with fixed independent capacities', () => {
   expect(parseIpcBridgeConnection(connection())).toEqual(connection())
