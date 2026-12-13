@@ -14,7 +14,7 @@
 - 使用当前隔离分支，先测试失败再实现；报告 red/green 命令及实际结果。
 - 每个任务只提交自己负责的文件，禁止覆盖其他人的修改。
 - 基准不外推到原 ECS 环境，不伪造外部服务或跨平台通过。
-- 高级路由扩展等待用户范围选择，不阻塞确定缺陷。
+- 用户已授权扩大原生高级路由兼容，同时继续阻止跨语言遮蔽。
 
 ## Task 1: 本地 CommonJS 产物解析
 
@@ -78,4 +78,20 @@ pnpm build
 pnpm typecheck
 pnpm test
 pnpm verify:packages
+```
+
+## Task 5: Fastify 原生高级路由
+
+**文件：** Core route native/catalog/manifest/conflict、Node runtime create、Go Gateway Manifest 验证及 CLI 公开兼容测试。
+
+- [ ] 先添加失败测试：可选参数、regex、同段多参数、Host 字符串/正则、同路径不同版本、TRACE/QUERY；冻结条件变化拒绝，Go 遮蔽拒绝，Node wildcard 与具体 Go 保持允许。
+- [ ] 为 Node catalog/Manifest 加入可序列化 Host/version constraints；正则仅保存 source/flags，不执行用户自定义序列化钩子。身份包含条件，原始无条件身份保持稳定。
+- [ ] Node pattern 原样保留，由 Fastify 自身 boot 校验和匹配。Core 对高级 pattern 构造保守覆盖路径，只用于跨运行时检查，不改写实际路由。Gateway 不匹配 Node pattern。
+- [ ] Runtime 的 onRoute、身份关联、冻结比较、HEAD aliases 和 method miss 查找包含条件；自定义 strategy 未形成可冻结契约时明确拒绝。
+- [ ] 使用真实公网 Gateway 验证 Host/version 选择和高级路径，启动及 rollback 验证冻结一致；更新 README 原生包接入示例与明确边界。
+
+```ts
+// 同 URL 两个版本必须在发现、Manifest、启动与回滚中保持区分。
+app.get('/versioned', { constraints: { version: '1.0.0' } }, async () => 'v1')
+app.get('/versioned', { constraints: { version: '2.0.0' } }, async () => 'v2')
 ```

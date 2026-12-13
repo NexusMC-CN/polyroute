@@ -125,7 +125,7 @@ export async function registerRuntimeRoutes(
       catalogError = new Error('Node route discovery does not support Fastify constraints: ' + routeOptions.url)
     }
     const native = routeOptions as typeof routeOptions & { prefix?: string; routePath?: string }
-    if (options.routeMode === 'discover' || options.expectedCatalog) {
+    {
       const initialUrl = routeOptions.url
       const initialMethod = JSON.stringify(routeOptions.method)
       const aliasPrefix = (native.routePath === '' || native.routePath === '/') && native.prefix
@@ -170,7 +170,7 @@ export async function registerRuntimeRoutes(
       if (error) throw error
       try {
         runtime.setNotFoundHandler(async (request, reply) => {
-          const url = request.url
+          const url = normalizeRoutingUrl(request.url)
           const requestedMethod = request.method.toUpperCase() as HttpMethod
           if (HTTP_METHODS.includes(requestedMethod)
             && runtime.findRoute({ method: requestedMethod, url }) !== null) {

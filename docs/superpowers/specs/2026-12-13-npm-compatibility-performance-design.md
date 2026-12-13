@@ -28,7 +28,7 @@ Bridge 的 64 在途、256 排队和字节预算保持有界。先定位真实�
 
 ### 高级路由
 
-高级 Fastify pattern/constraints 涉及 Core 冻结格式、Go/Node 遮蔽检查和 Gateway 校验。等待用户选择本轮是否扩大此范围；不先删除所有权检查来让插件启动。此决策不阻塞以上已授权缺陷修复。
+用户已选择扩大兼容。Node 插件保留 Fastify pattern（可选参数、正则、同段多参数）并在实际 boot 后冻结；Host 字符串/正则与版本 constraints 序列化进入目录、Manifest 和路由身份，GET/HEAD 共享同条件身份。标准扩展方法 TRACE/QUERY 允许用于 Node，Go 方法集合保持不变。Core 使用保守覆盖路径检查高级 Node 路由是否可能被 Go 遮蔽；不确定重叠拒绝，简单 Node wildcard 与更具体 Go 路由继续允许。Gateway 不执行 Node pattern，只验证 Node 元数据并转发。正式启动/回滚比较完整冻结条件。CLI JSON options 限制保留，通过本地原生注册模块传函数/实例，不修改第三方包。
 
 ## 验收
 
