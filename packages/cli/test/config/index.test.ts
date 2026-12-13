@@ -6,6 +6,12 @@ import { readConfig } from '../../src/config/index.js'
 
 const roots: string[] = []
 
+it.each([null, [], { exclude: 'data' }, { exclude: ['../outside'] }, { exclude: ['/absolute'] }, { exclude: [42] }, { unexpected: true }])('rejects invalid Node snapshot configuration %j', async nodeSnapshot => {
+  const { root, read } = await configWith([])
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ nodeSnapshot }))
+  await expect(read()).rejects.toThrow(/nodeSnapshot/)
+})
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
@@ -20,7 +26,7 @@ async function configWith(plugins: unknown) {
 it('retains native plugin declarations and resource include options', async () => {
   const { read } = await configWith([{
     name: 'static',
-    module: '@fastify/static',
+    module: 'application-assets',
     options: { root: 'public', prefix: '/assets/' },
     routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
     includes: { root: 'public' },
@@ -29,7 +35,7 @@ it('retains native plugin declarations and resource include options', async () =
   await expect(read()).resolves.toMatchObject({
     plugins: [{
       name: 'static',
-      module: '@fastify/static',
+      module: 'application-assets',
       options: { root: 'public', prefix: '/assets/' },
       routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
       includes: { root: 'public' },
@@ -40,7 +46,7 @@ it('retains native plugin declarations and resource include options', async () =
 it('rejects a plugin include directory that escapes the application root', async () => {
   const { read } = await configWith([{
     name: 'static',
-    module: '@fastify/static',
+    module: 'application-assets',
     includes: { root: '../outside' },
   }])
 
@@ -50,7 +56,7 @@ it('rejects a plugin include directory that escapes the application root', async
 it('rejects public plugin routes without stable declarations', async () => {
   const { read } = await configWith([{
     name: 'autoload',
-    module: '@fastify/autoload',
+    module: 'application-routes',
     routes: [{ path: '/users/:id', methods: ['GET'] }],
   }])
 

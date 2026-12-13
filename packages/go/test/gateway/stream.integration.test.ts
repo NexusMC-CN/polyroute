@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import websocket from '@fastify/websocket'
-import WebSocket from 'ws'
+import WebSocket, { WebSocketServer } from '../../../../fixtures/node-runtime/src/websocket.js'
 import { startRuntime, type RuntimePlugin } from '../../../node/src/index.js'
 import { buildGateway, createGoHandlerKey } from '../../src/gateway/generate.js'
 
@@ -35,7 +34,7 @@ beforeAll(async () => {
     ...['events/:id', 'socket/:id', 'socket-count'].map(path => ({ id: 'node.' + path.split('/')[0], path: '/node/' + path, method: 'GET', source: 'events', runtime: 'node', language: 'plugin', pluginName: 'events' })),
   ] }
   await writeFile(manifestPath, JSON.stringify(initialManifest))
-  runtime = await startRuntime({ manifestPath, token: 'stream-node', plugins: streamPlugins('node-a') })
+  runtime = await startRuntime({ manifestPath, token: 'stream-node', plugins: streamPlugins('node-a', 'stream-node') })
   child = spawn(built.executablePath, ['--manifest', manifestPath, '--build-root', root, '--public-addr', '127.0.0.1:0', '--control-token', 'stream-control', '--node-endpoint', runtime.endpoint, '--node-token', 'stream-node'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr!.on('data', chunk => { stderr += chunk })
@@ -46,17 +45,20 @@ beforeAll(async () => {
   control = 'http://' + startup.controlAddress
 }, 120_000)
 
-function streamPlugins(nodeArtifact: string): RuntimePlugin[] {
-  return [{ name: 'websocket', plugin: websocket }, { name: 'events', plugin: async app => {
-    app.websocketServer.on('headers', (headers, request) => {
+function streamPlugins(nodeArtifact: string, nodeToken: string): RuntimePlugin[] {
+  return [{ name: 'events', plugin: async app => {
+    // ws attaches to the standard Node HTTP server; no Fastify adapter is installed.
+    const sockets = new WebSocketServer({ server: app.server, verifyClient: ({ req }) => req.headers['x-polyroute-node-token'] === nodeToken && /^\/node\/socket\/[^/]+(?:\?|$)/.test(req.url ?? '') })
+    sockets.on('headers', (headers, request) => {
       headers.push('X-Polyroute-Leak: private-node-value')
       headers.push('X-Public-Route: ' + request.url!.split('?')[0]!.split('/').at(-1))
       headers.push('X-Public-Node: ' + nodeArtifact)
     })
     app.get('/node/socket-count', () => String(nodeSocketsClosed))
-    app.get('/node/socket/:id', { websocket: true }, (socket, request) => {
+    app.get('/node/socket/:id', async (_request, reply) => reply.code(426).send())
+    sockets.on('connection', (socket, request) => {
       if (request.headers['x-polyroute-forged'] !== undefined) { socket.close(1011, 'private request header leaked'); return }
-      if (request.routeOptions.config.polyrouteRouteId !== 'node.socket' || (request.params as { id: string }).id !== 'alice') { socket.close(1011, 'wrong route identity'); return }
+      if (new URL(request.url!, 'http://localhost').pathname !== '/node/socket/alice') { socket.close(1011, 'wrong route path'); return }
       socket.on('message', (message, binary) => socket.send(message, { binary }))
       socket.on('close', () => { nodeSocketsClosed++ })
     })
@@ -172,7 +174,7 @@ it('pins existing streams while a healthy Node-only reload switches new connecti
     const manifestPath = join(root, 'manifestb.json')
     const next = { ...initialManifest, generationId: 'stream-b', nodeArtifactId: 'node-b' }
     await writeFile(manifestPath, JSON.stringify(next))
-    candidate = await startRuntime({ manifestPath, token: 'stream-node-b', plugins: streamPlugins('node-b') })
+    candidate = await startRuntime({ manifestPath, token: 'stream-node-b', plugins: streamPlugins('node-b', 'stream-node-b') })
     const reloaded = await fetch(control + '/__polyroute/control/reload', { method: 'POST', headers: { 'content-type': 'application/json', 'x-polyroute-control-token': 'stream-control' },
       body: JSON.stringify({ generationId: 'stream-b', nodeArtifactId: 'node-b', gatewayArtifactId: initialManifest.gatewayArtifactId, goRegistryId: initialManifest.goRegistryId, manifestPath, nodeEndpoint: candidate.endpoint, nodeToken: 'stream-node-b' }) })
     expect(reloaded.status).toBe(200)

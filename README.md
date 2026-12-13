@@ -103,15 +103,12 @@ export default {
 ```
 
 
-安装 Fastify 插件到应用自己的依赖后，可按 Fastify 原生顺序注册；下列片段放入全局配置的 plugins 字段：
+应用注册模块按 Fastify 原生顺序执行；下列片段放入全局配置的 plugins 字段：
 
     plugins: [
       {
-        name: 'public-files',
-        module: '@fastify/static',
-        options: { root: 'public', prefix: '/assets/' },
-        includes: { root: 'public' },
-        routes: [{ id: 'public-assets', path: '/assets/*', methods: ['GET'] }],
+        name: 'application',
+        module: './app.mjs',
       },
     ]
 
@@ -128,6 +125,7 @@ includes 将插件 options 中的文件或目录路径绑定到不可变构建�
 | `routing.filesystem.routeParams` | `false` | 启用后将 `_id` 目录映射为 `:id`；`[id]` 仍可直接使用 |
 | `routing.go` | `[]` | Go 代码注册入口，每项指定 Go import path 和导出函数名 |
 | `plugins` | `[]` | 按顺序加载原生 Fastify 插件，插件内部可注册 Node 路由 |
+| `nodeSnapshot.exclude` | `[]` | 项目相对 glob，排除不随代码代次回滚的可变目录或文件 |
 
 例如 prefix 为 /api 时，扫描根目录的路由对应 /api，users/[id]/route.go 对应 /api/users/:id。代码注册的 URL 不会追加这个前缀。旧配置 routesDir 和 routeParams 继续兼容；与新配置的同义字段同时出现但值不一致时会报错。关闭文件扫描时请移除这两个旧字段。
 
@@ -447,7 +445,9 @@ ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 
 
 Go 包始终位于所属 module 和 internal imports 允许的位置，每次构建使用独立的 polyroute_generated/staging/build_<随机标识> namespace。成功或失败只清理当前构建的 namespace；强制结束留下的目录不阻塞下次构建，也不会被另一个构建自动删除。不改写用户 go.mod / go.work。
 
-Node 产物收集支持静态 ESM import、字符串动态 import、字面量 new URL 资源及静态相对 CommonJS require，包括目录 package main、无扩展名模块和 JSON。模块和 package metadata 纳入不可变代次和输入指纹；不执行依赖模块来发现文件。计算出的 import/require、任意 fs 路径、原生 addon 和外部下载代码不在自动收集范围；npm 依赖由应用 lockfile/node_modules 提供，插件文件可用 includes 显式声明。
+Node 构建默认把完整项目文件树保存到不可变代次的 node/project/，保留相对目录、空目录、package metadata、原生 .node、.wasm 及任意后缀资源，不靠静态分析猜测运行时会使用哪些文件。计算出的 import/require、createRequire 和基于 import.meta.url／__dirname 的文件访问使用冻结的项目布局；不改写第三方模块。默认跳过 .git、.polyroute、node_modules、coverage、ReScript 内部缓存和 Go 生成目录；本地链接只允许指向项目内且无目录环的目标，复制目标文件内容。npm 依赖仍由应用真实 lockfile/node_modules 提供。
+
+process.cwd() 保持为应用根目录，普通 Node fs、网络和子进程 API 可直接使用。日志、上传目录和运行期数据库等可变文件用 nodeSnapshot.exclude 明确排除，并通过应用根目录或绝对路径访问；例如 nodeSnapshot: { exclude: ["data", "uploads", "logs", "**/*.log"] }。冻结资源增删改触发 Node 更新并可回滚；Go 编译输入仍由 Gateway 指纹管理，Go-only 更新复用已有 Node 快照。includes 继续用于给插件选项传入显式冻结资源路径，部署说明见[安装依赖](docs/dependencies.md)。
 
 gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTimeoutMs 范围为 1..3600000 毫秒，默认分别为 1 MiB 和 30 秒。非法值在构建写入前拒绝；修改上限改变 Gateway artifact identity，Node-only 更新仍复用 Gateway。deadline 传给 Go request context 和 Node proxy；Go handler 应响应 request.Context()。内部 control listener 的限制保持独立。
 
@@ -515,37 +515,33 @@ CLI 管理的插件可以省略 routes。构建时先快照输入，在私有 No
 
     export default {
       plugins: [{
-        name: 'static',
-        module: '@fastify/static',
-        options: { root: 'public', prefix: '/assets/' },
+        name: 'application',
+        module: './app.mjs',
+        options: { root: 'public' },
         includes: { root: 'public' },
       }],
     }
 
-@fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式跟踪文件增删改，rollback 恢复对应代次的文件快照。发现进程关闭后才构造最终代次，正式实例重新绑定最终资源路径；发现前后输入或快照被改写会拒绝候选。原生插件初始化可能在发现、验收和正式启动时重复执行，应按原生生命周期释放资源，避免依赖“只初始化一次”的外部副作用。
+应用模块的文件路径选项可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式跟踪文件增删改，rollback 恢复对应代次的文件快照。发现进程关闭后才构造最终代次，正式实例重新绑定最终资源路径；发现前后输入或快照被改写会拒绝候选。模块初始化可能在发现、验收和正式启动时重复执行，应按原生生命周期释放资源，避免依赖“只初始化一次”的外部副作用。
 
 Node 插件保留 Fastify 原生静态、参数、可选参数、正则、同段多参数、末尾 wildcard 和 OPTIONS * 路由。Host 字符串/正则及版本条件进入冻结目录和路由身份；同一 URL 的不同条件分别校验，GET/HEAD 保持同条件身份。支持 TRACE、QUERY 及通过 Fastify addHttpMethod 注册的 Node HTTP 方法（CONNECT 隧道除外）；Go 和文件路由的方法集合不变。复杂 Node pattern 与 Go 可能重叠时采用保守检查，不能证明归属安全则拒绝构建。自定义 constraint strategy、stateful Host 正则和后置 onRoute URL/method/条件改写仍明确拒绝。直接 createRuntime/app.register(polyroute) 严格遵循所提供 Manifest，不自动发现宿主其他 routes。
 
 CLI 的 plugins[].options 跨进程传递，只接受 JSON 值。需要函数、正则或连接实例时，用应用自己的原生注册模块创建和传递，不需要修改第三方 npm 包。例如配置 plugins: [{ name: 'app', module: './app.mjs' }]，app.mjs：
 
 ```js
-import cors from '@fastify/cors'
 import { createHash } from 'node:crypto'
 
 export default async function app(scope) {
-  await scope.register(cors, {
-    origin: async origin => origin === 'https://client.example',
-  })
   scope.get('/digest', async () => ({
     hash: createHash('sha256').update('hello').digest('hex'),
   }))
 }
 ```
 
-普通 npm 库按 Node 原生 import/require 使用；Express 中间件需要 @fastify/express 或 @fastify/middie 等适配，不能直接作为 Fastify 插件注册。连接、订阅和后台任务由应用模块创建，并在原生 onClose 中释放；发现和候选验证可能重复初始化，因此外部一次性迁移应在独立部署步骤执行。计算出的本地模块路径和任意 fs 文件读取仍需显式声明 includes，npm 依赖由部署时的应用 lockfile/node_modules 提供；回滚不会恢复被替换的 node_modules。
+普通 npm 库按 Node 原生 import/require 使用，不需要实现 Fastify 插件接口；Prisma、数据库、Redis、SMTP 客户端可以在业务模块中直接使用。连接、订阅和后台任务由应用模块创建，并在原生 onClose 中释放；发现和候选验证可能重复初始化，因此外部一次性迁移应在独立部署步骤执行。完整项目快照保留计算出的本地模块路径和运行时资源；npm 依赖由部署时的应用 lockfile/node_modules 提供，回滚不会恢复被替换的 node_modules 或外部数据库。
+
+独立应用样例经公开 Gateway 加载 @node-rs/xxhash 的原生二进制和复制到项目内的 .node，执行 sql.js 的 Wasm SQL、Prisma 6.19.0 生成客户端的 SQLite 查询，以及 redis/nodemailer 客户端对本地协议测试服务的通信，验证通用 Node 运行行为、连接释放、资源更新与回滚。这些包只存在于私有测试应用中，产品没有针对包名的加载或适配分支。包的安装脚本、Prisma generate、目标平台 ABI、系统动态库和外部服务配置仍遵循该包自身要求。
 
 Gateway 保留公开 Host，覆盖客户端伪造的转发头并生成实际客户端 IP/协议。独立 Node Runtime 仅信任回环 Gateway；嵌入模式保留宿主 trustProxy 策略。Gateway 直接接收 HTTP 时 protocol 为 http；上游 TLS 终止代理的信任链配置仍由部署边界管理。连接池复用修复的本机对照结果见[基础性能验证](docs/superpowers/specs/2026-12-13-gateway-pool-results.md)。
 
-Fastify 的插件生态按其自身的 Fastify/Node peer dependency 和外部服务要求工作。PolyRoute 不承诺任意第三方包无条件兼容；当前真实验收包含 @fastify/autoload 的 _id 动态目录和 @fastify/static 的 wildcard 文件服务。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。
-
-本地 Windows 的真实 Gateway 公网组合验收还包含 cookie 11.1.5、jwt 10.2.9、cors 11.4.3、helmet 13.2.1、formbody 8.0.2、multipart 9.4.0、swagger 9.10.0、swagger-ui 5.2.6、autoload 6.3.1、static 8.3.0（包名前缀均为 @fastify/）。范围包括注册作用域、认证与过期、多个 Cookie、预检、原始 body、上传限制与取消、文档/UI 自动路由、资源快照和关闭生命周期；不是对其他版本或所有数据库/Redis 驱动的兼容承诺。确切场景见 [兼容性验收记录](docs/superpowers/specs/2026-12-12-fastify-compatibility-results.md)。
+PolyRoute 发布包只依赖 Fastify 核心及框架必要依赖，不捆绑可选 Fastify 生态插件。应用自行选择和安装业务依赖，框架通过保留标准 Node/npm 行为与应用共存。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。

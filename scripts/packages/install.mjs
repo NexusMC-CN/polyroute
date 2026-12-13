@@ -38,7 +38,7 @@ try {
   const packed = (await readdir(tarballs)).filter(file => file.endsWith('.tgz')).map(file => join(tarballs, file))
   assert.equal(packed.length, 10)
   await exec(process.execPath, [join(repository, 'packages/cli/dist/cli.js'), 'init'], { ...options, cwd: project })
-  await exec(process.execPath, [npmCli, 'install', '--ignore-scripts', '--no-audit', '--no-fund', ...packed, '@fastify/static@8.3.0'], { ...options, cwd: project })
+  await exec(process.execPath, [npmCli, 'install', '--ignore-scripts', '--no-audit', '--no-fund', ...packed, '@node-rs/xxhash@1.7.8', 'sql.js@1.17.0'], { ...options, cwd: project })
   console.log('Installed 10 real tarballs and project-local compilers outside the workspace.')
   for (const directory of packageDirectories) {
     const name = directory === 'polyroute' ? 'polyroute' : 'polyroute-' + directory
@@ -48,6 +48,9 @@ try {
   await exec(process.execPath, ['--input-type=module', '-e', 'import { defineConfig, polyroute, createGoBridgeClient, GoBridgeError } from "@nexusmc/polyroute"; if ([defineConfig, polyroute, createGoBridgeClient, GoBridgeError].some(value=>typeof value!=="function")) throw new Error("Missing public API")'], { ...options, cwd: project })
   for (const path of ['internal/pricing', 'src/routes/tsquote', 'src/routes/resquote', 'src/routes/files/[...path]', 'public']) await mkdir(join(project, path), { recursive: true })
   await writeFile(join(project, 'public/message.txt'), 'installed-resource-one')
+  await mkdir(join(project, 'runtime'))
+  await writeFile(join(project, 'runtime/late.mjs'), 'export const value = "installed-dynamic-module"')
+  await writeFile(join(project, 'runtime/message.txt'), 'installed-dynamic-resource')
   for (const name of ['PolyRoute.res', 'PolyRouteGo.res']) {
     await cp(join(project, 'node_modules/@nexusmc/polyroute-rescript/bindings', name), join(project, 'src', name))
   }
@@ -78,16 +81,21 @@ try {
     'func GET(w http.ResponseWriter,r *http.Request) { _,_=w.Write([]byte(r.PathValue("path"))) }',
   ].join('\n'))
   await writeFile(join(project, 'plugin.mjs'), [
+    'import {createRequire} from "node:module"',
+    'import {readFile} from "node:fs/promises"',
+    'import initSqlJs from "sql.js"',
+    'const require=createRequire(import.meta.url)',
     'export default async function(app) {',
     ' const initial = await app.polyrouteGo.callJson("pricing.quote",{})',
     ' app.get("/pluginquote",async()=>initial)',
+    ' app.get("/assets/message.txt",async()=>readFile(new URL("./public/message.txt",import.meta.url),"utf8"))',
+    ' app.get("/npmbinary",async()=>{const name="late";const module=await import("./runtime/"+name+".mjs");const SQL=await initSqlJs();const db=new SQL.Database();try{return {native:require("@node-rs/xxhash").xxh64("polyroute").toString(),wasm:db.exec("SELECT 42")[0].values[0][0],module:module.value,resource:await readFile(new URL("./runtime/"+"message.txt",import.meta.url),"utf8")}}finally{db.close()}})',
     '}',
   ].join('\n'))
   await writeFile(join(project, 'polyroute.config.ts'), 'export default ' + JSON.stringify({
     routing: { go: [{ package: 'example.com/my-app/internal/pricing', function: 'RegisterRoutes' }] },
     gateway: { bridge: { operations: [{ operation: 'pricing.quote', mode: 'json', package: 'example.com/my-app/internal/pricing', function: 'Quote' }] } },
-    plugins: [{ name: 'local', module: './plugin.mjs' },
-      { name: 'static', module: '@fastify/static', options: { root: 'public', prefix: '/assets/' }, includes: { root: 'public' } }],
+    plugins: [{ name: 'local', module: './plugin.mjs' }],
   }))
   await exec(process.execPath, [npmCli, 'run', 'build'], { ...options, cwd: project })
   const bin = join(project, 'node_modules/@nexusmc/polyroute/dist/cli.js')
@@ -116,6 +124,9 @@ try {
     throw new Error('Installed generation update timed out: ' + stderr)
   }
   const base = 'http://' + ready.publicAddress
+  const npmBinary = await fetch(base + '/npmbinary', { signal: AbortSignal.timeout(15000) })
+  assert.equal(npmBinary.status, 200)
+  assert.deepEqual(await npmBinary.json(), { native: '15978232189599371369', wasm: 42, module: 'installed-dynamic-module', resource: 'installed-dynamic-resource' })
   for (const [path, expected] of [['/hello', '{"hello":"world"}'], ['/catalog', 'catalog'], ['/go-health', 'ok']]) {
     const response = await fetch(base + path, { signal: AbortSignal.timeout(5000) })
     assert.equal(response.status, 200, path)

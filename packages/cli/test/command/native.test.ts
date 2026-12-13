@@ -16,15 +16,12 @@ it('freezes and serves native Fastify patterns, Host/version conditions and orig
     await writeFile(join(root, 'package.json'), '{"name":"native-app","type":"module"}')
     await writeFile(join(root, 'go.mod'), 'module example.com/native\n\ngo 1.26.0\n')
     const require = createRequire(import.meta.url)
-    await mkdir(join(root, 'node_modules/@fastify'), { recursive: true })
-    await symlink(dirname(require.resolve('@fastify/cors/package.json')), join(root, 'node_modules/@fastify/cors'), 'junction')
+    await mkdir(join(root, 'node_modules'), { recursive: true })
     await symlink(dirname(require.resolve('acorn/package.json')), join(root, 'node_modules/acorn'), 'junction')
     await writeFile(join(root, 'src/routes/go-only/route.go'), 'package only\nimport "net/http"\nfunc GET(w http.ResponseWriter,r *http.Request){w.Write([]byte("go"))}\n')
     const plugin = [
-      'import cors from "@fastify/cors"',
       'import {parse} from "acorn"',
       'export default async function(app){',
-      'await app.register(cors,{origin:async origin=>origin==="https://client.example"})',
       'app.get("/library",async()=>({kind:parse("const value=42",{ecmaVersion:"latest"}).body[0].type}))',
       'app.get("/optional/:id?",async req=>({id:req.params.id??null}))',
       'app.get("/numeric/:id(\\\\d+)",async req=>req.params)',
@@ -48,9 +45,8 @@ it('freezes and serves native Fastify patterns, Host/version conditions and orig
     expect(await (await fetch(base + '/optional')).json()).toEqual({ id: null })
     expect(await (await fetch(base + '/numeric/42')).json()).toEqual({ id: '42' })
     expect(await (await fetch(base + '/file/readme.md')).json()).toEqual({ name: 'readme', ext: 'md' })
-    const library = await fetch(base + '/library', { headers: { origin: 'https://client.example' } })
+    const library = await fetch(base + '/library')
     expect(await library.json()).toEqual({ kind: 'VariableDeclaration' })
-    expect(library.headers.get('access-control-allow-origin')).toBe('https://client.example')
     for (const version of ['1.0.0', '2.0.0']) expect(await (await fetch(base + '/versioned', { headers: { 'accept-version': version } })).text()).toBe('v' + version[0])
     for (const [path, body] of [['/host', 'host'], ['/regex-host', 'regex'], ['/origin', 'origin'], ['/trace', 'trace'], ['/query', 'query'], ['/properties', 'properties']]) {
       const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {

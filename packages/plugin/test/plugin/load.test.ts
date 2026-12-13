@@ -73,11 +73,11 @@ describe('plugin descriptors', () => {
   })
   it('validates plugin routes and included paths before loading modules', () => {
     expect(validatePluginDescriptors([{
-      name: 'static', module: '@fastify/static', options: { root: 'public', prefix: '/assets/' },
+      name: 'static', module: 'application-assets', options: { root: 'public', prefix: '/assets/' },
       routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
       includes: { root: 'public' },
     }])).toEqual([{
-      name: 'static', module: '@fastify/static', options: { root: 'public', prefix: '/assets/' },
+      name: 'static', module: 'application-assets', options: { root: 'public', prefix: '/assets/' },
       routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
       includes: { root: 'public' },
     }])

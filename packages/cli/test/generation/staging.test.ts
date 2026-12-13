@@ -52,6 +52,15 @@ it('keeps the active pointer and removes staging on a permanent publication erro
   await expect(stat(join(context.buildRoot, 'new-generation.tmp'))).rejects.toThrow()
 })
 
+it('rejects snapshot bytes that changed after collection without publishing the candidate', async () => {
+  const context = await fixture()
+  const candidate = { ...context.candidate, files: context.candidate.files.map(file => ({ ...file, sha256: '0'.repeat(64) })) }
+  await expect(context.manager.stage(candidate)).rejects.toThrow(/changed|digest/i)
+  expect(await readCurrentGeneration(context.pointerPath)).toBe('old-generation')
+  await expect(stat(join(context.buildRoot, 'new-generation'))).rejects.toThrow()
+  await expect(stat(join(context.buildRoot, 'new-generation.tmp'))).rejects.toThrow()
+})
+
 it('bounds sharing-violation retries and leaves the previous generation serving', async () => {
   const context = await fixture()
   const error = Object.assign(new Error('persistent sharing violation'), { code: 'EPERM' })

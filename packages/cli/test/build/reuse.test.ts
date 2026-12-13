@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -48,6 +48,7 @@ it('reuses the Gateway artifact IDs for Node changes and never enters the Go bui
   }
 
   await manager.publishNodeCandidate({
+    directories: ['node/empty'],
     manifest: nextManifest,
     files: [{ sourcePath: nodeEntry, destinationPath: 'node/route.mjs' }],
   }, {
@@ -74,6 +75,7 @@ it('reuses the Gateway artifact IDs for Node changes and never enters the Go bui
   expect(compileGo).not.toHaveBeenCalled()
   expect(startGateway).not.toHaveBeenCalled()
   const restarted = await loadGeneration(buildRoot, 'gen-b')
+  expect((await stat(join(restarted.directory, 'node/empty'))).isDirectory()).toBe(true)
   expect(restarted.gatewayExecutablePath).toBe(join(buildRoot, 'gen-b', 'gateway', 'server'))
   expect(await readFile(restarted.gatewayExecutablePath!, 'utf8')).toBe('gateway artifact a')
 })

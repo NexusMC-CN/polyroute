@@ -4,7 +4,7 @@ import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import type { GenerationFile } from '../generation/build.js'
 import { projectPath } from '../config/index.js'
-import { collectNodeArtifacts } from './artifact.js'
+import { projectSnapshotPrefix } from './snapshot.js'
 
 export interface PluginResources {
   descriptors: PluginDescriptor[]
@@ -81,15 +81,11 @@ export async function collectPluginResources(root: string, plugins: readonly Plu
     }
 
     if (isRelativeModule(plugin.module)) {
-      const localArtifacts = await collectNodeArtifacts(rootPath, [plugin.module])
-      const entry = plugin.module.startsWith('./') ? plugin.module.slice(2) : plugin.module
-      const modulePrefix = 'node/plugin-modules/' + index + '/'
-      for (const artifact of localArtifacts.files) {
-        files.push({ sourcePath: artifact.sourcePath, destinationPath: modulePrefix + artifact.destinationPath })
-        inputFiles.add(artifact.destinationPath)
-      }
-      module = 'polyroute-generation:' + modulePrefix + entry
-      hash.update(JSON.stringify(['local-plugin-module', plugin.module, localArtifacts.digest, module]))
+      const entry = projectPath(rootPath, resolve(rootPath, plugin.module))
+      projectPath(rootPath, await realpath(resolve(rootPath, entry)))
+      inputFiles.add(entry)
+      module = 'polyroute-generation:' + projectSnapshotPrefix + entry
+      hash.update(JSON.stringify(['local-plugin-module', plugin.module, module]))
     }
 
     descriptors.push({

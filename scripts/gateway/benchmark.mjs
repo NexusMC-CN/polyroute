@@ -32,9 +32,7 @@ if (settings.concurrency.some(value => value > 1024) || settings.trials > 10 || 
 const output = resolve(repository, String(flags.output ?? '.codex/gateway-pool-results.json'))
 const directory = await mkdtemp(join(tmpdir(), 'polyroute-pool-benchmark-'))
 const requireNode = createRequire(join(repository, 'packages/node/package.json'))
-const requireCli = createRequire(join(repository, 'packages/cli/package.json'))
 const Fastify = requireNode('fastify')
-const jwt = requireCli('@fastify/jwt')
 const processes = []
 let app
 const report = {
@@ -45,7 +43,7 @@ const report = {
   go: (await execute('go', ['version'], { windowsHide: true })).stdout.trim(),
   notes: [
     'Local same-host comparison, not a rerun of the ECS two-machine workload.',
-    'One real Fastify process verifies an HS256 JWT and returns the same profile in both variants.',
+    'One real Fastify process checks the same benchmark Bearer token and returns the same profile in both variants; no optional Fastify plugin is installed. Absolute throughput is not comparable to the prior JWT-plugin workload.',
     'Full generated Gateway binaries differ only in MaxIdleConnsPerHost (2/512). All other proxy fixes are present in both.',
     'Closed-loop independent Go load generator uses HTTP/1.1 keepalive, ramps initial clients at 2ms each, and keeps one transport through warmup and measurement. Client MaxConnsPerHost equals concurrency in both variants. Latency includes queueing and reading the body.',
     'Both private template copies include identical httptrace GotConn counters. Upstream reuse is reused GotConn / all GotConn; accepted backend TCP connections are measured independently.',
@@ -62,11 +60,10 @@ try {
   app = Fastify()
   let accepted = 0
   app.server.on('connection', () => { accepted++ })
-  await app.register(jwt, { secret: 'local-repeatable-pool-benchmark-secret' })
+  const token = createHash('sha256').update('local-repeatable-pool-benchmark-token').digest('hex')
   app.get('/__polyroute/ready', async () => ({ generationId: 'benchmark', nodeArtifactId: 'benchmark-node' }))
-  app.get('/profile', { onRequest: async request => request.jwtVerify() }, async () => ({ id: 'alice', role: 'reader' }))
+  app.get('/profile', { onRequest: async (request, reply) => { if (request.headers.authorization !== 'Bearer ' + token) return reply.code(401).send() } }, async () => ({ id: 'alice', role: 'reader' }))
   const endpoint = await app.listen({ host: '127.0.0.1', port: 0 })
-  const token = app.jwt.sign({ sub: 'alice' })
   const executable = join(directory, process.platform === 'win32' ? 'client.exe' : 'client')
   await execute('go', ['build', '-o', executable, fileURLToPath(new URL('client.go', import.meta.url))], { windowsHide: true, timeout: 120000 })
 

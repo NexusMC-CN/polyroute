@@ -5,9 +5,12 @@ import { pathToFileURL } from 'node:url'
 import { validatePluginDescriptors, type PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import { resolveGatewayOptions, type GatewayOptions } from '@nexusmc/polyroute-go'
 import { resolveRouting, type RoutingOptions } from './routing.js'
+import { resolveNodeSnapshot, type NodeSnapshotOptions } from './snapshot.js'
+export type { NodeSnapshotOptions } from './snapshot.js'
 export type { RoutingOptions, FilesystemRouting } from './routing.js'
 
 export interface PolyRouteConfig {
+  nodeSnapshot?: NodeSnapshotOptions
   namespace?: string
   routesDir?: string
   host?: string
@@ -27,6 +30,7 @@ export function defineConfig<const Config extends PolyRouteConfig>(config: Confi
 
 const configNames = ['polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.ts', 'polyroute.config.json']
 const defaults = {
+  nodeSnapshot: { exclude: [] },
   routesDir: 'src/routes',
   host: '127.0.0.1',
   port: 3000,
@@ -96,6 +100,7 @@ export async function readConfig(projectRoot: string): Promise<Required<PolyRout
   validatePort(config.port)
   if (typeof config.routeParams !== 'boolean') throw new Error('Invalid PolyRoute configuration value: routeParams')
   config.plugins = validatePluginDescriptors(config.plugins)
+  config.nodeSnapshot = resolveNodeSnapshot((value as PolyRouteConfig).nodeSnapshot)
   config.gateway = resolveGatewayOptions(config.gateway)
   return config
 }

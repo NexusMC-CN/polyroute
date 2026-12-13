@@ -7,15 +7,26 @@ import { init, parse } from 'es-module-lexer'
 import type { GenerationFile } from '../generation/build.js'
 import { projectPath, readOptionalFile } from '../config/index.js'
 import { relativeRequires } from './dependencies.js'
+import { collectProjectSnapshot } from './snapshot.js'
 
 const moduleExtensions = new Set(['.js', '.mjs', '.cjs'])
 
 /** Preserve the project-relative layout used by emitted module imports and resources. */
-export async function collectNodeArtifacts(root: string, entries: Iterable<string>): Promise<{
+export async function collectNodeArtifacts(root: string, entries: Iterable<string>, options: { snapshot?: boolean; exclude?: readonly string[] } = {}): Promise<{
   files: GenerationFile[]
+  directories?: string[]
   digest: string
 }> {
   root = await realpath(root)
+  if (options.snapshot) {
+    const snapshot = await collectProjectSnapshot(root, options.exclude)
+    const files = new Set(snapshot.files.map(file => file.destinationPath))
+    for (const entry of entries) {
+      const path = projectPath(root, resolve(root, entry))
+      if (!files.has(path)) throw new Error('Required Node entry is excluded or missing from the project snapshot: ' + path)
+    }
+    return snapshot
+  }
   await init
   const collected = new Map<string, Buffer>()
   const parsedModules = new Set<string>()
@@ -51,7 +62,6 @@ export async function collectNodeArtifacts(root: string, entries: Iterable<strin
       try {
         const requireFromModule = createRequire(path)
         const dependency = requireFromModule.resolve(name)
-        if (extname(dependency) === '.node') throw new Error('Native Node addons cannot be staged')
         const requested = resolve(dirname(path), name)
         if ((await stat(requested).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
