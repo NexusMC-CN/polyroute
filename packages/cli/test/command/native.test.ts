@@ -54,14 +54,14 @@ it('freezes and serves native Fastify patterns, Host/version conditions and orig
     for (const version of ['1.0.0', '2.0.0']) expect(await (await fetch(base + '/versioned', { headers: { 'accept-version': version } })).text()).toBe('v' + version[0])
     for (const [path, body] of [['/host', 'host'], ['/regex-host', 'regex'], ['/origin', 'origin'], ['/trace', 'trace'], ['/query', 'query'], ['/properties', 'properties']]) {
       const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-        const outgoing = request(base + path, { method: path === '/trace' ? 'TRACE' : path === '/query' ? 'QUERY' : path === '/properties' ? 'PROPFIND' : 'GET', localAddress: '127.0.0.2', headers: {
+        const outgoing = request(base + path, { method: path === '/trace' ? 'TRACE' : path === '/query' ? 'QUERY' : path === '/properties' ? 'PROPFIND' : 'GET', localAddress: '127.0.0.1', headers: {
           host: 'api.example.test:12345', 'x-forwarded-for': '198.51.100.1', 'x-forwarded-proto': 'https',
           ...(path === '/query' ? { 'content-type': 'application/json' } : {}),
         } }, response => { let body = ''; response.on('data', chunk => { body += chunk }); response.on('end', () => resolve({ status: response.statusCode!, body })) })
         outgoing.on('error', reject); outgoing.end(path === '/query' ? '{}' : undefined)
       })
       expect(response.status, path + ': ' + response.body).toBe(200)
-      if (body === 'origin') expect(JSON.parse(response.body)).toEqual({ host: 'api.example.test:12345', ip: '127.0.0.2', protocol: 'http' })
+      if (body === 'origin') expect(JSON.parse(response.body)).toEqual({ host: 'api.example.test:12345', ip: '127.0.0.1', protocol: 'http' })
       else expect(response.body).toBe(body)
     }
     expect(await (await fetch(base + '/go-only')).text()).toBe('go')
