@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { mapGoRoutePackage, mapGoRoutePackages, readGoRouteMethods, removeGeneratedDirectories } from '../../src/package/map.js'
 
 const fixture = fileURLToPath(new URL('../../testdata/mapping-app/', import.meta.url))
@@ -98,7 +98,8 @@ it('keeps a partially valid batch from being written when one route is invalid',
   })
 }, 120_000)
 
-it('rejects cgo in production route mapping before creating generated files', async () => {
+it('rejects disabled cgo in production route mapping before creating generated files', async ({ onTestFinished }) => {
+  vi.stubEnv('CGO_ENABLED', '0');onTestFinished(() => vi.unstubAllEnvs())
   await withFixture(async (root) => {
     await writeFile(join(root, sourcePath), 'package usersapi\nimport "C"\n')
     await expect(mapGoRoutePackage(root, { routeId: 'cgo-route', sourcePath })).rejects.toThrow(/cgo/i)

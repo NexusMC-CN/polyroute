@@ -30,6 +30,7 @@ export interface GenerationIdentityInput extends Pick<
   RouteManifest, 'gatewayArtifactId' | 'nodeArtifactId' | 'goRegistryId'
 > {
   routes: readonly RuntimeRoute[]
+  ingressArtifactId?: string
 }
 
 function hashIdentity(kind: string, inputs: readonly unknown[]): string {
@@ -67,5 +68,7 @@ function routeIdentity(route: RuntimeRoute): readonly string[] {
 
 export function deriveGenerationId(input: GenerationIdentityInput): string {
   const routeTable = input.routes.map((route) => JSON.stringify(routeIdentity(route))).sort()
-  return hashIdentity('gen', [input.gatewayArtifactId, input.nodeArtifactId, input.goRegistryId, routeTable])
+  const inputs: unknown[] = [input.gatewayArtifactId, input.nodeArtifactId, input.goRegistryId, routeTable]
+  if (input.ingressArtifactId !== undefined) inputs.push(input.ingressArtifactId)
+  return hashIdentity('gen', inputs)
 }

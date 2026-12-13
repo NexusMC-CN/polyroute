@@ -10,6 +10,7 @@ interface ReloadNodeOptions {
 }
 
 function assertCompatibleNodeUpdate(current: StagedGeneration, next: StagedGeneration): void {
+  if (current.ingressArtifactId !== next.ingressArtifactId) throw new Error('Node-only generation must reuse the active ingress artifact')
   if (current.manifest.gatewayArtifactId !== next.manifest.gatewayArtifactId
     || current.manifest.goRegistryId !== next.manifest.goRegistryId) {
     throw new Error('Node-only generation must reuse the active Gateway and Go registry artifacts')

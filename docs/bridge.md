@@ -1,6 +1,6 @@
 # Go Bridge 使用与迁移
 
-Bridge 将私有业务 operation 编译进 Go Gateway，供 TypeScript、ReScript 和 Fastify 插件调用。生产接口为 v2 本机 IPC：Windows Named Pipe 或 Linux/macOS UDS。公开 HTTP/WebSocket/SSE 继续使用各运行时原生接口；Bridge 只处理 unary JSON/bytes。
+Bridge 将私有业务 operation 编译进 Go 应用 Gateway，供 TypeScript、ReScript 和 Fastify 插件调用。preview.2 的常驻公开入口不加载业务 Go 代码，私有 Bridge 仍直接连接对应应用进程。生产接口为 v2 本机 IPC：Windows Named Pipe 或 Linux/macOS UDS。公开 HTTP/WebSocket/SSE 继续使用各运行时原生接口；Bridge 只处理 unary JSON/bytes，流式 Bridge 另立后续里程碑。
 
 ## 配置与 Go 业务函数
 

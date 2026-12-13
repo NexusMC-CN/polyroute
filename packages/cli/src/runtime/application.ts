@@ -83,10 +83,12 @@ export async function runApplication(
       })
       const current = id ? await loadGeneration(state.buildRoot, id) : undefined
       let starting: StagedGeneration
+      let builtInputs: { node?: string; gateway: string } | undefined
       if (watch || !current) {
         toolchain = await checkGoToolchain(root)
         starting = await buildWorkspace(root, async (scratch) => {
-          const { candidate } = await buildApp(root, config, scratch, toolchain!, current)
+          const { candidate, inputFingerprints: inputs } = await buildApp(root, config, scratch, toolchain!, current)
+          builtInputs = inputs
           return manager.stage(candidate)
         })
       } else {
@@ -97,6 +99,7 @@ export async function runApplication(
       active = starting
       inputGeneration = starting
       inputFingerprints = watch ? await buildInputFingerprints(root, config, active, toolchain!) : undefined
+      if (inputFingerprints && builtInputs) inputFingerprints = { node: builtInputs.node ?? inputFingerprints.node, gateway: builtInputs.gateway }
       announceActive()
     } catch (error) {
       await Promise.allSettled([control.close(), runtime.close()])
@@ -114,9 +117,11 @@ export async function runApplication(
     const gatewayChanged = nextFingerprints.gateway !== inputFingerprints?.gateway
     if (!nodeChanged && !gatewayChanged) return
     const mode = nodeChanged && gatewayChanged ? 'all' : gatewayChanged ? 'gateway' : 'node'
+    let builtInputs: { node?: string; gateway: string } | undefined
     try {
       await buildWorkspace(root, async (scratch) => {
-        const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, mode, runtime.discover)
+        const { candidate, reusedGateway, inputFingerprints: inputs } = await buildApp(root, activeConfig, scratch, toolchain!, current, mode, runtime.discover)
+        builtInputs = inputs
         // Record the commit before workspace cleanup, which can itself fail.
         active = reusedGateway
           ? await manager.publishNodeCandidate(candidate, transactionSupervisor)
@@ -124,9 +129,9 @@ export async function runApplication(
         if (mode !== 'gateway') inputGeneration = active
       })
       const refreshed = await buildInputFingerprints(root, activeConfig, inputGeneration ?? active!, toolchain!)
-      // Refresh compiler input layout, but do not acknowledge Go edits that
-      // arrived after the inputs used to build this published candidate.
-      inputFingerprints = { node: refreshed.node, gateway: nextFingerprints.gateway }
+      // Acknowledge the frozen candidate, not edits arriving during publication
+      // or old-process drain. Go-only publication never compiled new Node input.
+      inputFingerprints = { node: mode === 'gateway' ? nextFingerprints.node : builtInputs?.node ?? refreshed.node, gateway: builtInputs?.gateway ?? nextFingerprints.gateway }
     } catch (error) {
       // A post-commit fingerprint or scratch-cleanup failure is diagnostic only;
       // the new runtime is already serving and must not be published a second time.
@@ -134,13 +139,14 @@ export async function runApplication(
       if (nodeChanged && gatewayChanged) {
         try {
           await buildWorkspace(root, async (scratch) => {
-            const { candidate, reusedGateway } = await buildApp(root, activeConfig, scratch, toolchain!, current, 'gateway')
+            const { candidate, reusedGateway, inputFingerprints: inputs } = await buildApp(root, activeConfig, scratch, toolchain!, current, 'gateway')
+            builtInputs = inputs
             if (reusedGateway) throw new Error('Go inputs changed without changing the Gateway identity')
             active = await manager.publishGatewayCandidate(candidate, transactionSupervisor)
           })
           inputFingerprints = {
             node: nextFingerprints.node,
-            gateway: nextFingerprints.gateway,
+            gateway: builtInputs?.gateway ?? nextFingerprints.gateway,
           }
         } catch (fallbackError) {
           const detail = active !== current ? 'Go-only generation committed; input refresh failed: ' : 'Go-only update failed: '

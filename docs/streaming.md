@@ -72,7 +72,7 @@ SSE 首次 Flush 和后续事件直接传输；代理不累积完整响应，也
 
 活动流固定在请求开始时的代次和后端。Node-only 更新通过健康检查后，新连接进入新 Node Runtime，不重编译或重启 Gateway；旧 Node 关闭时，插件先执行原生关闭，独立 Runtime 最多等待约 1 秒后断开剩余 HTTP/升级 socket，Supervisor 另有 3 秒进程退出上限。嵌入到应用现有 Fastify 实例时，宿主继续控制关闭策略。
 
-Go 更新、Gateway 停止或崩溃可中断其所有活动流及公开端口。流不跨进程迁移或重放，客户端应按 WebSocket/SSE 的原生方式重连；更新失败仍使用原有候选验证、不可变代次保留和回滚流程。
+preview.2 的正常 Go 更新由稳定入口切换新请求，旧流仍固定原 Go/Node，旧代排空期限后断开；公开 listener 不因应用 Go 变更而重启。旧 preview.1 架构切换、稳定入口自身升级/崩溃仍可能中断公开端口。流不跨进程迁移或重放，客户端应按 WebSocket/SSE 的原生方式重连；更新失败恢复原目标与代次指针，候选检查和排空边界见[运行代次](runtime.md)。
 
 从 0.1.0-preview.1 起，Supervisor 通过认证、loopback-only 控制通道停止 Gateway：先停止公开接入，普通 HTTP 最多等待约 1 秒；到期后结束剩余 HTTP/SSE 和升级连接。Gateway 排空完成后才停止 Node，避免先结束代理后端而打断可完成的响应。控制失败或旧产物没有该接口时退回进程结束；Supervisor 另有 3 秒强制退出上限。该机制不保证强制停止或崩溃时排空，也不承诺发送应用级 WebSocket 关闭帧或迁移连接。
 

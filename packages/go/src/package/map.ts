@@ -79,7 +79,7 @@ function allowedRoot(modulePath: string, imports: Record<string, string[]>): str
   let root = ''
   for (const [source, paths] of Object.entries(imports)) {
     for (const path of paths) {
-      if (path === 'C') throw new Error('Preview does not support cgo: ' + source)
+      if (path === 'C') continue
       if (!isGoImportPath(path) || goMetaPackages.has(path)) {
         throw new Error('Unsupported Go import path ' + path + ': ' + source)
       }
@@ -109,6 +109,10 @@ async function planPackage({ moduleRoot, modulePath }: ModuleContext, sourceDir:
   const goFiles = files.filter((file) => file.endsWith('.go'))
   if (goFiles.length === 0) throw new Error('No Go source files in route package: ' + sourceDir)
   const inspection = await inspectGoFiles(moduleRoot, goFiles.map((file) => join(source, file)), routePath)
+  if (inspection.imports[routePath]?.includes('C')) {
+    const enabled = await exec('go', ['env', 'CGO_ENABLED'], { cwd: moduleRoot, env: { ...process.env, GOTOOLCHAIN: 'local' }, windowsHide: true, timeout: 10000 })
+    if (enabled.stdout.trim() !== '1') throw new Error('cgo route requires CGO_ENABLED=1: ' + routePath)
+  }
   const root = allowedRoot(modulePath, inspection.imports)
   const rootSegments = root === '' ? [] : root.split('/')
   if (rootSegments.some((segment) => segment.startsWith('.'))) {
@@ -277,9 +281,10 @@ async function packageFingerprint(projectRoot: string, moduleRoot: string, sourc
     const patterns = [...contentByName.values()].flatMap((content) => [...content.matchAll(/^[\t ]*\/\/go:embed[\t ]+([^\r\n]+)/gm)]
       .flatMap((match) => match[1]!.match(/"(?:\\.|[^"\\])*"|\x60[^\x60]*\x60|\S+/g) ?? [])
       .map((pattern) => pattern.startsWith('"') ? JSON.parse(pattern) as string : pattern.replace(/^\x60|\x60$/g, '')))
-    const packageFiles = await listFingerprintFiles(canonical, patterns.length > 0)
+    const packageFiles = await listFingerprintFiles(canonical, true)
     for (const filename of packageFiles) {
-      if (!filename.includes('/') && /\.(?:go|s|syso)$/.test(filename) && !filename.endsWith('_test.go')
+      if (localImports.has('C') && !filename.endsWith('_test.go')
+        || /\.(?:go|c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm|f|F|f90|s|S|syso)$/.test(filename) && !filename.endsWith('_test.go')
         || patterns.some((pattern) => embedMatches(filename, pattern))) {
         const path = join(canonical, filename)
         hash.update(JSON.stringify([relative(projectRoot, path).split(sep).join('/'), createHash('sha256').update(await readFile(path)).digest('hex')]))

@@ -84,6 +84,11 @@ func main() {
 	check := flag.Bool("check", false, "validate the manifest and exit")
 	bootstrap := flag.Bool("bootstrap", false, "start private listeners before public activation")
 	flag.Parse()
+	ingressToken = os.Getenv("POLYROUTE_INGRESS_TOKEN")
+	os.Unsetenv("POLYROUTE_INGRESS_TOKEN")
+	if ingressToken != "" && (!tokenPattern.MatchString(ingressToken) || ingressToken == *controlToken || ingressToken == *nodeToken) {
+		fatal(errors.New("distinct ingress credential required"))
+	}
 	if err := bindRegisteredRoutes(); err != nil {
 		fatal(err)
 	}
@@ -127,7 +132,7 @@ func main() {
 	var current atomic.Pointer[runtimeState]
 	current.Store(state)
 	lifecycle := newGatewayLifecycle()
-	server, err := lifecycle.publicServer(publicGateway(&current))
+	server, err := lifecycle.publicServer(runtimeIngress(publicGateway(&current), &current))
 	if err != nil {
 		fatal(err)
 	}

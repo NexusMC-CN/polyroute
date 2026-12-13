@@ -93,7 +93,7 @@ func serveGatewayBootstrap(initial *runtimeState, buildRoot, controlAddr, contro
 			return
 		}
 		current.Store(next)
-		server, err := lifecycle.publicServer(publicGateway(&current))
+		server, err := lifecycle.publicServer(runtimeIngress(publicGateway(&current), &current))
 		if err != nil {
 			_ = public.Close()
 			http.Error(w, "Gateway is shutting down", http.StatusServiceUnavailable)

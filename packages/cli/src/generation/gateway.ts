@@ -39,6 +39,9 @@ async function restoreGateway(
 }
 
 export async function restartGatewayGeneration({ current, next, supervisor, writePointer }: RestartGatewayOptions): Promise<StagedGeneration> {
+  if (current.ingressExecutablePath && next.ingressExecutablePath && supervisor.restoreGatewayRoute) {
+    return handoffGatewayGeneration({ current, next, supervisor, writePointer })
+  }
   if (!next.gatewayExecutablePath) throw new Error('Gateway generation has no compiled executable artifact')
   if (!current.gatewayExecutablePath) throw new Error('Last-good generation has no Gateway executable for rollback')
   const activeGateway = await supervisor.getActiveGateway()
@@ -95,5 +98,50 @@ export async function restartGatewayGeneration({ current, next, supervisor, writ
   await supervisor.setActiveNode(candidateNode)
   await supervisor.setActiveGateway(candidateGateway)
   await drainPreviousNode(supervisor, activeNode)
+  return next
+}
+
+/** Keep the old private Runtime serving until ingress commits the healthy target. */
+async function handoffGatewayGeneration({ current, next, supervisor, writePointer }: RestartGatewayOptions): Promise<StagedGeneration> {
+  if (!next.gatewayExecutablePath) throw new Error('Candidate has no Go Runtime executable')
+  const oldGateway = await supervisor.getActiveGateway()
+  const oldNode = await supervisor.getActiveNode()
+  const node = await supervisor.startNode(next)
+  let gateway: ManagedGatewayProcess | undefined
+  let committed = false
+  let undo: void | (() => Promise<void>) = undefined
+  try {
+    await assertNodeReadiness(supervisor, node, next)
+    assertGatewayIdentity(await supervisor.checkGateway(next, node), next)
+    undo = await writePointer(next.manifest.generationId)
+    committed = true
+    gateway = await supervisor.startGateway({ generation: next, executablePath: next.gatewayExecutablePath, node, publicAddress: oldGateway.publicAddress })
+    assertGatewayIdentity(await supervisor.readGatewayReadiness(gateway), next)
+  } catch (error) {
+    const errors: unknown[] = [error]
+    let routeRestored = !committed
+    if (committed) {
+      try {
+        await supervisor.restoreGatewayRoute!(oldGateway)
+        routeRestored = true
+      } catch (restoreError) { errors.push(restoreError) }
+      try { if (undo) await undo(); else await writePointer(current.manifest.generationId) } catch (pointerError) { errors.push(pointerError) }
+    }
+    if (routeRestored) {
+      if (gateway) { try { await supervisor.stopGateway(gateway) } catch (stopError) { errors.push(stopError) } }
+      try { await supervisor.stopNode(node) } catch (stopError) { errors.push(stopError) }
+    } else {
+      // The ingress may still select this candidate after a lost switch ACK.
+      // Its Go/Node pair must survive until routing recovery is confirmed.
+      await supervisor.retainGatewayCandidate?.(node)
+    }
+    if (errors.length > 1) throw new AggregateError(errors, 'Go handoff failed with restoration or cleanup errors')
+    throw error
+  }
+  await supervisor.setActiveNode(node)
+  await supervisor.setActiveGateway(gateway!)
+  try { await supervisor.stopGateway(oldGateway) }
+  catch (error) { supervisor.onDiagnostic?.('Generation committed, but the previous Go Runtime could not be drained: ' + String(error)) }
+  await drainPreviousNode(supervisor, oldNode)
   return next
 }

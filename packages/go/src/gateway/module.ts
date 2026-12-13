@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -11,12 +12,23 @@ export interface GoBuildContext {
   flags: string
   workspace: string
   vendorRoot: string
+  fingerprint?: string
+  nativeResourceDigest?: string
+  cgoCppflags?: string
+  cgoEnabled?: boolean
 }
 
 /** Go may write go.work.sum even with -mod=readonly. Isolate only that file
  * and rewrite workspace-relative paths in a private copy using Go's parser. */
 export async function executeReadOnlyGo(args: string[], hostModule: string, context: GoBuildContext, options: { timeout?: number; maxBuffer?: number } = {}) {
-  const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: context.flags }
+  const env: NodeJS.ProcessEnv = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: context.flags }
+  // Go does not track arbitrary native includes (for example nested .inc files)
+  // in its package cache. Its cgo action does track CPPFLAGS, so add a harmless,
+  // private macro only to build subprocesses. Never mutate user flags or files.
+  if (args[0] === 'build' && context.nativeResourceDigest) {
+    if (!/^[a-f0-9]{64}$/.test(context.nativeResourceDigest)) throw new Error('Invalid Go native resource digest')
+    env.CGO_CPPFLAGS = [context.cgoCppflags ?? process.env.CGO_CPPFLAGS ?? '', '-DPOLYROUTE_NATIVE_RESOURCE_' + context.nativeResourceDigest + '=1'].filter(Boolean).join(' ')
+  }
   if (!context.workspace || context.mode === 'vendor') return execute('go', args, { cwd: hostModule, env, windowsHide: true, ...options })
   const parsed = await execute('go', ['work', 'edit', '-json', context.workspace], { cwd: hostModule, env, windowsHide: true, timeout: 10000 })
   const work = JSON.parse(parsed.stdout) as { Use?: Array<{ DiskPath: string }>; Replace?: Array<{ Old: { Path: string; Version?: string }; New: { Path: string; Version?: string } }> }
@@ -84,11 +96,23 @@ export async function inspectIpcBuildDependencies(hostModule: string, context: G
 
 /** Keep Go's explicit/automatic vendor selection without allowing module writes. */
 export async function resolveGoBuildContext(hostModule: string, goFlags?: string): Promise<GoBuildContext> {
-  const { stdout } = await execute('go', ['env', '-json', 'GOFLAGS', 'GOWORK'], {
+  const { stdout } = await execute('go', ['env', '-json', 'GOFLAGS', 'GOWORK', 'GOVERSION', 'GOOS', 'GOARCH', 'GOAMD64', 'GOARM', 'GOARM64', 'GOEXPERIMENT', 'CGO_ENABLED', 'CC', 'CXX', 'CGO_CFLAGS', 'CGO_CPPFLAGS', 'CGO_CXXFLAGS', 'CGO_FFLAGS', 'CGO_LDFLAGS', 'PKG_CONFIG'], {
     cwd: hostModule, windowsHide: true, timeout: 10_000,
     env: { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: goFlags ?? process.env.GOFLAGS },
   })
-  const values = JSON.parse(stdout) as { GOFLAGS: string; GOWORK: string }
+  const values = JSON.parse(stdout) as Record<string, string>
+  let compilerVersion = ''
+  if (values.CGO_ENABLED === '1') {
+    const compiler = (values.CC?.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(part => /^["']/.test(part) ? part.slice(1, -1) : part)
+    try {
+      if (!compiler[0]) throw new Error('No CC configured')
+      const checked = await execute(compiler[0], [...compiler.slice(1), '--version'], { cwd: hostModule, windowsHide: true, timeout: 10000 })
+      compilerVersion = checked.stdout + checked.stderr
+    } catch (error) {
+      throw new Error('cgo C compiler preflight failed for ' + JSON.stringify(values.CC) + '; install a native Go-compatible C compiler or set CGO_ENABLED=0', { cause: error })
+    }
+  }
+  const fingerprint = createHash('sha256').update(JSON.stringify({ ...values, compilerVersion })).digest('hex')
   const flags = values.GOFLAGS ?? ''
   const tokens = (flags.match(/"[^"]*"|'[^']*'|\S+/g) ?? [])
     .map(token => token.startsWith('"') || token.startsWith("'") ? token.slice(1, -1) : token)
@@ -105,5 +129,5 @@ export async function resolveGoBuildContext(hostModule: string, goFlags?: string
     })
     if (automatic && vendor?.isDirectory()) mode = 'vendor'
   }
-  return { mode, flags, workspace, vendorRoot }
+  return { mode, flags, workspace, vendorRoot, fingerprint, cgoCppflags: values.CGO_CPPFLAGS, cgoEnabled: values.CGO_ENABLED === '1' }
 }

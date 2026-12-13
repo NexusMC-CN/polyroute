@@ -13,6 +13,7 @@ import {
 import type {
   GatewayIdentity, GenerationSupervisor, ManagedGatewayProcess, ManagedNodeRuntime, StagedGeneration,
 } from '../generation/build.js'
+import { launchIngress, switchIngress, type IngressProcess } from './ingress.js'
 
 interface NodeProcess extends ManagedNodeRuntime {
   process: ChildProcess
@@ -25,6 +26,9 @@ interface GatewayProcess extends ManagedGatewayProcess {
   controlAddress: string
   gatewayArtifactId: string
   bridge?: IpcBridgeConnection
+  ingressToken?: string
+  backendAddress?: string
+  identity: GatewayIdentity
 }
 
 export interface BridgeRebindGateway { gatewayArtifactId: string; bridge?: IpcBridgeConnection }
@@ -34,6 +38,7 @@ export interface SupervisorStatus extends GatewayIdentity {
   publicAddress: string
   gatewayPid: number
   nodePid: number
+  ingressPid?: number
 }
 
 export function createToken(): string {
@@ -125,8 +130,10 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
   const controlToken = createToken()
   const children = new Set<ChildProcess>()
   const gateways = new Map<ChildProcess, GatewayProcess>()
+  const retainedGatewayCandidates = new Set<NodeProcess>()
   let activeNode: NodeProcess | undefined
   let activeGateway: GatewayProcess | undefined
+  let activeIngress: IngressProcess | undefined
 
   function track(child: ChildProcess) {
     children.add(child)
@@ -135,7 +142,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     if (child.stderr) child.stderr.on('data', (data: Buffer) => onDiagnostic(data.toString('utf8').trimEnd()))
   }
 
-  function launchGateway({ gatewayExecutablePath, manifestPath }: StagedGeneration, node: ManagedNodeRuntime | undefined, address: string, check = false, bootstrap = false) {
+  function launchGateway({ gatewayExecutablePath, manifestPath, ingressExecutablePath }: StagedGeneration, node: ManagedNodeRuntime | undefined, address: string, check = false, bootstrap = false) {
     if (!gatewayExecutablePath) throw new Error('Generation has no Gateway executable')
     const flags = [
       '--manifest', manifestPath,
@@ -149,29 +156,30 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     if (check) flags.push('--check')
     if (bootstrap) flags.push('--bootstrap')
     const bridgeToken = createToken()
-    const child = spawn(gatewayExecutablePath, flags, { cwd: root, env: { ...process.env, POLYROUTE_BRIDGE_TOKEN: bridgeToken }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const ingressToken = ingressExecutablePath ? createToken() : ''
+    const child = spawn(gatewayExecutablePath, flags, { cwd: root, env: { ...process.env, POLYROUTE_BRIDGE_TOKEN: bridgeToken, POLYROUTE_INGRESS_TOKEN: ingressToken }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     track(child)
     const lines = createInterface({ input: child.stdout! })
     const startup = waitStartup(child, once(lines, 'line').then(([line]) => JSON.parse(line) as Record<string, unknown>), 'Go Gateway')
     lines.on('line', (line) => { if (!line.trimStart().startsWith('{')) onDiagnostic(line) })
-    return { child, startup, bridgeToken }
+    return { child, startup, bridgeToken, ingressToken }
   }
 
   const alive = (gateway: GatewayProcess | undefined): gateway is GatewayProcess => Boolean(gateway && gateway.process.exitCode === null && gateway.process.signalCode === null)
 
   async function prepareGateway(generation: StagedGeneration): Promise<GatewayProcess> {
-    const { child, startup, bridgeToken } = launchGateway(generation, undefined, '127.0.0.1:0', false, true)
+    const { child, startup, bridgeToken, ingressToken } = launchGateway(generation, undefined, '127.0.0.1:0', false, true)
     try {
       const ready = parseGatewayStartup(await startup, bridgeToken)
       assertGenerationIdentity(ready, generation)
       if (ready.publicAddress !== '') throw new Error('Candidate Gateway opened a public listener before activation')
-      const gateway = { process: child, publicAddress: '', controlAddress: ready.controlAddress, gatewayArtifactId: ready.gatewayArtifactId, bridge: ready.bridge }
+      const gateway = { process: child, publicAddress: '', controlAddress: ready.controlAddress, gatewayArtifactId: ready.gatewayArtifactId, bridge: ready.bridge, ingressToken, identity: generationIdentity(generation) }
       gateways.set(child, gateway)
       return gateway
     } catch (error) { await stop(child); throw error }
   }
 
-  async function stopGateway(gateway: GatewayProcess) {
+  async function stopGateway(gateway: Pick<GatewayProcess, 'process' | 'controlAddress'>, token = controlToken) {
     const child = gateway.process
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
     if (!gateway.controlAddress) return stop(child)
@@ -180,7 +188,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     try {
       try {
         const response = await fetch('http://' + gateway.controlAddress + '/__polyroute/control/shutdown', {
-          method: 'POST', headers: { [CONTROL_TOKEN_HEADER]: controlToken },
+          method: 'POST', headers: { [CONTROL_TOKEN_HEADER]: token },
           signal: AbortSignal.timeout(500), redirect: 'error',
         })
         await response.text()
@@ -195,10 +203,40 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     }
   }
 
+  function ingressTarget(gateway: GatewayProcess) {
+    if (!gateway.backendAddress || !gateway.ingressToken) throw new Error('Gateway is missing authenticated ingress target')
+    return { ...gateway.identity, endpoint: 'http://' + gateway.backendAddress, token: gateway.ingressToken }
+  }
+
+  async function publishIngress(generation: StagedGeneration, gateway: GatewayProcess, address: string) {
+    if (!generation.ingressExecutablePath || !generation.ingressArtifactId) throw new Error('Generation has no ingress artifact')
+    if (activeIngress && activeIngress.process.exitCode === null && activeIngress.process.signalCode === null) {
+      if (activeIngress.artifactId !== generation.ingressArtifactId) throw new Error('Ingress implementation changed; restart the application to upgrade the public entry')
+      await switchIngress(activeIngress, ingressTarget(gateway))
+    } else {
+      activeIngress = await launchIngress(generation.ingressExecutablePath, generation.ingressArtifactId, address, ingressTarget(gateway), createToken(), onDiagnostic)
+      track(activeIngress.process)
+    }
+    gateway.publicAddress = activeIngress.publicAddress
+  }
+
   async function stopNode(node: ManagedNodeRuntime) {
     await stop(node.process as ChildProcess)
     const gateway = (node as NodeProcess).gateway
     if (gateway && gateway.process !== activeGateway?.process) await stopGateway(gateway)
+  }
+
+  async function recoverRetainedCandidates() {
+    if (retainedGatewayCandidates.size === 0) return false
+    // Recheck the actual private Runtime before releasing a possibly selected
+    // candidate. Failure blocks this tick before it can prepare another build.
+    await supervisor.restoreGatewayRoute(supervisor.getActiveGateway())
+    for (const node of retainedGatewayCandidates) {
+      await stopGateway(node.gateway)
+      await stopNode(node)
+      retainedGatewayCandidates.delete(node)
+    }
+    return true
   }
 
   const supervisor = {
@@ -255,11 +293,17 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     stopNode,
     drainNode: stopNode,
     async reloadGateway(gateway, request, token) {
-      return parseReloadResponse(await requestJson('http://' + (gateway as GatewayProcess).controlAddress + RELOAD_PATH, {
+      const response = parseReloadResponse(await requestJson('http://' + (gateway as GatewayProcess).controlAddress + RELOAD_PATH, {
         method: 'POST',
         headers: { [CONTROL_TOKEN_HEADER]: token, 'content-type': 'application/json' },
         body: JSON.stringify(request),
       }))
+      if (response.ok) {
+        const managed = gateway as GatewayProcess
+        managed.identity = { generationId: response.generationId, gatewayArtifactId: response.gatewayArtifactId, nodeArtifactId: response.nodeArtifactId, goRegistryId: response.goRegistryId }
+        if (managed.backendAddress && activeIngress) await switchIngress(activeIngress, ingressTarget(managed))
+      }
+      return response
     },
     async checkGateway(generation, node) {
       const { child, startup } = launchGateway(generation, node, '127.0.0.1:0', true)
@@ -284,16 +328,28 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
         catch (error) { await stopGateway(gateway); throw error }
       }
       try {
+        if (!generation.ingressExecutablePath && activeIngress) { await stopGateway(activeIngress, activeIngress.controlToken); activeIngress = undefined }
         const request = parseActivationRequest({ ...generationIdentity(generation), manifestPath: generation.manifest.generationId + '/manifest.json',
-          nodeEndpoint: node.endpoint, nodeToken: node.nodeToken, publicAddress })
+          nodeEndpoint: node.endpoint, nodeToken: node.nodeToken, publicAddress: generation.ingressExecutablePath ? '127.0.0.1:0' : publicAddress })
         const ready = parseGatewayStartup(await requestJson('http://' + gateway.controlAddress + ACTIVATE_PATH, {
           method: 'POST', headers: { [CONTROL_TOKEN_HEADER]: controlToken, 'content-type': 'application/json' }, body: JSON.stringify(request),
         }), gateway.bridge?.token ?? '')
         assertGenerationIdentity(ready, generation)
         if (!ready.publicAddress) throw new Error('Gateway activation did not bind a public listener')
-        gateway.publicAddress = ready.publicAddress
+        gateway.identity = generationIdentity(generation)
+        if (generation.ingressExecutablePath) {
+          gateway.backendAddress = ready.publicAddress
+          await publishIngress(generation, gateway, publicAddress)
+        } else gateway.publicAddress = ready.publicAddress
         return gateway
       } catch (error) {
+        // A lost acknowledgement can mean ingress already selected this Runtime.
+        // Restore the healthy old target before draining the uncertain candidate.
+        if (generation.ingressExecutablePath && activeIngress && alive(activeGateway)
+          && activeGateway.process !== gateway.process && activeGateway.backendAddress) {
+          try { await switchIngress(activeIngress, ingressTarget(activeGateway)) }
+          catch (restoreError) { throw new AggregateError([error, restoreError], 'Ingress publication failed and target restoration could not be confirmed') }
+        }
         await stopGateway(gateway)
         throw error
       }
@@ -302,6 +358,13 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       return parseGatewayReadiness(await requestJson('http://' + (gateway as GatewayProcess).controlAddress + GATEWAY_READY_PATH, {
         headers: { [CONTROL_TOKEN_HEADER]: controlToken },
       }))
+    },
+    async restoreGatewayRoute(gateway) {
+      if (!activeIngress) throw new Error('No active ingress for target restoration')
+      await switchIngress(activeIngress, ingressTarget(gateway as GatewayProcess))
+    },
+    retainGatewayCandidate(node) {
+      retainedGatewayCandidates.add(node as NodeProcess)
     },
     setActiveNode(node) {
       activeNode = node as NodeProcess
@@ -320,23 +383,32 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     },
     async recoverGateway(generation: StagedGeneration): Promise<boolean> {
       const gateway = supervisor.getActiveGateway()
-      if (gateway.process.exitCode === null && gateway.process.signalCode === null) return false
-      const executablePath = generation.gatewayExecutablePath
-      if (!executablePath) throw new Error('Generation has no Gateway executable')
-      const node = supervisor.getActiveNode()
-      if (node.process.exitCode !== null || node.process.signalCode !== null) {
-        await this.activate(generation, gateway.publicAddress)
-        return true
+      let recovered = false
+      if (gateway.process.exitCode === null && gateway.process.signalCode === null) {
+        if (generation.ingressExecutablePath && (!activeIngress || activeIngress.process.exitCode !== null || activeIngress.process.signalCode !== null)) {
+          await publishIngress(generation, gateway, gateway.publicAddress)
+          recovered = true
+        }
+      } else {
+        const executablePath = generation.gatewayExecutablePath
+        if (!executablePath) throw new Error('Generation has no Gateway executable')
+        const node = supervisor.getActiveNode()
+        if (node.process.exitCode !== null || node.process.signalCode !== null) {
+          await this.activate(generation, gateway.publicAddress)
+        } else {
+          const replacement = await supervisor.startGateway({ generation, executablePath, node, publicAddress: gateway.publicAddress })
+          try {
+            assertGenerationIdentity(await supervisor.readGatewayReadiness(replacement), generation)
+          } catch (error) {
+            await supervisor.stopGateway(replacement)
+            throw error
+          }
+          supervisor.setActiveGateway(replacement)
+        }
+        recovered = true
       }
-      const recovered = await supervisor.startGateway({ generation, executablePath, node, publicAddress: gateway.publicAddress })
-      try {
-        assertGenerationIdentity(await supervisor.readGatewayReadiness(recovered), generation)
-      } catch (error) {
-        await supervisor.stopGateway(recovered)
-        throw error
-      }
-      supervisor.setActiveGateway(recovered)
-      return true
+      const reconciled = await recoverRetainedCandidates()
+      return recovered || reconciled
     },
     async activate(generation: StagedGeneration, address: string) {
       const executablePath = generation.gatewayExecutablePath
@@ -376,12 +448,15 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
         publicAddress: gateway.publicAddress,
         gatewayPid: gateway.process.pid!,
         nodePid: supervisor.getActiveNode().process.pid!,
+        ...(activeIngress ? { ingressPid: activeIngress.process.pid! } : {}),
       }
     },
     async close() {
+      if (activeIngress) await stopGateway(activeIngress, activeIngress.controlToken)
       // Public Go and proxied Node requests still need Node/Bridge during drain.
-      await Promise.all([...gateways.values()].map(stopGateway))
+      await Promise.all([...gateways.values()].map(gateway => stopGateway(gateway)))
       await Promise.all([...children].map(stop))
+      retainedGatewayCandidates.clear()
     },
   }
 }
