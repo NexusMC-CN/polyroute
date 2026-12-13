@@ -10,6 +10,41 @@ const goHead: RuntimeRoute = {
 }
 
 describe('Fastify route semantics', () => {
+  it('uses normalized encoded paths for method detection without marking handler 404 as a router miss', async ({ onTestFinished }) => {
+    const fixture = await generation([])
+    onTestFinished(fixture.cleanup)
+    const runtime = await createRuntime({ ...fixture.options, routeMode: 'discover', plugins: [{
+      name: 'encoded', plugin: async app => {
+        app.get('/caf@', async () => 'ok')
+        app.get('/missing@', async (_request, reply) => reply.callNotFound())
+      },
+    }] })
+    onTestFinished(() => runtime.close())
+    for (const method of ['POST', 'OPTIONS'] as const) {
+      const response = await runtime.inject({ method, url: '/caf%40', headers: { [NODE_TOKEN_HEADER]: token } })
+      expect(response.statusCode).toBe(405)
+      expect(response.headers.allow).toBe('GET, HEAD')
+    }
+    const intentional = await runtime.inject({ url: '/missing%40', headers: { [NODE_TOKEN_HEADER]: token } })
+    expect(intentional.statusCode).toBe(404)
+    expect(intentional.headers['x-polyroute-node-miss']).toBeUndefined()
+  })
+
+  it('rejects late route mutation even during direct strict startup', async ({ onTestFinished }) => {
+    const fixture = await generation([{ id: 'declared', path: '/declared', method: 'POST', source: 'plugin.mjs', language: 'plugin', runtime: 'node', pluginName: 'late' }])
+    onTestFinished(fixture.cleanup)
+    let failure: unknown
+    try {
+      const runtime = await createRuntime({ ...fixture.options, plugins: [{ name: 'late', plugin: async app => {
+      app.addHook('onRoute', route => { if (route.url === '/declared') route.url = '/undeclared' })
+      app.post('/declared', async () => 'changed')
+      } }] })
+      await runtime.close()
+    } catch (error) { failure = error }
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toMatch(/changed.*registration/)
+  })
+
   it('registers HEAD aliases where the manifest has no explicit HEAD', async ({ onTestFinished }) => {
     const fixture = await generation([
       nodeRoute('get-fallback', '/fallback'),

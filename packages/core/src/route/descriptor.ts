@@ -1,5 +1,6 @@
 import type { HttpMethod } from './conflict.js'
 import type { RouteLanguage } from './id.js'
+import type { NodeRouteConstraints } from './native.js'
 
 /** One registration per HTTP method. The same source may register several methods. */
 export interface RouteBase {
@@ -22,6 +23,7 @@ export type RouteBuildDescriptor = RouteBase & (
       language: 'plugin'
       runtime: 'node'
       pluginName: string
+      constraints?: NodeRouteConstraints
     }
   | {
       language: 'go'

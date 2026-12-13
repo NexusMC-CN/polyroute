@@ -524,7 +524,27 @@ CLI 管理的插件可以省略 routes。构建时先快照输入，在私有 No
 
 @fastify/autoload 的目录和 @fastify/static 的 root 可通过 includes 映射到项目内目录；资源会复制进不可变构建代次，开发模式跟踪文件增删改，rollback 恢复对应代次的文件快照。发现进程关闭后才构造最终代次，正式实例重新绑定最终资源路径；发现前后输入或快照被改写会拒绝候选。原生插件初始化可能在发现、验收和正式启动时重复执行，应按原生生命周期释放资源，避免依赖“只初始化一次”的外部副作用。
 
-支持的路由规则为静态段、:name 单段参数、末尾 wildcard 和经验证的原生 OPTIONS *。Core 保留原始 *，不把它改成另一条规则。Fastify constraints、可选参数、regex、自定义 methods，以及后续 onRoute hooks 改写 URL/method，当前明确拒绝；不会静默绕过跨语言所有权检查。直接 createRuntime/app.register(polyroute) 默认仍严格遵循已提供的 Manifest，不自动发现宿主应用的其他 routes。
+Node 插件保留 Fastify 原生静态、参数、可选参数、正则、同段多参数、末尾 wildcard 和 OPTIONS * 路由。Host 字符串/正则及版本条件进入冻结目录和路由身份；同一 URL 的不同条件分别校验，GET/HEAD 保持同条件身份。支持 TRACE、QUERY 及通过 Fastify addHttpMethod 注册的 Node HTTP 方法（CONNECT 隧道除外）；Go 和文件路由的方法集合不变。复杂 Node pattern 与 Go 可能重叠时采用保守检查，不能证明归属安全则拒绝构建。自定义 constraint strategy、stateful Host 正则和后置 onRoute URL/method/条件改写仍明确拒绝。直接 createRuntime/app.register(polyroute) 严格遵循所提供 Manifest，不自动发现宿主其他 routes。
+
+CLI 的 plugins[].options 跨进程传递，只接受 JSON 值。需要函数、正则或连接实例时，用应用自己的原生注册模块创建和传递，不需要修改第三方 npm 包。例如配置 plugins: [{ name: 'app', module: './app.mjs' }]，app.mjs：
+
+```js
+import cors from '@fastify/cors'
+import { createHash } from 'node:crypto'
+
+export default async function app(scope) {
+  await scope.register(cors, {
+    origin: async origin => origin === 'https://client.example',
+  })
+  scope.get('/digest', async () => ({
+    hash: createHash('sha256').update('hello').digest('hex'),
+  }))
+}
+```
+
+普通 npm 库按 Node 原生 import/require 使用；Express 中间件需要 @fastify/express 或 @fastify/middie 等适配，不能直接作为 Fastify 插件注册。连接、订阅和后台任务由应用模块创建，并在原生 onClose 中释放；发现和候选验证可能重复初始化，因此外部一次性迁移应在独立部署步骤执行。计算出的本地模块路径和任意 fs 文件读取仍需显式声明 includes，npm 依赖由部署时的应用 lockfile/node_modules 提供；回滚不会恢复被替换的 node_modules。
+
+Gateway 保留公开 Host，覆盖客户端伪造的转发头并生成实际客户端 IP/协议。独立 Node Runtime 仅信任回环 Gateway；嵌入模式保留宿主 trustProxy 策略。Gateway 直接接收 HTTP 时 protocol 为 http；上游 TLS 终止代理的信任链配置仍由部署边界管理。连接池复用修复的本机对照结果见[基础性能验证](docs/superpowers/specs/2026-12-13-gateway-pool-results.md)。
 
 Fastify 的插件生态按其自身的 Fastify/Node peer dependency 和外部服务要求工作。PolyRoute 不承诺任意第三方包无条件兼容；当前真实验收包含 @fastify/autoload 的 _id 动态目录和 @fastify/static 的 wildcard 文件服务。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。
 

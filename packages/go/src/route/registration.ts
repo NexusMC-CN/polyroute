@@ -75,7 +75,7 @@ export async function discoverGoRoutes(projectRoot: string, registrations: reado
     const sources = new Set(registrations.map(entry => entry.package + '#' + entry.function))
     const routes: RegisteredGoRoute[] = raw.map((route: { source?: unknown; method?: unknown; path?: unknown }) => {
       if (!route || typeof route.source !== 'string' || !sources.has(route.source) || typeof route.path !== 'string'
-        || !HTTP_METHODS.includes(route.method as HttpMethod) || route.path.includes('*')) throw new Error('Invalid Go route registration method/path; Go wildcard routes are unsupported')
+        || !(HTTP_METHODS as readonly unknown[]).includes(route.method) || route.path.includes('*')) throw new Error('Invalid Go route registration method/path; Go wildcard routes are unsupported')
       return { id: deriveRegisteredGoRouteId(options.namespace ?? 'app', route.source, route.path), source: route.source, path: route.path, method: route.method as HttpMethod,
         language: 'go' as const, runtime: 'go' as const, handlerKey: 'registered_' + hash(JSON.stringify([route.source, route.method, route.path])).slice(0, 24) }
     }).sort((a, b) => a.handlerKey.localeCompare(b.handlerKey, 'en'))

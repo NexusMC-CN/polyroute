@@ -28,18 +28,43 @@ export async function collectNodeArtifacts(root: string, entries: Iterable<strin
     if (!collected.has(destination)) collected.set(destination, await readFile(canonical))
     if (!isImport || !moduleExtensions.has(extname(path)) || parsedModules.has(destination)) return
     parsedModules.add(destination)
+    let packageType: unknown
+    let hasPackageScope = false
     for (let directory = dirname(path);; directory = dirname(directory)) {
       const packagePath = join(directory, 'package.json')
       const contents = await readOptionalFile(packagePath)
-      if (contents) collected.set(projectPath(root, packagePath), contents)
+      if (contents) {
+        await record(packagePath)
+        if (!hasPackageScope) {
+          packageType = (JSON.parse(contents.toString('utf8').replace(/^\ufeff/, '')) as { type?: unknown }).type
+          hasPackageScope = true
+        }
+      }
       if (directory === root) break
     }
 
     const source = collected.get(destination)!.toString('utf8')
-    for (const name of relativeRequires(source, destination)) {
+    const extension = extname(path)
+    const sourceType = extension === '.mjs' ? 'module' : extension === '.cjs' ? 'script'
+      : packageType === 'module' ? 'module' : packageType === 'commonjs' ? 'script' : 'unambiguous'
+    for (const name of relativeRequires(source, destination, sourceType)) {
       try {
-        const dependency = createRequire(path).resolve(name)
+        const requireFromModule = createRequire(path)
+        const dependency = requireFromModule.resolve(name)
         if (extname(dependency) === '.node') throw new Error('Native Node addons cannot be staged')
+        const requested = resolve(dirname(path), name)
+        if ((await stat(requested).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
+        }))?.isDirectory()) {
+          // The package main can resolve to JSON or outside this directory. Keep
+          // its metadata only when Node selected directory resolution over a file.
+          let directoryTarget: string | undefined
+          try { directoryTarget = requireFromModule.resolve(name.replace(/\/$/, '') + '/') } catch {}
+          if (directoryTarget === dependency) {
+            const metadata = join(requested, 'package.json')
+            if (await readOptionalFile(metadata)) await record(metadata)
+          }
+        }
         await record(dependency, true)
       } catch (error) {
         throw new Error(destination + ' cannot stage Node dependency ' + JSON.stringify(name), { cause: error })

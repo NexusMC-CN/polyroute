@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { HTTP_METHODS, assertNodeCatalogMatches, freezeNodeRouteCatalog, type FrozenNodeCatalog, type HttpMethod, type RuntimeRoute } from '@nexusmc/polyroute-core'
+import { NODE_HTTP_METHODS, assertNodeCatalogMatches, freezeNodeRouteCatalog, freezeNodeConstraints, nodeRouteStructure, type NodeRouteConstraints, type FrozenNodeCatalog, type HttpMethod, type RuntimeRoute } from '@nexusmc/polyroute-core'
 import { Readable } from 'node:stream'
 import { registerPlugins, type RuntimePlugin } from '@nexusmc/polyroute-plugin'
 import fastify, { type FastifyInstance, type FastifyPluginAsync, type FastifyRequest, type RouteOptions } from 'fastify'
@@ -17,7 +17,7 @@ type NodeRoute = Extract<RuntimeRoute, { runtime: 'node' }> & {
   exportName: string
 }
 type PlannedRoute = { route: NodeRoute; method: RouteOptions['method'] }
-type ManifestRouteRegistration = { method: RouteOptions['method']; url: string }
+type ManifestRouteRegistration = { method: RouteOptions['method']; url: string; constraints?: NodeRouteConstraints }
 
 export interface RuntimeOptions {
   routeMode?: 'strict' | 'discover'
@@ -54,7 +54,7 @@ export async function registerRuntimeRoutes(
   const { manifest, routes } = await loadRoutes(options.manifestPath, options.expectedNodeArtifactId)
   if (registration.embedded && options.routeMode === 'discover') throw new Error('Route discovery requires a managed private Node Runtime')
   if (options.expectedCatalog) assertNodeCatalogMatches(options.expectedCatalog, freezeNodeRouteCatalog({
-    catalogVersion: 1, routes: manifest.routes.filter(route => route.runtime === 'node').map(({ method, path }) => ({ method, path })),
+    catalogVersion: 1, routes: manifest.routes.filter(route => route.runtime === 'node').map(route => ({ method: route.method, path: route.path, ...('constraints' in route && route.constraints ? { constraints: route.constraints } : {}) })),
   }))
   if (options.goBridge) {
     if (options.goBridge.gatewayArtifactId !== manifest.gatewayArtifactId) throw new Error('Go bridge does not match the Node Manifest Gateway artifact')
@@ -83,30 +83,26 @@ export async function registerRuntimeRoutes(
     if (!validPath(originalUrl)) return reply.code(400).send({ code: 'POLYROUTE_INVALID_PATH' })
     request.raw.url = originalUrl
   })
-  runtime.addHook('onSend', async (request, reply, payload) => {
-    if (request.method === 'HEAD') return suppressHeadBody(reply, payload)
-    return payload
-  })
 
   const explicitHead = new Set(manifest.routes
     .filter((route) => route.method === 'HEAD')
-    .map((route) => structuralPath(route.path)))
+    .map((route) => headKey(route.path, 'constraints' in route ? route.constraints : undefined)))
   const runtimeRoutes: PlannedRoute[] = [...routes.keys()].map((route) => ({
     route,
-    method: route.method === 'GET' && !explicitHead.has(structuralPath(route.path)) ? ['GET', 'HEAD'] : route.method,
+    method: route.method === 'GET' && !explicitHead.has(headKey(route.path)) ? ['GET', 'HEAD'] : route.method,
   }))
   const pluginRoutes = manifest.routes
     .filter((route): route is Extract<RuntimeRoute, { runtime: 'node' }> & { language: 'plugin'; pluginName: string } => route.runtime === 'node' && route.language === 'plugin')
   const expectedNode = runtimeRoutes.map(({ route, method }) => ({ method, url: route.path }))
   const expectedPlugins = pluginRoutes.map((route) => ({
     method: pluginHasHeadOverride(route, pluginRoutes) ? route.method
-      : route.method === 'GET' && !explicitHead.has(structuralPath(route.path)) ? ['GET', 'HEAD'] : route.method,
+      : route.method === 'GET' && !explicitHead.has(headKey(route.path, route.constraints)) ? ['GET', 'HEAD'] : route.method,
     url: route.path,
+    ...('constraints' in route && route.constraints ? { constraints: route.constraints } : {}),
   }))
   const expected = [...expectedNode, ...expectedPlugins]
   const registered: ManifestRouteRegistration[] = []
   const rootAliases: ManifestRouteRegistration[] = []
-  let catalogError: Error | undefined
   const finalRegistrationChecks: Array<() => void> = []
   const mountPrefix = registration.embedded ? runtime.prefix.replace(/\/$/, '') : ''
   const rootMethods = new Set<string>()
@@ -115,44 +111,52 @@ export async function registerRuntimeRoutes(
   for (const route of pluginRoutes) {
     const methods = route.method === 'GET'
       && !pluginHasHeadOverride(route, pluginRoutes)
-      && !explicitHead.has(structuralPath(route.path))
+      && !explicitHead.has(headKey(route.path, route.constraints))
       ? ['GET', 'HEAD']
       : [route.method]
-    for (const method of methods) registerRouteIdentity(routeIds, method, route.path, route.id)
+    for (const method of methods) registerRouteIdentity(routeIds, method, route.path, route.id, route.constraints)
   }
   runtime.addHook('onRoute', (routeOptions) => {
-    if ((options.routeMode === 'discover' || options.expectedCatalog) && Object.keys(routeOptions.constraints ?? {}).length > 0) {
-      catalogError = new Error('Node route discovery does not support Fastify constraints: ' + routeOptions.url)
+    const routeMethods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method]
+    if (routeMethods.includes('HEAD')) {
+      // Native generated HEAD routes already carry their own onSend handler.
+      // Run after it so it never receives our null payload in place of a body.
+      const existing = routeOptions.onSend
+      routeOptions.onSend = [...(Array.isArray(existing) ? existing : existing ? [existing] : []), async (request, reply, payload) => {
+        return request.method === 'HEAD' ? suppressHeadBody(reply, payload) : payload
+      }]
     }
+    const constraints = snapshotConstraints(routeOptions.constraints)
     const native = routeOptions as typeof routeOptions & { prefix?: string; routePath?: string }
-    if (options.routeMode === 'discover' || options.expectedCatalog) {
+    {
       const initialUrl = routeOptions.url
       const initialMethod = JSON.stringify(routeOptions.method)
+      const initialConstraints = JSON.stringify(constraints)
       const aliasPrefix = (native.routePath === '' || native.routePath === '/') && native.prefix
         ? native.prefix.replace(/\/$/, '') : undefined
       finalRegistrationChecks.push(() => {
-        if (Object.keys(routeOptions.constraints ?? {}).length > 0) throw new Error('Node route discovery does not support Fastify constraints: ' + initialUrl)
         const nativeAlias = aliasPrefix !== undefined && (routeOptions.url === aliasPrefix || routeOptions.url === aliasPrefix + '/')
         if ((!nativeAlias && routeOptions.url !== initialUrl) || JSON.stringify(routeOptions.method) !== initialMethod) {
           throw new Error('A later onRoute hook changed route registration; URL and method mutation is not supported during discovery')
         }
+        if (JSON.stringify(snapshotConstraints(routeOptions.constraints)) !== initialConstraints) throw new Error('A later onRoute hook changed route constraints')
       })
     }
     if ((native.routePath === '/' || native.routePath === '') && native.prefix && !registration.embedded) {
       const prefix = native.prefix.replace(/\/$/, '')
-      rootAliases.push({ method: routeOptions.method, url: prefix }, { method: routeOptions.method, url: prefix + '/' })
+      rootAliases.push({ method: routeOptions.method, url: prefix, constraints }, { method: routeOptions.method, url: prefix + '/', constraints })
     }
     const { method } = routeOptions
     if (routeOptions.url === undefined) return
     const url = mountPrefix ? routeOptions.url.slice(mountPrefix.length) || '/' : routeOptions.url
     if (mountPrefix && url === '/') {
       // Fastify exposes both mounted root aliases, including generated HEAD routes.
-      const methods = (Array.isArray(method) ? method : [method]).filter(item => !rootMethods.has(item))
-      for (const item of methods) rootMethods.add(item)
-      if (methods.length > 0) registered.push({ method: methods, url })
-    } else registered.push({ method, url })
+      const methods = (Array.isArray(method) ? method : [method]).filter(item => !rootMethods.has(routeKey({ method: item, url, constraints })))
+      for (const item of methods) rootMethods.add(routeKey({ method: item, url, constraints }))
+      if (methods.length > 0) registered.push({ method: methods, url, constraints })
+    } else registered.push({ method, url, constraints })
     const ids = (Array.isArray(method) ? method : [method])
-      .map((item) => routeIds.get(routeKey({ method: item, url })))
+      .map((item) => routeIds.get(routeKey({ method: item, url, constraints })))
       .filter((id): id is string => id !== undefined)
     if (new Set(ids).size > 1) {
       throw new Error(`Fastify route ${method} ${url} maps to multiple Manifest Route IDs`)
@@ -170,14 +174,16 @@ export async function registerRuntimeRoutes(
       if (error) throw error
       try {
         runtime.setNotFoundHandler(async (request, reply) => {
-          const url = request.url
+          const url = normalizeRoutingUrl(request.url)
+          const version = request.headers['accept-version']
+          const constraints = { host: request.host, version: typeof version === 'string' ? version : undefined }
           const requestedMethod = request.method.toUpperCase() as HttpMethod
-          if (HTTP_METHODS.includes(requestedMethod)
-            && runtime.findRoute({ method: requestedMethod, url }) !== null) {
+          if (NODE_HTTP_METHODS.includes(requestedMethod)
+            && runtime.findRoute({ method: requestedMethod, url, constraints }) !== null) {
             return reply.code(404).send({ code: 'POLYROUTE_NOT_FOUND' })
           }
 
-          const allowed = HTTP_METHODS.filter((method) => runtime.findRoute({ method, url }) !== null)
+          const allowed = NODE_HTTP_METHODS.filter((method) => runtime.findRoute({ method, url, constraints }) !== null)
           const missMarker = missChallenges.get(request) ?? '1'
           if (allowed.length === 0) {
             return reply.header(NODE_MISS_HEADER, missMarker).code(404).send({ code: 'POLYROUTE_NOT_FOUND' })
@@ -205,16 +211,15 @@ export async function registerRuntimeRoutes(
   }
   runtime.addHook('onReady', async () => {
     for (const check of finalRegistrationChecks) check()
-    if (catalogError) throw catalogError
     if (!options.expectedCatalog && options.routeMode !== 'discover') { assertRegisteredRoutes(expected, registered); return }
-    const actual = registered.flatMap(({ method, url }) => (Array.isArray(method) ? method : [method]).map(item => ({ method: item, path: url })))
-    const present = new Set(actual.map(route => JSON.stringify([route.method, route.path])))
+    const actual = registered.flatMap(({ method, url, constraints }) => (Array.isArray(method) ? method : [method]).map(item => ({ method: item, path: url, ...(constraints ? { constraints } : {}) })))
+    const present = new Set(actual.map(route => routeKey({ method: route.method, url: route.path, constraints: route.constraints })))
     // Fastify omits onRoute for an internal GET prefix-root alias. Confirm
     // candidate aliases with its native exact-route API after boot.
     for (const alias of rootAliases) for (const method of Array.isArray(alias.method) ? alias.method : [alias.method]) {
-      const key = JSON.stringify([method, alias.url])
-      if (!present.has(key) && runtime.hasRoute({ method: method as HttpMethod, url: alias.url })) {
-        actual.push({ method, path: alias.url }); present.add(key)
+      const key = routeKey({ method, url: alias.url, constraints: alias.constraints })
+      if (!present.has(key) && runtime.hasRoute({ method: method as HttpMethod, url: alias.url, constraints: restoreConstraints(alias.constraints) })) {
+        actual.push({ method, path: alias.url, ...(alias.constraints ? { constraints: alias.constraints } : {}) }); present.add(key)
       }
     }
     const catalog = recordRuntimeCatalog(runtime, { catalogVersion: 1, routes: actual })
@@ -228,6 +233,7 @@ function pluginHasHeadOverride(
 ): boolean {
   const trimTrailingSlash = (path: string) => path.length > 1 ? path.replace(/\/$/, '') : path
   return plugins.some((candidate) => candidate.pluginName === route.pluginName
+    && JSON.stringify(candidate.constraints) === JSON.stringify(route.constraints)
     && candidate.method === 'HEAD'
     && trimTrailingSlash(candidate.path) === trimTrailingSlash(route.path))
 }
@@ -235,6 +241,7 @@ function pluginHasHeadOverride(
 /** Start a private loopback Fastify instance for the Node Runtime child. */
 export async function createRuntime(options: RuntimeOptions): Promise<FastifyInstance> {
   const runtime = fastify({
+    trustProxy: 'loopback',
     rewriteUrl: (request) => normalizeRoutingUrl(request.url ?? ''),
     // The transport already bounds the URL. Avoid a shorter limit than the Gateway for params.
     routerOptions: { maxParamLength: Number.MAX_SAFE_INTEGER },
@@ -261,9 +268,9 @@ export async function startRuntime(options: RuntimeOptions): Promise<{ runtime: 
   }
 }
 
-function registerRouteIdentity(ids: Map<string, string>, method: RouteOptions['method'], url: string, id: string) {
+function registerRouteIdentity(ids: Map<string, string>, method: RouteOptions['method'], url: string, id: string, constraints?: NodeRouteConstraints) {
   const methods = Array.isArray(method) ? method : [method]
-  for (const item of methods) ids.set(routeKey({ method: item, url }), id)
+  for (const item of methods) ids.set(routeKey({ method: item, url, constraints }), id)
 }
 
 function assertRegisteredRoutes(expected: readonly ManifestRouteRegistration[], actual: readonly ManifestRouteRegistration[]) {
@@ -290,15 +297,27 @@ function countKeys(keys: readonly string[]): Map<string, number> {
 }
 
 function expandRouteRegistrations(routes: readonly ManifestRouteRegistration[]): string[] {
-  return routes.flatMap(({ method, url }) => {
+  return routes.flatMap(({ method, url, constraints }) => {
     const methods = Array.isArray(method) ? method : [method]
-    return methods.map((item) => routeKey({ method: item, url }))
+    return methods.map((item) => routeKey({ method: item, url, constraints }))
   })
 }
 
-function routeKey(route: { method: RouteOptions['method']; url: string }): string {
+function routeKey(route: ManifestRouteRegistration): string {
   const methods = Array.isArray(route.method) ? [...route.method].sort() : [route.method]
-  return JSON.stringify([methods, route.url])
+  return JSON.stringify([methods, route.url, freezeNodeConstraints(route.constraints)])
+}
+
+function snapshotConstraints(value: RouteOptions['constraints']): Readonly<NodeRouteConstraints> | undefined {
+  if (!value) return undefined
+  const host = value.host
+  return freezeNodeConstraints({ ...value, ...(host instanceof RegExp ? { host: { source: host.source, flags: host.flags } } : {}) })
+}
+
+function restoreConstraints(value?: NodeRouteConstraints): RouteOptions['constraints'] {
+  if (!value) return undefined
+  const host = value.host
+  return { ...value, ...(host && typeof host === 'object' ? { host: new RegExp(host.source, host.flags) } : {}) } as RouteOptions['constraints']
 }
 
 function formatRouteKey(key: string): string {
@@ -307,7 +326,11 @@ function formatRouteKey(key: string): string {
 }
 
 function structuralPath(path: string): string {
-  return path.replace(/\/:([^/]+)/g, '/:')
+  return nodeRouteStructure(path)
+}
+
+function headKey(path: string, constraints?: NodeRouteConstraints): string {
+  return JSON.stringify([structuralPath(path), freezeNodeConstraints(constraints)])
 }
 
 function matchesToken(supplied: string, token: Buffer): boolean {

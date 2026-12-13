@@ -12,6 +12,11 @@ afterEach(async () => {
 })
 
 describe('plugin descriptors', () => {
+  it('accepts explicit native patterns and portable conditions without converting them', () => {
+    expect(validatePluginDescriptors([{ name: 'native', module: './plugin.mjs', routes: [{
+      id: 'version-one', path: '/files/:name.:ext', methods: ['TRACE'], constraints: { version: '1.0.0', host: 'api.example' },
+    }] }])[0]!.routes![0]).toEqual({ id: 'version-one', path: '/files/:name.:ext', methods: ['TRACE'], constraints: { host: 'api.example', version: '1.0.0' } })
+  })
   it('loads CJS default, ESM default, and named exports from the project package scope', async () => {
     root = await mkdtemp(join(tmpdir(), 'polyroute plugins '))
     await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module' }))

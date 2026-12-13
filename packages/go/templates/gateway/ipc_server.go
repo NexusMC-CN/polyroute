@@ -237,14 +237,23 @@ func (server *ipcServer) serve(conn net.Conn) {
 	}
 }
 func (session *ipcSession) execute(frame ipcFrame, operation ipcOperation, ctx context.Context, stop context.CancelFunc) {
-	defer func() {
+	released := false
+	releaseExecution := func() {
+		if released {
+			return
+		}
+		released = true
 		stop()
 		session.mu.Lock()
 		delete(session.calls, frame.RequestID)
 		session.mu.Unlock()
 		<-ipcExecutions
-		<-ipcRequests
-	}()
+	}
+	defer releaseExecution()
+	// Pending output still owns a process-wide request slot and writer bytes.
+	// A delivered terminal response must never advertise reusable execution
+	// credit while the completed handler still holds that execution slot.
+	defer func() { <-ipcRequests }()
 	var output []byte
 	var err error
 	func() {
@@ -255,9 +264,11 @@ func (session *ipcSession) execute(frame ipcFrame, operation ipcOperation, ctx c
 		}()
 		output, err = operation.Handler(ctx, frame.Payload)
 	}()
-	if ctx.Err() != nil {
+	contextError := ctx.Err()
+	releaseExecution()
+	if contextError != nil {
 		kind := "cancelled"
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if errors.Is(contextError, context.DeadlineExceeded) {
 			kind = "timeout"
 		}
 		session.failure(frame, kind, "CONTEXT")
