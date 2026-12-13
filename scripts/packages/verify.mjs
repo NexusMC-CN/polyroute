@@ -48,6 +48,12 @@ for (const [directory, name] of packages) {
   const manifest = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'))
   assert.equal(manifest.name, name)
   assert.equal(manifest.version, '0.1.0-preview.0')
+  // Published packages depend on Fastify core, not application ecosystem plugins.
+  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+    for (const dependency of Object.keys(manifest[field] ?? {})) {
+      assert(!dependency.startsWith('@fastify/') && dependency !== 'fastify-plugin', `${name}: application Fastify plugin ${dependency} must not be bundled`)
+    }
+  }
   await access(join(cwd, 'dist/index.js'))
   await access(join(cwd, 'dist/index.d.ts'))
   const { stdout } = await exec(process.execPath,

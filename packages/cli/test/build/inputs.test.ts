@@ -60,6 +60,29 @@ it('retains compiler provenance and inputs after loading an immutable generation
   expect(reloaded.nodeInputFiles).toEqual(['lib/handwritten.cjs'])
 })
 
+it('tracks previously unreferenced runtime resources and computed module targets', async () => {
+  const { root, fingerprint } = await setup()
+  const before = await fingerprint()
+  await mkdir(join(root, 'templates'))
+  await writeFile(join(root, 'templates/mail.html'), 'one')
+  const added = await fingerprint()
+  await writeFile(join(root, 'templates/mail.html'), 'two')
+  const edited = await fingerprint()
+  await rm(join(root, 'templates'), { recursive: true })
+  expect(new Set([before.node, added.node, edited.node]).size).toBe(3)
+  expect((await fingerprint()).node).toBe(before.node)
+  expect(edited.gateway).toBe(before.gateway)
+})
+
+it('tracks empty directory additions and removals for runtime readdir and stat', async () => {
+  const { root, fingerprint } = await setup()
+  const before = await fingerprint()
+  await mkdir(join(root, 'runtime-empty'))
+  expect((await fingerprint()).node).not.toBe(before.node)
+  await rm(join(root, 'runtime-empty'), { recursive: true })
+  expect((await fingerprint()).node).toBe(before.node)
+})
+
 it('distinguishes parsed configuration from bytes edited after it was loaded', async () => {
   const { root, generation } = await setup()
   await writeFile(join(root, 'new.mjs'), 'export default async function() {}')
@@ -122,7 +145,7 @@ it('tracks plugin include trees as Node inputs without changing the Gateway fing
   await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({
     plugins: [{
       name: 'static',
-      module: '@fastify/static',
+      module: 'application-assets',
       options: { root: 'public', prefix: '/assets/' },
       routes: [{ id: 'assets', path: '/assets/*', methods: ['GET'] }],
       includes: { root: 'public' },

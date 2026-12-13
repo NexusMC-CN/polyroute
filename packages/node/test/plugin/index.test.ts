@@ -1,17 +1,9 @@
 import type { RuntimeRoute } from '@nexusmc/polyroute-core'
 import Fastify from 'fastify'
 import { polyroute } from '@nexusmc/polyroute'
-import { createRuntime, startRuntime } from '@nexusmc/polyroute-node'
+import { createRuntime } from '@nexusmc/polyroute-node'
 import type { RuntimePlugin } from '@nexusmc/polyroute-plugin'
-import autoload from '@fastify/autoload'
-import { request } from 'node:http'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
-import { loadPluginModules } from '@nexusmc/polyroute-plugin'
-import { pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { generation, nodeRoute, token } from '../support/fixture.js'
 
@@ -201,97 +193,6 @@ describe('native Node plugins', () => {
     expect(response.statusCode).toBe(200)
     expect(response.headers['x-executed-handler']).toBe('handler')
     expect(response.json().params).toEqual({ id: 'abc' })
-  })
-
-  it('loads ESM and CommonJS autoload routes with routeParams and exact declarations', async ({ onTestFinished }) => {
-    const fixture = await generation([
-      pluginRoute('autoload-user', 'autoload', '/users/:id'),
-      pluginRoute('autoload-user-head', 'autoload', '/users/:id', 'HEAD'),
-      pluginRoute('autoload-user-head-slash', 'autoload', '/users/:id/', 'HEAD'),
-      pluginRoute('autoload-static', 'autoload', '/status'),
-      pluginRoute('autoload-static-head', 'autoload', '/status', 'HEAD'),
-      pluginRoute('autoload-static-slash-head', 'autoload', '/status/', 'HEAD'),
-    ])
-    onTestFinished(fixture.cleanup)
-    const project = await mkdtemp(join(tmpdir(), 'polyroute autoload '))
-    onTestFinished(() => rm(project, { recursive: true, force: true }))
-    const dir = join(project, 'routes')
-    await mkdir(join(dir, 'users', '_id'), { recursive: true })
-    await mkdir(join(dir, 'status'), { recursive: true })
-    await writeFile(join(project, 'package.json'), JSON.stringify({ type: 'module' }))
-    await writeFile(join(dir, 'users', '_id', 'index.mjs'), `
-export default async function (app) {
-  app.get('/', async (request) => ({ id: request.params.id, module: 'esm', routeId: request.routeOptions.config.polyrouteRouteId }))
-}
-`)
-    await writeFile(join(dir, 'status', 'index.cjs'), `
-module.exports = async function (app) {
-  app.get('/', async (request) => ({ status: 'ready', module: 'cjs', routeId: request.routeOptions.config.polyrouteRouteId }))
-}
-`)
-    const runtime = await createRuntime({
-      ...fixture.options,
-      plugins: [{ name: 'autoload', plugin: autoload, options: { dir, routeParams: true } }],
-    })
-    onTestFinished(() => runtime.close())
-
-    const user = await runtime.inject({ url: '/users/42', headers: { [NODE_TOKEN_HEADER]: token } })
-    expect(user.statusCode).toBe(200)
-    expect(user.json()).toEqual({ id: '42', module: 'esm', routeId: 'autoload-user' })
-    const status = await runtime.inject({ url: '/status', headers: { [NODE_TOKEN_HEADER]: token } })
-    expect(status.statusCode).toBe(200)
-    expect(status.json()).toEqual({ status: 'ready', module: 'cjs', routeId: 'autoload-static' })
-  })
-
-  it('serves static wildcard routes with GET, HEAD, MIME, and generation-root options', async ({ onTestFinished }) => {
-    const fixture = await generation([pluginRoute('assets', 'static', '/assets/*')])
-    onTestFinished(fixture.cleanup)
-    const root = join(fixture.root, 'node', 'plugin-includes', 'static')
-    await mkdir(root, { recursive: true })
-    await writeFile(join(root, 'hello.txt'), 'hello static')
-    const module = pathToFileURL(createRequire(import.meta.url).resolve('@fastify/static')).href
-    const plugins = await loadPluginModules([{
-      name: 'static', module,
-      options: { root: 'node/plugin-includes/static', prefix: '/assets/' },
-      includes: { root: 'node/plugin-includes/static' },
-    }], fixture.root, fixture.root)
-    const runtime = await createRuntime({
-      ...fixture.options,
-      plugins,
-    })
-    onTestFinished(() => runtime.close())
-
-    const get = await runtime.inject({ url: '/assets/hello.txt', headers: { [NODE_TOKEN_HEADER]: token } })
-    expect(get.statusCode).toBe(200)
-    expect(get.headers['content-type']).toMatch(/^text\/plain/)
-    expect(get.body).toBe('hello static')
-    const head = await runtime.inject({ method: 'HEAD', url: '/assets/hello.txt', headers: { [NODE_TOKEN_HEADER]: token } })
-    expect(head.statusCode).toBe(200)
-    expect(head.headers['content-type']).toMatch(/^text\/plain/)
-    expect(head.body).toBe('')
-    const missing = await runtime.inject({ url: '/assets/missing.txt', headers: { [NODE_TOKEN_HEADER]: token } })
-    expect(missing.statusCode).toBe(404)
-    expect(missing.headers['x-polyroute-node-miss']).toBeUndefined()
-    const server = await startRuntime({
-      ...fixture.options,
-      plugins,
-    })
-    onTestFinished(() => server.runtime.close())
-    const endpoint = new URL(server.endpoint)
-    const unsafe = await new Promise<number | undefined>((resolveStatus, reject) => {
-      const outgoing = request({
-        hostname: endpoint.hostname,
-        port: Number(endpoint.port),
-        path: '/assets/%2e%2e/secret.txt',
-        headers: { [NODE_TOKEN_HEADER]: token },
-      }, (response) => {
-        response.resume()
-        resolveStatus(response.statusCode)
-      })
-      outgoing.on('error', reject)
-      outgoing.end()
-    })
-    expect(unsafe).toBe(400)
   })
 
   it('mounts into an application without requiring private Gateway credentials', async ({ onTestFinished }) => {

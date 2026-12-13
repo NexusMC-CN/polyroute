@@ -30,12 +30,12 @@ func TestPublicOrigin(t *testing.T) {
       _=json.NewEncoder(w).Encode(map[string]string{"host":r.Host,"forwardedHost":r.Header.Get("X-Forwarded-Host"),"forwardedFor":r.Header.Get("X-Forwarded-For"),"forwardedProto":r.Header.Get("X-Forwarded-Proto"),"url":r.RequestURI,"forwarded":r.Header.Get("Forwarded")})
     }));defer backend.Close()
     state:=&runtimeState{nodeEndpoint:backend.URL,nodeToken:"private-node"}
-    handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){proxyNode(w,r,state,map[string]bool{})})
+    // Model a public peer without requiring an extra loopback alias on the host.
+    handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){r.RemoteAddr="203.0.113.42:54321";proxyNode(w,r,state,map[string]bool{})})
     front:=httptest.NewUnstartedServer(handler)
     if secure {front.StartTLS()} else {front.Start()};defer front.Close()
     client:=front.Client()
     transport:=client.Transport.(*http.Transport).Clone()
-    transport.DialContext=(&net.Dialer{LocalAddr:&net.TCPAddr{IP:net.ParseIP("127.0.0.2")}}).DialContext
     client.Transport=transport;defer transport.CloseIdleConnections()
     request,_:=http.NewRequest("GET",front.URL+"/caf%40?value=%2F",nil)
     request.Host="public.example.test:12345"
@@ -47,7 +47,7 @@ func TestPublicOrigin(t *testing.T) {
     response,err:=client.Do(request);if err!=nil{t.Fatal(err)};defer response.Body.Close()
     var facts map[string]string;if err:=json.NewDecoder(response.Body).Decode(&facts);err!=nil{t.Fatal(err)}
     protocol:="http";if secure{protocol="https"}
-    expected:=map[string]string{"host":request.Host,"forwardedHost":request.Host,"forwardedFor":"127.0.0.2","forwardedProto":protocol,"url":"/caf%40?value=%2F","forwarded":""}
+    expected:=map[string]string{"host":request.Host,"forwardedHost":request.Host,"forwardedFor":"203.0.113.42","forwardedProto":protocol,"url":"/caf%40?value=%2F","forwarded":""}
     for name,want:=range expected{if facts[name]!=want{t.Errorf("%s: got %q, want %q",name,facts[name],want)}}
   })}
 }

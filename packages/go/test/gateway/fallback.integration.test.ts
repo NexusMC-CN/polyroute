@@ -64,7 +64,7 @@ it('delegates unmatched requests without selecting a Node route or sending its p
         { id: 'node.users-options', source: 'src/routes/users/options/route.ts', path: '/users/:id', method: 'OPTIONS', language: 'typescript', runtime: 'node', entry: 'node/options.mjs', exportName: 'OPTIONS' },
         { id: 'node.only', source: 'src/routes/node-only/route.ts', path: '/node-only', method: 'GET', language: 'typescript', runtime: 'node', entry: 'node/only.mjs', exportName: 'GET' },
         { id: 'node.entry', source: 'src/routes/declared/route.ts', path: '/declared/:id', method: 'GET', language: 'typescript', runtime: 'node', entry: 'node/routes.mjs', exportName: 'handler' },
-        { id: 'static.assets', source: 'src/plugins/static.ts', path: '/assets/*', method: 'GET', language: 'plugin', runtime: 'node', pluginName: '@fastify/static' },
+        { id: 'static.assets', source: 'src/plugins/static.ts', path: '/assets/*', method: 'GET', language: 'plugin', runtime: 'node', pluginName: 'application-assets' },
       ],
     }))
     const port = (node.address() as { port: number }).port

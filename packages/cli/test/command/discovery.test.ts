@@ -31,7 +31,7 @@ it('freezes generated routes and lazy resources, rejects drift and collisions, a
       '}',
     ].join('\n')
     await writeFile(join(root, 'plugin.mjs'), plugin)
-    const config = (mutate = false) => ({ plugins: [{ name: 'native', module: './plugin.mjs', options: { root: 'assets', mutate }, includes: { root: 'assets' } }] })
+    const config = (mutate = false) => ({ nodeSnapshot: { exclude: ['*.log'] }, plugins: [{ name: 'native', module: './plugin.mjs', options: { root: 'assets', mutate }, includes: { root: 'assets' } }] })
     await writeFile(join(root, 'polyroute.config.json'), JSON.stringify(config()))
     const initial = await buildCommand(root, { onDiagnostic: message => diagnostics.push(message) })
     const directory = join(root, '.polyroute/builds', initial.generationId)

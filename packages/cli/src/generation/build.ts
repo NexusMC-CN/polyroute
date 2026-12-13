@@ -1,4 +1,5 @@
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -17,6 +18,7 @@ const metadataFilename = '.polyroute-generation.json'
 export interface GenerationFile {
   sourcePath: string
   destinationPath: string
+  sha256?: string
 }
 
 /** Compiler provenance and mutable project inputs, separate from runtime artifacts. */
@@ -26,6 +28,7 @@ export interface NodeBuildInputs {
 }
 
 export interface GenerationCandidate extends NodeBuildInputs {
+  directories?: readonly string[]
   manifest: unknown
   files: readonly GenerationFile[]
   gatewayExecutablePath?: string
@@ -39,6 +42,7 @@ export interface StagedGeneration extends NodeBuildInputs {
 }
 
 interface GenerationMetadata extends NodeBuildInputs {
+  directories?: string[]
   gatewayExecutablePath?: string
   files: string[]
 }
@@ -127,6 +131,12 @@ function nodeBuildInputs(value: NodeBuildInputs): NodeBuildInputs {
 }
 
 async function verifyGenerationFiles(directory: string, metadata: GenerationMetadata): Promise<void> {
+  if (metadata.directories !== undefined && (!Array.isArray(metadata.directories) || metadata.directories.some(path => typeof path !== 'string'))) {
+    throw new Error('Generation directory metadata is invalid')
+  }
+  for (const destination of metadata.directories ?? []) {
+    if (!(await stat(resolveGenerationPath(directory, normalizeDestination(destination)))).isDirectory()) throw new Error('Generation directory is missing: ' + destination)
+  }
   for (const destination of metadata.files) {
     const path = resolveGenerationPath(directory, normalizeDestination(destination))
     const details = await stat(path)
@@ -202,6 +212,8 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
   }
   await mkdir(temporaryDirectory)
   try {
+    const directories = [...new Set((candidate.directories ?? []).map(normalizeDestination))].sort()
+    for (const destination of directories) await mkdir(resolveGenerationPath(temporaryDirectory, destination), { recursive: true })
     for (const file of candidate.files) {
       const destination = normalizeDestination(file.destinationPath)
       if (destination === manifestFilename || destination === metadataFilename || destinations.has(destination)) {
@@ -211,6 +223,9 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
       const target = resolveGenerationPath(temporaryDirectory, destination)
       await mkdir(dirname(target), { recursive: true })
       await copyFile(file.sourcePath, target)
+      if (file.sha256 !== undefined && createHash('sha256').update(await readFile(target)).digest('hex') !== file.sha256) {
+        throw new Error('Node snapshot bytes changed after collection: ' + destination)
+      }
       files.push(destination)
     }
     for (const route of manifest.routes) {
@@ -222,6 +237,7 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
       throw new Error('Go routes require a Gateway executable artifact')
     }
     const metadata: GenerationMetadata = {
+      directories,
       ...inputs,
       files,
       ...(gatewayExecutablePath ? { gatewayExecutablePath } : {}),
@@ -263,6 +279,7 @@ export function createGenerationManager(options: GenerationManagerOptions) {
         const sourcePath = current.gatewayExecutablePath
         const destinationPath = sourcePath && relative(current.directory, sourcePath).split(sep).join('/')
         const next = await stageGeneration(options.buildRoot, sourcePath && destinationPath ? {
+          directories: candidate.directories,
           generatedNodeFiles: candidate.generatedNodeFiles,
           nodeInputFiles: candidate.nodeInputFiles,
           manifest,

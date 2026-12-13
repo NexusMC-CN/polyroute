@@ -17,7 +17,7 @@ async function treeDigest(directory: string): Promise<string> {
       const file = join(path, name)
       const info = await lstat(file)
       if (info.isSymbolicLink()) throw new Error('Discovery snapshot contains a symlink')
-      if (info.isDirectory()) await visit(file)
+      if (info.isDirectory()) { hash.update(JSON.stringify(['directory', relative(directory, file).split(sep).join('/')])); await visit(file) }
       else if (info.isFile()) hash.update(JSON.stringify([relative(directory, file).split(sep).join('/'), createHash('sha256').update(await readFile(file)).digest('hex')]))
       else throw new Error('Invalid discovery snapshot entry')
     }

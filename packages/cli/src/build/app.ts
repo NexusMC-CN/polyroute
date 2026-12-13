@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { toBuildDescriptors, type GoBuildPackage } from '@nexusmc/polyroute-autoload'
@@ -9,6 +9,7 @@ import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayGoRoute 
 import { buildTypeScript } from '@nexusmc/polyroute-typescript'
 import { buildReScript } from '@nexusmc/polyroute-rescript'
 import { collectNodeArtifacts } from './artifact.js'
+import { projectSnapshotPrefix, scanProjectSnapshot } from './snapshot.js'
 import type { GenerationCandidate, StagedGeneration } from '../generation/build.js'
 import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import { collectPluginResources } from './plugins.js'
@@ -76,24 +77,6 @@ function pathKey(path: string): string {
   return process.platform === 'win32' ? path.toLowerCase() : path
 }
 
-async function nodeSourceFiles(root: string, generated: ReadonlySet<string>): Promise<string[]> {
-  const files: string[] = []
-  const excluded = new Set(['.git', '.polyroute', '.rescript', 'node_modules', 'coverage', 'polyroute_generated'])
-  async function visit(directory: string): Promise<void> {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (excluded.has(entry.name)) continue
-      const path = join(directory, entry.name)
-      if (entry.isDirectory()) await visit(path)
-      else if (entry.isFile() && /\.(?:[cm]?[jt]sx?|resi?)$/i.test(entry.name)) {
-        const source = projectPath(root, path)
-        if (!generated.has(pathKey(source))) files.push(source)
-      }
-    }
-  }
-  await visit(root)
-  return files.sort()
-}
-
 export async function buildInputFingerprints(
   root: string,
   config: Required<PolyRouteConfig>,
@@ -115,7 +98,7 @@ export async function buildInputFingerprints(
     registrations: routingConfig(config).go,
     registeredRoutes: registered?.routes ?? [],
   })
-  const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node' && 'entry' in route).map((route) => route.entry)
+  const nodeEntries = generation.manifest.routes.filter((route) => route.runtime === 'node' && 'entry' in route).map((route) => route.entry.replace(/^node\/project\//, ''))
   const generated = new Set((generation.generatedNodeFiles ?? nodeEntries).map(pathKey))
   // Poll the recorded inputs, not mutable compiler outputs. A source edit must
   // still be detected if the last emit is broken or an input has been deleted.
@@ -123,15 +106,19 @@ export async function buildInputFingerprints(
     ...(generation.nodeInputFiles ?? (await collectNodeArtifacts(root, nodeEntries)).files.map(file => file.destinationPath)),
     ...pluginResources.inputFiles,
   ])]
+  const snapshot = await scanProjectSnapshot(root, config.nodeSnapshot.exclude)
   const inputs = new Set([
-    ...await nodeSourceFiles(root, generated), ...dependencies,
+    ...snapshot.files.map(file => file.destinationPath), ...dependencies,
     config.tsconfig, config.rescriptConfig, 'package.json',
     'polyroute.config.ts', 'polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.json',
     ...lockfiles,
   ])
   const hash = createHash('sha256')
+  hash.update(JSON.stringify(['directories', snapshot.directories]))
   for (const path of [...inputs].sort()) {
     if (generated.has(pathKey(path))) continue
+    // Gateway-only edits must remain publishable even while Node sources are broken.
+    if (/\.go$/i.test(path) || /(?:^|\/)go\.(?:mod|sum|work|work\.sum)$/.test(path)) continue
     const source = await readOptionalFile(join(root, path))
     hash.update(JSON.stringify([path, source ? createHash('sha256').update(source).digest('hex') : null]))
   }
@@ -201,7 +188,9 @@ export async function buildApp(
   const rs = rsResult?.status === 'fulfilled' ? rsResult.value : undefined
 
   const nodeEntries = new Map([...ts?.entries ?? [], ...rs?.entries ?? []])
-  const artifacts = mode === 'gateway' ? { files: [], digest: '' } : await collectNodeArtifacts(root, nodeEntries.values())
+  const localPluginEntries = config.plugins.filter(plugin => plugin.module.startsWith('./') || plugin.module.startsWith('../')).map(plugin => plugin.module)
+  const artifacts = mode === 'gateway' ? { files: [], directories: [], digest: '' }
+    : await collectNodeArtifacts(root, [...nodeEntries.values(), ...localPluginEntries], { snapshot: true, exclude: config.nodeSnapshot.exclude })
   const [sourceDigest, configDigest, lockfileDigest] = await Promise.all([
     digestFiles(root, [...tsSources, ...rsSources].sort()),
     digestFiles(root, [...ts ? [tsconfig] : [], ...rs ? [rescriptConfig] : [], 'package.json', 'polyroute.config.ts', 'polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.json']),
@@ -252,7 +241,8 @@ export async function buildApp(
 
   const descriptorRoutes = mode === 'gateway' ? discovered.filter((route) => route.language === 'go')
     : reusable ? nodeRoutes : discovered
-  const descriptors = toBuildDescriptors(descriptorRoutes, { nodeEntries, goPackages })
+  const stagedEntries = new Map([...nodeEntries].map(([source, entry]) => [source, projectSnapshotPrefix + entry]))
+  const descriptors = toBuildDescriptors(descriptorRoutes, { nodeEntries: stagedEntries, goPackages })
   const routes: RuntimeRoute[] = descriptors.map((route) => {
     if (route.runtime === 'node') return route
     const { id, source, path, method, language, runtime, handlerKey, catchAllParam } = route
@@ -273,20 +263,23 @@ export async function buildApp(
   const generation = { gatewayArtifactId, goRegistryId, nodeArtifactId, routes }
   const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId(generation), ...generation })
   if (!gatewayExecutable) throw new Error('Gateway executable is missing')
-  let nodeFiles = artifacts.files
+  let directories = (artifacts.directories ?? []).map(path => projectSnapshotPrefix + path)
+  let nodeFiles = artifacts.files.map(file => ({ ...file, destinationPath: projectSnapshotPrefix + file.destinationPath }))
   if (!reuseNode) {
     const runtimePluginsPath = join(scratch, 'node-plugins.json')
     await writeFile(runtimePluginsPath, JSON.stringify(pluginResources.descriptors) + '\n')
-    nodeFiles = mergeGenerationFiles([...artifacts.files, ...pluginResources.files, { sourcePath: runtimePluginsPath, destinationPath: 'node/plugins.json' }])
+    nodeFiles = mergeGenerationFiles([...nodeFiles, ...pluginResources.files, { sourcePath: runtimePluginsPath, destinationPath: 'node/plugins.json' }])
   }
   if (reuseNode && reuseGateway) {
-    const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; gatewayExecutablePath?: string }
+    const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; directories?: string[]; gatewayExecutablePath?: string }
+    directories = generationFiles.directories ?? []
     nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath && path !== catalogPath).map((destinationPath) => ({
       sourcePath: join(reuseGateway.directory, ...destinationPath.split('/')),
       destinationPath,
     }))
   }
   const candidate: GenerationCandidate = {
+    directories,
     generatedNodeFiles, nodeInputFiles, manifest,
     files: [...nodeFiles, { sourcePath: join(scratch, catalogPath), destinationPath: catalogPath }, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
     gatewayExecutablePath: gatewayFilename,

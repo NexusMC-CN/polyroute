@@ -1,7 +1,6 @@
 import { execFile, fork } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -285,14 +284,10 @@ test('init creates the starter project and preserves existing files', async () =
   }
 })
 
-test('serves staged Fastify static assets and restores their prior snapshot on rollback', { timeout: 180_000 }, async () => {
+test('serves application resources and restores their prior snapshot on rollback', { timeout: 180_000 }, async () => {
   const root = await project()
   let server: Awaited<ReturnType<typeof serve>> | undefined
   try {
-    // The application owns its plugin dependency; do not depend on global CJS search paths.
-    const requireFromNodePackage = createRequire(new URL('../../../node/package.json', import.meta.url))
-    await mkdir(join(root, 'node_modules/@fastify'), { recursive: true })
-    await symlink(dirname(requireFromNodePackage.resolve('@fastify/static/package.json')), join(root, 'node_modules/@fastify/static'), 'junction')
     await mkdir(join(root, 'public'), { recursive: true })
     await writeFile(join(root, 'public', 'guide.txt'), 'guide-v1')
     const configPath = join(root, 'polyroute.config.ts')
@@ -301,7 +296,8 @@ test('serves staged Fastify static assets and restores their prior snapshot on r
     await rm(userRoute)
     await mkdir(join(root, 'src/routes/site'), { recursive: true })
     await writeFile(join(root, 'src/routes/site/route.ts'), 'export function GET() { return "isolated" }' + String.fromCharCode(10))
-    await writeFile(configPath, config.replace("port: 3000", "port: 3000, plugins: " + JSON.stringify([{ name: "static", module: "@fastify/static", options: { root: "public", prefix: "/assets/" }, routes: [{ id: "public-assets", path: "/assets/*", methods: ["GET"] }], includes: { root: "public" } }])))
+    await writeFile(join(root, 'assets.mjs'), 'import {readFile} from "node:fs/promises";import {join} from "node:path";export default async function(app,options){app.get("/assets/guide.txt",async(_request,reply)=>reply.type("text/plain").send(await readFile(join(options.root,"guide.txt"),"utf8")))}')
+    await writeFile(configPath, config.replace("port: 3000", "port: 3000, plugins: " + JSON.stringify([{ name: "assets", module: "./assets.mjs", options: { root: "public" }, routes: [{ id: "public-assets", path: "/assets/guide.txt", methods: ["GET"] }], includes: { root: "public" } }])))
     server = await serve(root, 'dev')
     const initial = await server.next()
     const first = await request(initial, '/assets/guide.txt')

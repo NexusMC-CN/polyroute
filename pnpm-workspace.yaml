@@ -1,2 +1,7 @@
 packages:
   - packages/*
+  - fixtures/node-runtime
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  prisma: true

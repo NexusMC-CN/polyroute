@@ -1,4 +1,37 @@
-# 安装 Go 依赖
+# 安装依赖
+
+## npm 依赖与运行期资源
+
+在应用自己的目录使用 npm 或 pnpm 正常安装依赖，普通业务库不要求适配 Fastify：
+
+~~~sh
+npm install @prisma/client redis nodemailer
+npm install --save-dev prisma
+# 按所安装 Prisma 版本配置 schema、数据库 URL 和需要的驱动适配器后：
+npx prisma generate
+~~~
+
+由所选包管理器执行包所需的安装流程；使用 pnpm 且其策略阻止依赖安装脚本时，按包管理器提示批准实际需要的依赖构建。PolyRoute 不替代包管理器，不自动关闭安装脚本，也不把 npm 依赖压成一个 JavaScript 文件。build/dev/start 不代替应用执行依赖安装、Prisma generate 或数据库迁移。
+
+应用代码在真实 Node 子进程中使用原生 import、require、createRequire、fs、网络和子进程 API。npm 包保持在应用的实际 node_modules 中，包含平台可选包、.node、Wasm 文件及安装或生成流程产物。部署时保留应用目录与 node_modules 的正常相对关系；不把跨平台构建出的原生二进制当作通用可执行文件，需满足包要求的操作系统、CPU、Node ABI／N-API 和系统库。
+
+项目自己的所有普通文件和空目录默认保存到 generation 的 node/project/，保留 package scope、自引用和相对路径。计算出的本地 import/require、任意文件后缀、.node、.wasm、模板和运行时延迟读取都不需要静态依赖声明。项目内链接复制其目标内容，目标必须在项目内且不能形成目录环；node_modules 不遍历，包管理器依赖链接按原布局加载。排除 .git、.polyroute、node_modules、coverage、.rescript、lib/bs 和 polyroute_generated 等内部目录。
+
+import.meta.url 和 __dirname 指向冻结文件树，process.cwd() 保持原应用根目录，绝对路径访问原文件系统。为日志、上传文件、SQLite 数据库等可变状态配置排除规则，并在应用根目录或外部路径读写：
+
+~~~ts
+export default {
+  nodeSnapshot: { exclude: ['data', 'uploads', 'logs', '**/*.log'] },
+}
+~~~
+
+规则是项目相对的正向 glob，匹配目录时跳过整个目录；例如 data 排除该目录及其内容。被排除的应用入口会使构建报错；显式 plugins[].includes 仍可冻结单独资源并把最终绝对路径传给插件选项。资源增删改进入开发指纹，Node 更新复用 Gateway；Go-only 更新继续复用上一份 Node 快照。
+
+回滚恢复该 Node 代次冻结的代码、目录和资源，不回滚应用 node_modules、运行期数据或外部数据库。发现、候选验证和正式启动可能多次初始化应用模块；把连接释放放入应用 onClose，把一次性数据库迁移放在独立部署步骤。
+
+私有 fixtures/node-runtime 应用使用真实 @node-rs/xxhash 原生扩展、sql.js Wasm、Prisma 6.19.0 生成客户端 SQLite 查询，以及 redis 和 nodemailer 对本地协议测试服务的通信。这些依赖仅用于验证标准 Node/npm 行为，不进入任何框架包的依赖或适配代码；后两者不替代生产 Redis/SMTP、TLS、认证及服务端版本验收。框架发布包不捆绑可选 Fastify 生态插件，必要的 Fastify 核心传递依赖保留。
+
+## Go 依赖
 
 在应用目录执行显式安装命令，再直接使用 Go 包：
 

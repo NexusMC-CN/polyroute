@@ -1,0 +1,15 @@
+{
+  "name": "polyroute-node-runtime-fixture",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@node-rs/xxhash": "1.7.8",
+    "@prisma/client": "6.19.0",
+    "@types/ws": "8.18.2",
+    "nodemailer": "10.6.6",
+    "prisma": "6.19.0",
+    "redis": "6.4.0",
+    "sql.js": "1.17.0",
+    "ws": "8.23.2"
+  }
+}
