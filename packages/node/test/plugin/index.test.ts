@@ -12,7 +12,7 @@ import { NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
 import { loadPluginModules } from '@nexusmc/polyroute-plugin'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { generation, nodeRoute, token } from '../support/fixture.js'
 
 function pluginRoute(
@@ -28,6 +28,21 @@ function pluginRoute(
 }
 
 describe('native Node plugins', () => {
+  it.each([
+    ['/users/:slug(\\d+)', '/users/:id(\\d+)'],
+    ['/files/:base.:suffix', '/files/:name.:ext'],
+    ['/optional/:slug?', '/optional/:id?'],
+    ['/literal(foo:slug)', '/literal(foo:id)'],
+    ['/static/(:slug)', '/static/(:id)'],
+  ])('recognizes equivalent native HEAD patterns despite parameter renaming %s', async (head, get) => {
+    const fixture = await generation([pluginRoute('head', 'renamed', head, 'HEAD'), pluginRoute('get', 'renamed', get)])
+    onTestFinished(fixture.cleanup)
+    const runtime = await createRuntime({ ...fixture.options, plugins: [{ name: 'renamed', plugin: async app => {
+      app.head(head, async () => 'head')
+      app.get(get, async () => 'get')
+    } }] })
+    onTestFinished(() => runtime.close())
+  })
   it('keeps native regex GET HEAD aliases separate from a generic explicit HEAD', async ({ onTestFinished }) => {
     const fixture = await generation([
       pluginRoute('numeric', 'heads', '/users/:id(\\d+)'),

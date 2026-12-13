@@ -5,9 +5,30 @@ export interface NodeRouteConstraints {
   version?: string
 }
 
-/** Parameter spelling is irrelevant only for the checked simple route subset. */
+/** Ignore parameter spelling while retaining regex, optional and separator syntax. */
 export function nodeRouteStructure(path: string): string {
-  return nodeRouteEnvelope(path).complex ? path : path.replace(/\/:([^/]+)/g, '/:')
+  let result = '', depth = 0, characterClass = false
+  for (let index = 0; index < path.length; index++) {
+    const char = path[index]!
+    if (depth > 0) {
+      result += char
+      if (char === '\\') { result += path[++index] ?? ''; continue }
+      if (char === '[') characterClass = true
+      else if (char === ']') characterClass = false
+      else if (!characterClass && char === '(') depth++
+      else if (!characterClass && char === ')') depth--
+      continue
+    }
+    if (char === ':' && path[index + 1] === ':') { result += '::'; index++; continue }
+    if (char === ':') {
+      result += ':'
+      while (index + 1 < path.length && !'(-./?'.includes(path[index + 1]!)) index++
+      if (path[index + 1] === '(') { result += '('; index++; depth = 1 }
+      continue
+    }
+    result += char
+  }
+  return result
 }
 
 /** A portable snapshot of Fastify's built-in constraints, with no executable values. */
