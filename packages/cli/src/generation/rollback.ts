@@ -17,6 +17,7 @@ export async function rollbackGeneration({ options, generationId, supervisor, wr
   const target = await loadGeneration(options.buildRoot, generationId)
   const nodeOnly = current.manifest.gatewayArtifactId === target.manifest.gatewayArtifactId
     && current.manifest.goRegistryId === target.manifest.goRegistryId
+    && current.ingressArtifactId === target.ingressArtifactId
   if (nodeOnly) {
     return reloadNodeGeneration({ options, current, next: target, supervisor, writePointer })
   }

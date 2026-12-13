@@ -1,6 +1,32 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-13。当前为 0.1.0-preview.0 开发预览阶段。远端三平台以相应提交 checks 为准，下方测试数量是各轮次的历史快照。npm 发布尚未执行。
+更新日期：2026-12-13。当前为 0.2.0-preview.0 开发预览阶段。远端三平台以相应提交 checks 为准，下方测试数量是各轮次的历史快照。npm 发布尚未执行。
+
+## 0.2.0-preview.0：cgo 与 Go 持续服务更新（2026-12-13）
+
+从 preview.1 提交 261a2cc 独立开发。用户确认 Bridge 流式调用另立里程碑，本版聚焦原生 cgo、稳定 Go 入口和应用代次切换。[设计](superpowers/specs/2026-12-13-preview2-runtime-design.md)、[计划](superpowers/plans/2026-12-13-preview2.md)、[cgo 边界](cgo.md)、[运行代次](runtime.md)。
+
+十包保留原名并统一 0.2.0-preview.0。入口二进制与 artifact ID 保存在代次元数据，Core generation identity 覆盖入口；运行期 Manifest 继续分离 Go/Node artifact 与编译注册表。私有 Go Gateway 验证入口凭证后恢复真实来源，Node-only 保持两个 Go PID。Go 更新先启动健康候选再切流，旧请求/流固定旧代，排空后关闭旧 Go/Node。
+
+真实回归先复现 Go 更新使旧请求失败、Go-only 排空吞掉同期 Node 编辑、入口切换确认丢失后先停候选导致 502；修复后定向验证普通请求、Node-only、候选失败、指针恢复、回滚与入口 PID。入口另外验证非法目标/身份拒绝、尾随 readiness 数据拒绝、来源头防伪、编码 URL、SSE 与 WebSocket 固定原后端。
+
+cgo 使用原生环境与 C 编译器预检，路由映射保留 native 文件，native 源码与 flags 进入构建身份。已使用校验 SHA-256 的 llvm-mingw 20261202 在 Windows 实跑 C helper；最终原生专项结果见下方，不把本机结果当成远端三平台验收。
+
+独立规格/质量审查发现两项缺口，均先复现再修复：普通可导入 cgo package 的嵌套 .inc 既未进入框架身份，也可能命中 Go 缓存；现递归散列本地 native 资源，并仅在构建子进程追加私有摘要 CPP 宏。入口恢复未确认时清理候选会关闭可能仍在服务的目标；现留存候选，恢复循环确认切回后再按 Go→Node 清理，并覆盖当前 Go/入口崩溃与有界停止。native 29 项及恢复 21 项定向检查通过。后续真实连续 Node 编辑回归另复现 A→B 排空中写 C 却停在 B，冻结候选输入确认后，新用例及 application/inputs/reuse 27 项通过。
+
+验收中发现 CLI 真实构建测试的并发预算不足：首轮 catch-all 初次 dev 启动等待 35 秒超时，孤立复测 20.73 秒通过；限制四个文件 worker 后，Go 注册路由更新仍超过原有 30 秒通知预算。通过临时记录实际 Go 子进程，复现该失败，并确认 v2 输入相关的发现、构建及发布后复核跨度至少 30.53 秒，命令均正常退出；同一路由测试单独执行两项均通过。CLI 测试改为单文件 worker，避免多个测试同时驱动完整 Go/ReScript 构建；保留全部平台、用例、原有超时与断言。该记录说明测试调度边界，不将超时归为已证实的生产更新故障；最终 CLI 整包 27 文件、170 通过、1 条件跳过。
+
+最终冻结运行时代码，在 Windows x64、Node 24.13.0、Go 1.26.3 串行执行 pnpm check:structure（235 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（89 文件、791 通过、6 条件跳过）、pnpm verify:packages、pnpm verify:install 和 git diff --check，全部退出 0。随后使用 POLYROUTE_CGO_TEST=1、CGO_ENABLED=1 与已核验的 Clang 工具链执行 cgo.test.ts，7 项全部通过，补跑常规流程跳过的 5 项原生用例；余下 1 项为未启用的网络条件用例。完整输出保存在本工作区 .codex/preview2-verified/。
+
+十包真实 tarball 在仓库外安装后，CLI init/build/dev、三语言/自由命名/catch-all 路由、原生 Go 注册、私有 Bridge、Node-only 静态资源更新和 rollback 均通过。保留 261a2cc 及独立第一阶段分支，本版单独本地提交；本轮未推送、未发布 npm，也未执行新分支的远端 CI。Linux/macOS 的运行与 native cgo 验收仍待对应平台，不以本机结果代替。
+
+## 0.1.0-preview.1 与后续版本划分（2026-12-13）
+
+从 main 2c86fa3 建立独立工作区，完成 [43 项能力盘点](superpowers/specs/2026-12-13-release-milestones-design.md)。0.1.0-preview.1 保持现有架构，补 Gateway 有界关闭、十包一致版本和安装验证。0.2.0-preview.0 先完成 cgo、稳定公网入口与 Go 代次切换；用户已确认 Bridge 流式调用另立里程碑。
+
+Gateway 停止改为认证控制操作：停止公开接入、给普通请求最多约 1 秒排空，再关闭剩余 HTTP/升级连接；Supervisor 保留 3 秒强制退出。普通请求排空完成前保留 Node 后端。新回归先复现旧控制路径 404 和 CLI 关闭导致 Go/Node 请求 ECONNRESET，再完成修复；直接/候选 Gateway 两种路径与真实 CLI 生命周期测试通过。完整验证结果如下。
+
+本轮 Windows x64、Node 24.13.0、Go 1.26.3 完整串行验证：pnpm check:structure（226 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（82 文件、780 通过、1 条件网络跳过）、pnpm verify:packages、pnpm verify:install、git diff --check 均退出 0。仓库外真实十包安装验证三语言、自由命名与 catch-all、原生注册、私有 Bridge、Node-only 资源更新和 rollback，并核对十包版本及内部依赖均为 preview.1。源码/规格进行了内联自查；本轮没有可用的独立审查分派工具，不声称获得独立代码评审。该分支未运行远端 CI、未发布 npm。
 
 ## 自由命名文件路由（2026-12-13）
 
@@ -78,7 +104,7 @@ CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完�
 | 十个 workspace 包 | 保留原定包名、公开入口与分层依赖 | 本地构建、类型检查与包文件清单检查 |
 | Core 与路由发现 | 路径规范化、稳定 Route ID、冲突拒绝、Descriptor / Manifest 分离 | 单元测试及跨语言路由一致性测试 |
 | TypeScript / ReScript | 项目本地编译器、实际输出映射、ReScript 唯一模块名方案 | 编译适配器与记录的 PoC 回归 |
-| Go Gateway | 唯一公网入口，只匹配并执行 Go routes；未命中交 Fastify；Node 404 不回退；Node miss 使用每请求 challenge | Go 构建、Fastify fallback、PathValue、Allow 合并、伪造 miss marker 拒绝回归 |
+| Go 入口与应用 Gateway | 稳定入口转发到私有应用 Gateway；Gateway 匹配并执行 Go routes，未命中交 Fastify；Node 404 不回退；Node miss 使用每请求 challenge | 真实公开端口切流、旧请求排空、来源认证、Go 构建、Fastify fallback、PathValue、Allow 合并、伪造 miss marker 拒绝回归 |
 | Go Gateway 方法处理 | 无显式 Go/Node OPTIONS handler 且路径有可用 methods 时合成 204 和合并 Allow；显式 handler 优先，无路由仍 404 | Gateway 公网集成覆盖 Go-only、混合、Node-only、显式 OPTIONS、伪造 miss marker 与无路由 |
 | Go Gateway middleware | 标准 net/http 链统一处理 Go/Fastify；认证、headers/cookies、短路、redirect、path/method rewrite；探针独立 | 真实 Go/Fastify HTTP、顺序与 unwind、流式接口/FlushError、超限未结束 chunked body、deadline/取消、危险 rewrite、vendor/workspace、更新失败和 rollback |
 | Node Runtime | Fastify 原生选 Node/application/plugin routes；可嵌入 app.register(polyroute)，支持原生 scope、hooks、decorators、CJS/ESM | Node/plugin tests、真实 Autoload _id 与 Static fixture、Host Fastify 挂载测试 |
@@ -87,7 +113,7 @@ CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完�
 | 更新与回滚事务 | 当前／上一代单文件原子提交；失败 Go 切换精确恢复指针；发布通知与实际进程状态一致 | 指针故障注入、代次事务与运行通知回归 |
 | 构建管线加固 | routesDir 范围扫描、ReScript 实际编译范围检查、独立 Go staging、CommonJS 依赖、Gateway limits | scanner/compiler 回归、并行 Go 编译与失败恢复、Go/Node body/deadline HTTP 测试 |
 | 初始化与安装 | init 生成本地编译器依赖和 CLI scripts；真实十包 tarball 可独立安装 | 仓库外 npm install、公开 API、init/build/start 和三语言 HTTP |
-| 目录规范 | 源码与测试按功能归类；代码文件名使用功能目录而非连字符 | pnpm check:structure，当前检查 113 个代码文件 |
+| 目录规范 | 源码与测试按功能归类；代码文件名使用功能目录而非连字符 | pnpm check:structure，实际文件数见对应轮次验收记录 |
 | CI 配置 | push / pull_request / workflow_dispatch；Windows、Linux、macOS 三平台 | 远端结果以 GitHub Actions 实际运行记录为准 |
 
 ## Go Gateway middleware
@@ -109,7 +135,9 @@ CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完�
 - pnpm verify:packages：检查十包名称、入口、类型声明、CLI shebang、Go 模板、ReScript bindings 和排除文件。
 - pnpm verify:install：十包真实 pnpm pack、仓库外 npm install、workspace 引用转换、公开入口、本地编译器和 init/build/start 三语言 HTTP；通过。不执行 npm publish。
 
-## GitHub CI 实际状态
+## GitHub CI 历史核查记录
+
+本节保留此前提交的核查记录，不代表 0.2.0-preview.0 分支结果。本轮盘点使用的 main 基线 run 49082038750 已通过三平台；本轮两个开发分支均未执行新的远端 CI，实际验收平台见各自版本记录。
 
 构建管线加固与 Fastify 原生插件集成已通过 [PR #3](https://github.com/NexusMC-CN/polyroute/pull/3) 于 2026-12-11 19:20（Asia/Shanghai）合入 main，合并提交为 fc4c098。2026-12-12 拉取 origin/main 后确认，[PR #4](https://github.com/NexusMC-CN/polyroute/pull/4) 的自动 OPTIONS、Node router-miss challenge 与 Go Gateway middleware 已进入 main，合并提交为 36a7a63。
 
@@ -135,4 +163,4 @@ CLI 插件可以省略 routes，候选私有进程采集原生路由，Core 完�
 | 发布前 | npm 发布流程 | 真实 tarball 安装已通过；许可证、公开发布元数据、版本与发布顺序、registry 权限仍需正式发布决策 |
 | 验收 | 三平台 CI | 等待实际运行结果，并修复平台差异；本地 Windows 通过不能替代 Linux / macOS 证据 |
 
-Go 源码路由目录不支持 catch-all、optional 或 regex；Fastify 插件可声明原生 wildcard。cgo、WebSocket、Go 无停机更新和跨运行时插件依赖仍不在预览范围。
+当前 Go 文件路由支持末尾命名 catch-all，optional 和 regex 仍不支持；Fastify 插件可声明原生 wildcard。公开 SSE/WebSocket、原生 cgo 与正常 Go 更新的持续服务边界分别见 [streaming](streaming.md)、[cgo](cgo.md) 和 [runtime](runtime.md)。Bridge 流式调用另立里程碑；长连接状态迁移、数据库回滚和任意跨运行时插件依赖不作框架保证。

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { lstat, readFile, realpath } from 'node:fs/promises'
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isGoImportPath } from '../package/map.js'
 import { resolveGatewayLimits, type GatewayLimits } from './limits.js'
@@ -35,6 +35,10 @@ interface GoPackage {
   GoFiles?: string[]
   IgnoredGoFiles?: string[]
   CgoFiles?: string[]
+  CFiles?: string[]
+  CXXFiles?: string[]
+  MFiles?: string[]
+  FFiles?: string[]
   SFiles?: string[]
   SysoFiles?: string[]
   HFiles?: string[]
@@ -69,6 +73,22 @@ async function rejectSymlinks(projectRoot: string, path: string) {
   }
 }
 
+/** Native includes may use arbitrary extensions or nested directories that
+ * go list omits. Keep every regular package resource in the native identity. */
+async function nativePackageFiles(directory: string, prefix = ''): Promise<string[]> {
+  const files: string[] = []
+  const entries = await readdir(join(directory, prefix), { withFileTypes: true })
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const file = prefix ? prefix + '/' + entry.name : entry.name
+    if (entry.isSymbolicLink()) throw new Error('Go native dependency contains a symlink: ' + join(directory, file))
+    if (entry.isDirectory()) {
+      if (!['.git', '.polyroute', 'polyroute_generated', 'node_modules'].includes(entry.name)) files.push(...await nativePackageFiles(directory, file))
+    } else if (entry.isFile() && !entry.name.endsWith('_test.go')) files.push(file)
+    else if (!entry.isFile()) throw new Error('Unsupported Go native dependency entry: ' + join(directory, file))
+  }
+  return files
+}
+
 /** Resolve the actual Go build closure before creating staging directories. */
 export async function inspectGatewayMiddleware(projectRoot: string, hostModule: string, middleware: readonly GatewayMiddleware[], goFlags?: string, buildContext?: GoBuildContext) {
   if (middleware.length === 0) return { root: hostModule, digest: '' }
@@ -101,15 +121,21 @@ export async function inspectGatewayMiddleware(projectRoot: string, hostModule: 
     { timeout: 100_000, maxBuffer: 32 * 1024 * 1024 })
   const packages = parsePackages(listed.stdout).filter(entry => !entry.Standard).sort((a, b) => a.ImportPath.localeCompare(b.ImportPath))
   const hash = createHash('sha256').update(JSON.stringify(middleware))
+  const nativeHash = createHash('sha256')
+  let hasNativeResources = false
   const metadata = new Map<string, string>()
   for (const pkg of packages) {
-    if (pkg.CgoFiles?.length) throw new Error('Preview does not support cgo middleware: ' + pkg.ImportPath)
     await rejectSymlinks(root, pkg.Dir)
-    const files = [...new Set([...pkg.GoFiles ?? [], ...pkg.IgnoredGoFiles ?? [], ...pkg.SFiles ?? [], ...pkg.SysoFiles ?? [], ...pkg.HFiles ?? [], ...pkg.EmbedFiles ?? []])].sort()
+    const nativeFiles = pkg.CgoFiles?.length ? await nativePackageFiles(pkg.Dir) : []
+    const nativeSet = new Set(nativeFiles)
+    if (nativeFiles.length) hasNativeResources = true
+    const files = [...new Set([...pkg.GoFiles ?? [], ...pkg.CgoFiles ?? [], ...pkg.IgnoredGoFiles ?? [], ...pkg.CFiles ?? [], ...pkg.CXXFiles ?? [], ...pkg.MFiles ?? [], ...pkg.FFiles ?? [], ...pkg.SFiles ?? [], ...pkg.SysoFiles ?? [], ...pkg.HFiles ?? [], ...pkg.EmbedFiles ?? [], ...nativeFiles])].sort()
     for (const file of files) {
       const path = join(pkg.Dir, file)
       await rejectSymlinks(root, path)
-      hash.update(JSON.stringify([pkg.ImportPath, file, createHash('sha256').update(await readFile(path)).digest('hex')]))
+      const input = JSON.stringify([pkg.ImportPath, file, createHash('sha256').update(await readFile(path)).digest('hex')])
+      hash.update(input)
+      if (nativeSet.has(file)) nativeHash.update(input)
     }
     for (const mod of [pkg.Module, pkg.Module?.Replace]) {
       if (mod?.GoMod) metadata.set(mod.GoMod, mod.Path + ':' + (mod.Version ?? 'local'))
@@ -125,5 +151,8 @@ export async function inspectGatewayMiddleware(projectRoot: string, hostModule: 
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
   }
+  // The same context is used by registrar discovery and Gateway compilation.
+  // Its private native key never changes the caller's environment or sources.
+  context.nativeResourceDigest = hasNativeResources ? nativeHash.digest('hex') : undefined
   return { root: gatewayRoot, digest: hash.digest('hex') }
 }

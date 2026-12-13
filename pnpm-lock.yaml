@@ -54,7 +54,7 @@ importers:
         specifier: 7.29.18
         version: 7.29.18
       '@nexusmc/polyroute-core':
-        specifier: workspace:0.1.0-preview.0
+        specifier: workspace:0.2.0-preview.0
         version: link:../core
 
   packages/cli:

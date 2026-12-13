@@ -1,6 +1,6 @@
 {
   "name": "@nexusmc/polyroute-cli",
-  "version": "0.1.0-preview.0",
+  "version": "0.2.0-preview.0",
   "type": "module",
   "files": [
     "dist"
@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "test": "tsc -b && vitest run --config ../../vitest.config.ts",
+    "test": "tsc -b && vitest run --config ../../vitest.config.ts --maxWorkers=1",
     "typecheck": "tsc -b --pretty false"
   },
   "bin": {

@@ -22,6 +22,7 @@ for (const candidate of npmCandidates) {
 }
 assert(npmCli, 'Cannot find npm CLI next to Node.js')
 const packageDirectories = ['polyroute', 'core', 'cli', 'node', 'typescript', 'rescript', 'go', 'autoload', 'plugin', 'shared']
+const releaseVersion = JSON.parse(await readFile(join(repository, 'packages/polyroute/package.json'), 'utf8')).version
 const scratch = await mkdtemp(join(tmpdir(), 'polyroute-installed-'))
 const tarballs = join(scratch, 'tarballs')
 const project = join(scratch, 'application')
@@ -43,7 +44,11 @@ try {
   for (const directory of packageDirectories) {
     const name = directory === 'polyroute' ? 'polyroute' : 'polyroute-' + directory
     const manifest = JSON.parse(await readFile(join(project, 'node_modules/@nexusmc', name, 'package.json'), 'utf8'))
-    for (const version of Object.values(manifest.dependencies ?? {})) assert(!version.startsWith('workspace:'))
+    assert.equal(manifest.version, releaseVersion, name + ': installed release version mismatch')
+    for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
+      assert(!version.startsWith('workspace:'))
+      if (dependency.startsWith('@nexusmc/polyroute')) assert.equal(version, releaseVersion, name + ': internal dependency version mismatch')
+    }
   }
   await exec(process.execPath, ['--input-type=module', '-e', 'import { defineConfig, polyroute, createGoBridgeClient, GoBridgeError } from "@nexusmc/polyroute"; if ([defineConfig, polyroute, createGoBridgeClient, GoBridgeError].some(value=>typeof value!=="function")) throw new Error("Missing public API")'], { ...options, cwd: project })
   for (const path of ['internal/pricing', 'src/routes/tsquote', 'src/routes/resquote', 'src/routes/files/[...path]', 'public']) await mkdir(join(project, path), { recursive: true })

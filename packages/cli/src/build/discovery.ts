@@ -49,7 +49,7 @@ export async function discoverGeneration(
   const routes = materializeNodeRouteCatalog(namespace, input.manifest.routes, catalog)
   const nodeArtifactId = deriveDiscoveredNodeArtifactId(input.manifest.nodeArtifactId, catalog)
   const generation = { gatewayArtifactId: input.manifest.gatewayArtifactId, goRegistryId: input.manifest.goRegistryId, nodeArtifactId, routes }
-  const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId(generation), ...generation })
+  const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId({ ...generation, ingressArtifactId: candidate.ingressArtifactId }), ...generation })
   const catalogPath = join(scratch, 'catalog.json')
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n', { flag: 'wx' })
   return { ...candidate, manifest, files: [

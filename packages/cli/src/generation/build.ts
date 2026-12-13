@@ -28,6 +28,8 @@ export interface NodeBuildInputs {
 }
 
 export interface GenerationCandidate extends NodeBuildInputs {
+  ingressExecutablePath?: string
+  ingressArtifactId?: string
   directories?: readonly string[]
   manifest: unknown
   files: readonly GenerationFile[]
@@ -35,6 +37,8 @@ export interface GenerationCandidate extends NodeBuildInputs {
 }
 
 export interface StagedGeneration extends NodeBuildInputs {
+  ingressExecutablePath?: string
+  ingressArtifactId?: string
   manifest: RouteManifest
   directory: string
   manifestPath: string
@@ -42,6 +46,8 @@ export interface StagedGeneration extends NodeBuildInputs {
 }
 
 interface GenerationMetadata extends NodeBuildInputs {
+  ingressExecutablePath?: string
+  ingressArtifactId?: string
   directories?: string[]
   gatewayExecutablePath?: string
   files: string[]
@@ -80,6 +86,8 @@ export interface GenerationSupervisor {
   readGatewayReadiness(gateway: ManagedGatewayProcess): Promise<GatewayIdentity>
   setActiveNode(node: ManagedNodeRuntime): void | Promise<void>
   setActiveGateway(gateway: ManagedGatewayProcess): void | Promise<void>
+  restoreGatewayRoute?(gateway: ManagedGatewayProcess): Promise<void>
+  retainGatewayCandidate?(node: ManagedNodeRuntime): void | Promise<void>
   /** Return an undo action when the custom pointer contains additional history. */
   writePointer?(pointerPath: string, generationId: string): Promise<void | (() => Promise<void>)>
   onDiagnostic?(message: string): void
@@ -145,6 +153,11 @@ async function verifyGenerationFiles(directory: string, metadata: GenerationMeta
   if (metadata.gatewayExecutablePath && !metadata.files.includes(metadata.gatewayExecutablePath)) {
     throw new Error('Gateway executable is missing from generation artifacts')
   }
+  if (Boolean(metadata.ingressExecutablePath) !== Boolean(metadata.ingressArtifactId)
+    || metadata.ingressArtifactId !== undefined && !/^[a-f0-9]{64}$/.test(metadata.ingressArtifactId)
+    || metadata.ingressExecutablePath && !metadata.files.includes(metadata.ingressExecutablePath)) {
+    throw new Error('Ingress identity or executable is missing from generation artifacts')
+  }
 }
 
 export async function loadGeneration(buildRoot: string, generationId: string): Promise<StagedGeneration> {
@@ -158,6 +171,7 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
     throw new Error('Generation metadata is invalid')
   }
   if (metadata.gatewayExecutablePath !== undefined) normalizeDestination(metadata.gatewayExecutablePath)
+  if (metadata.ingressExecutablePath !== undefined) normalizeDestination(metadata.ingressExecutablePath)
   const inputs = nodeBuildInputs(metadata)
   await verifyGenerationFiles(directory, metadata)
   for (const route of manifest.routes) {
@@ -171,6 +185,7 @@ export async function loadGeneration(buildRoot: string, generationId: string): P
     directory,
     manifestPath,
     ...(metadata.gatewayExecutablePath ? { gatewayExecutablePath: resolveGenerationPath(directory, metadata.gatewayExecutablePath) } : {}),
+    ...(metadata.ingressExecutablePath ? { ingressExecutablePath: resolveGenerationPath(directory, metadata.ingressExecutablePath), ingressArtifactId: metadata.ingressArtifactId } : {}),
   }
 }
 
@@ -197,6 +212,11 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
   const gatewayExecutablePath = candidate.gatewayExecutablePath === undefined
     ? undefined
     : normalizeDestination(candidate.gatewayExecutablePath)
+  const ingressExecutablePath = candidate.ingressExecutablePath === undefined ? undefined : normalizeDestination(candidate.ingressExecutablePath)
+  if ((candidate.ingressExecutablePath === undefined) !== (candidate.ingressArtifactId === undefined)
+    || candidate.ingressArtifactId !== undefined && !/^[a-f0-9]{64}$/.test(candidate.ingressArtifactId)) {
+    throw new Error('Ingress executable and artifact identity must be provided together')
+  }
 
   await mkdir(buildRoot, { recursive: true })
   const existing = await stat(directory).catch((error: NodeJS.ErrnoException) => {
@@ -206,6 +226,10 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
   if (existing) {
     const staged = await loadGeneration(buildRoot, manifest.generationId)
     if (!isDeepStrictEqual(staged.manifest, manifest)) throw new Error('Generation ID is already bound to a different Manifest')
+    if (staged.ingressArtifactId !== candidate.ingressArtifactId
+      || staged.ingressExecutablePath !== (ingressExecutablePath ? resolveGenerationPath(directory, ingressExecutablePath) : undefined)) {
+      throw new Error('Generation ID is already bound to different ingress artifacts')
+    }
     // Old immutable generations may predate provenance metadata. Keep them
     // immutable while retaining the fresh compiler's records for this watcher.
     return { ...staged, ...inputs }
@@ -241,6 +265,7 @@ async function stageGeneration(buildRoot: string, candidate: GenerationCandidate
       ...inputs,
       files,
       ...(gatewayExecutablePath ? { gatewayExecutablePath } : {}),
+      ...(ingressExecutablePath ? { ingressExecutablePath, ingressArtifactId: candidate.ingressArtifactId } : {}),
     }
     await writeFile(join(temporaryDirectory, manifestFilename), JSON.stringify(manifest) + '\n', { flag: 'wx' })
     await writeFile(join(temporaryDirectory, metadataFilename), JSON.stringify(metadata) + '\n', { flag: 'wx' })
@@ -282,6 +307,7 @@ export function createGenerationManager(options: GenerationManagerOptions) {
           directories: candidate.directories,
           generatedNodeFiles: candidate.generatedNodeFiles,
           nodeInputFiles: candidate.nodeInputFiles,
+          ingressExecutablePath: candidate.ingressExecutablePath, ingressArtifactId: candidate.ingressArtifactId,
           manifest,
           files: [...candidate.files.filter((file) => file.destinationPath !== destinationPath), { sourcePath, destinationPath }],
           gatewayExecutablePath: destinationPath,

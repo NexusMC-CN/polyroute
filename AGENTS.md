@@ -3,7 +3,7 @@
 ## Product Scope
 
 - The preview supports TypeScript, ReScript, and Go routes in one application.
-- Go handlers are compiled into the Go Gateway process. A Go change rebuilds and briefly restarts that Gateway.
+- In 0.2.0-preview.0, a framework-only stable Go ingress owns the public listener. Go handlers are compiled into a private application Gateway process. Healthy Go replacements switch ingress targets before retiring the old application process.
 - TypeScript and ReScript share one Fastify Node Runtime child process.
 - Preserve the ten package names in `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md` exactly.
 
@@ -13,12 +13,14 @@
 - `@nexusmc/polyroute-core` owns route descriptor and runtime Manifest schemas, path normalization, route identity, and conflict rules.
 - Build-time `RouteBuildDescriptor` and runtime `RouteManifest` are separate contracts.
 - Runtime manifests identify `generationId`, `gatewayArtifactId`, `nodeArtifactId`, and `goRegistryId`. A Go route resolves through its compile-time `handlerKey`; a runtime manifest never loads a Go package artifact dynamically.
-- Node-only updates may replace the Node Runtime and reload a compatible Manifest, but must not rebuild/restart Go Gateway.
-- Go source changes rebuild the Gateway and allow a brief public-port interruption. Keep the prior executable, Node child, and immutable generation available until health checks succeed.
+- Node-only updates may replace the Node Runtime and reload a compatible Manifest, but must not rebuild/restart the application Go Gateway or stable ingress.
+- Go source changes prepare a private candidate while the old application Gateway/Node continue serving. Switch the stable ingress only after readiness/identity checks; restore the old target before cleaning up a candidate whose switch acknowledgement was lost. Keep prior immutable artifacts available for rollback. Legacy preview.1 generations and ingress-binary upgrades do not have the same continuous-listener guarantee.
 - Go generated package paths must be valid paths inside the owning Go module. Never put `.polyroute` in a Go Import Path or concatenate a user Route ID into a path; derive a validated `goPackageKey`.
 - Do not rewrite a user's `go.mod` or `go.work`. Map a complete route package, preserve build constraints and embed resources, and check `internal` visibility before publishing a generation.
 - ReScript duplicate `route.res`, imports, relative resources, project configuration, cache reuse, and source diagnostics remain a verification gate. Enforce only behavior demonstrated by the recorded PoC.
-- Go Gateway is the unique public ingress and matches only Go routes. Unmatched requests are sent to the Node Runtime, where Fastify selects Node, application, and frozen discovered plugin routes. Node requests do not carry a Gateway-selected Route ID or params.
+- The application Go Gateway matches only Go routes. Unmatched requests are sent to the Node Runtime, where Fastify selects Node, application, and frozen discovered plugin routes. Node requests do not carry a Gateway-selected Route ID or params.
+- For CLI-managed 0.2.0-preview.0 generations, the framework ingress transparently forwards to that application Gateway; it does not select application routes. Authenticate the private Runtime boundary before restoring trusted client-address metadata, and strip public attempts to supply private metadata. Keep ingress, application control, Node proxy, and Bridge credentials distinct.
+- The independent ingress executable and artifact ID live in generation metadata, and its identity participates in Core generation identity. Do not dynamically load application Go packages into the stable process. Honor native cgo/toolchain configuration and fingerprint native package sources and flags; do not modify third-party packages or application module files.
 - Cross-Runtime route overlap must have an unambiguous owner; a more-specific Node route cannot be shadowed by a Go route. A Node wildcard fallback may coexist with more-specific Go routes. Node 404/handler failures never fall back to Go.
 - CLI control reload uses a loopback-only control listener and a random token distinct from the Node proxy token.
 - Reject route collisions at build time. Static segments precede single-segment params; Fastify wildcard plugin routes are delegated to Fastify. Autoload-style dynamic directories use _name and map to :name; legacy [name] folders remain accepted.

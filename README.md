@@ -2,16 +2,19 @@
 
 面向 TypeScript、ReScript 和 Go 的原生 API 路由框架。文件路由与代码注册可以在同一应用中混用，共用一份运行期 Manifest 和一个公开 HTTP 入口。
 
-> 当前版本：`0.1.0-preview.0`，处于开发预览阶段，接口与构建约定仍可能调整。本文从源码开发开始，包含三语言路由、Go 原生注册、Fastify 插件和开发更新流程。具体平台、版本及验收证据见[验证与范围](#验证与范围)。
+> 当前版本：`0.2.0-preview.0`，处于开发预览阶段，接口与构建约定仍可能调整。本文从源码开发开始，包含三语言路由、Go 原生注册、Fastify 插件和开发更新流程。具体平台、版本及验收证据见[验证与范围](#验证与范围)。
+
+`0.1.0-preview.1` 完成运行时排空与版本收敛；`0.2.0-preview.0` 增加原生 [cgo 构建](docs/cgo.md)和[稳定入口下的 Go 更新](docs/runtime.md)。完整 [43 项能力盘点](docs/superpowers/specs/2026-12-13-release-milestones-design.md)保留原始基线；Bridge 流式调用另立里程碑。
 
 ## 工作方式
 
 ```text
 PolyRoute CLI / Supervisor
-  ├─ Go Gateway：唯一公开监听端口；只匹配 Go 路由
-  │    ├─ Go Handler：编译到 Gateway，在同一进程直接执行
-  │    └─ 未命中 Go 的请求经回环通道交给 Node
-  └─ Fastify Node Runtime：原生选择 TypeScript、ReScript 和 Fastify 插件路由
+  ├─ Stable Go Ingress：唯一公开监听端口，按健康候选切换目标
+  └─ 应用代次（更新时新旧可以同时存在）
+       ├─ 私有 Go Gateway：原生匹配并执行编译的 Go Handler
+       │    └─ 未命中 Go 的请求经回环通道交给 Node
+       └─ Fastify Node Runtime：原生选择 TypeScript、ReScript 和插件路由
 ```
 
 TypeScript、ReScript 和 Fastify 社区插件都在 Fastify 中运行，使用原生 request/reply、hooks、decorators 和 encapsulation；Go 使用原生 net/http。Gateway 只负责选择并执行 Go 路由，其余请求由 Fastify 自己匹配，Node 404 不会回退到 Go。
@@ -300,7 +303,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-路由目录视作完整 Go package。生成器保留同目录 helper、构建标签、平台文件后缀和 embed 资源，并检查 `internal` 导入范围。`[id]` 不会进入 Go import path；生成源码位于所属 module 的合法 `polyroute_generated/` 后代。框架不改写用户的 `go.mod` / `go.work`，首版拒绝 cgo。
+路由目录视作完整 Go package。生成器保留同目录 helper、构建标签、平台文件后缀、C/头文件和 embed 资源，并检查 `internal` 导入范围。`[id]` 不会进入 Go import path；生成源码位于所属 module 的合法 `polyroute_generated/` 后代。框架不改写用户的 `go.mod` / `go.work`；cgo 使用 Go 原生环境和编译器，详见 [cgo 边界](docs/cgo.md)。
 
 多级路径使用末尾的 `[...path]` 目录，例如 `src/routes/files/[...path]/route.go`：
 
@@ -414,7 +417,7 @@ ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 
 
 - 构建期 Descriptor 与运行期 Manifest 分开，Go 运行条目只通过编译进 Gateway 的 `handlerKey` 查找。
 - `generationId`、`nodeArtifactId`、`goRegistryId`、`gatewayArtifactId` 分别追踪整个代次、Node 产物、Go 路由注册和完整 Gateway 构建。
-- Node-only 更新复用 Gateway；Go 变化会重建并短暂重启 Gateway，恢复同一公开地址。
+- Node-only 更新复用应用 Go Gateway 和稳定入口；Go 变化先启动新的私有应用代次，再切换入口的新请求并排空旧代。旧 preview.1 代次仍使用原有重启流程。
 - `.polyroute/builds/<generationId>/` 保存不可变构建，`.polyroute/current.json` 记录当前代次。不要提交运行令牌、指针或本机构建产物。
 - 内部监听仅使用回环地址，Node 代理、Gateway 控制和 Supervisor 控制使用不同的随机令牌。
 
@@ -467,7 +470,7 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 
 CI 在 push、pull_request 和手动触发时执行目录规范、构建、类型、测试、包内容与独立安装检查。当前边界包括：
 
-- Go 文件路由支持末尾命名 catch-all；可选段、可选 catch-all 和正则路径不在范围内。Fastify 插件可声明原生 wildcard；Go 代码注册仍不支持 wildcard。cgo 和无停机 Go 更新不在预览范围。
+- Go 文件路由支持末尾命名 catch-all；可选段、可选 catch-all 和正则路径不在范围内。Fastify 插件可声明原生 wildcard；Go 代码注册仍不支持 wildcard。cgo 和持续服务更新的范围与实际验收分别见 [cgo](docs/cgo.md)及[运行代次](docs/runtime.md)；不承诺入口进程升级/崩溃不间断或长连接迁移。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
 - Go 指纹扫描采用轻量 import / embed 分析，复杂导入与少见 glob 边界仍需继续验证。
 

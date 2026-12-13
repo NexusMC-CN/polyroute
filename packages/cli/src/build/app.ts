@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { toBuildDescriptors, type GoBuildPackage } from '@nexusmc/polyroute-autoload'
 import { deriveGenerationId, deriveNodeArtifactId, parseManifest, validateRouteSet, type RuntimeRoute } from '@nexusmc/polyroute-core'
-import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayGoRoute } from '@nexusmc/polyroute-go'
+import { buildGateway, buildIngress, identifyIngress, createGoHandlerKey, identifyGateway, type GatewayGoRoute } from '@nexusmc/polyroute-go'
 import { buildTypeScript } from '@nexusmc/polyroute-typescript'
 import { buildReScript } from '@nexusmc/polyroute-rescript'
 import { collectNodeArtifacts } from './artifact.js'
@@ -18,6 +18,7 @@ import { discoverGeneration, type DiscoverNode } from './discovery.js'
 import { catalogPath, readRegistrationCatalog, registrationCatalog, routingConfig, scanConfiguredRoutes } from './routing.js'
 
 const gatewayFilename = process.platform === 'win32' ? 'gateway.exe' : 'gateway'
+const ingressFilename = process.platform === 'win32' ? 'ingress.exe' : 'ingress'
 const lockfiles = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb']
 const execute = promisify(execFile)
 
@@ -135,7 +136,7 @@ export async function buildApp(
   reuseGateway?: StagedGeneration,
   mode: 'all' | 'node' | 'gateway' = 'all',
   discover?: DiscoverNode,
-): Promise<{ candidate: GenerationCandidate; reusedGateway: boolean }> {
+): Promise<{ candidate: GenerationCandidate; reusedGateway: boolean; inputFingerprints?: { node?: string; gateway: string } }> {
   const { namespace, routesDir, tsconfig, rescriptConfig } = config
   const discovered = await scanConfiguredRoutes(root, config)
   const registered = await registrationCatalog(root, config, scratch, reuseGateway)
@@ -260,8 +261,11 @@ export async function buildApp(
   // Gateway reuse assembles file/native routes in a different order. The same
   // generation identity must always persist exactly the same Manifest array.
   routes.sort((a, b) => a.id.localeCompare(b.id, 'en') || a.method.localeCompare(b.method, 'en'))
+  const ingressArtifactId = await identifyIngress()
+  const ingressExecutable = reuseGateway?.ingressArtifactId === ingressArtifactId && reuseGateway.ingressExecutablePath
+    ? reuseGateway.ingressExecutablePath : (await buildIngress(join(scratch, ingressFilename))).executablePath
   const generation = { gatewayArtifactId, goRegistryId, nodeArtifactId, routes }
-  const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId(generation), ...generation })
+  const manifest = parseManifest({ manifestVersion: 1, generationId: deriveGenerationId({ ...generation, ingressArtifactId }), ...generation })
   if (!gatewayExecutable) throw new Error('Gateway executable is missing')
   let directories = (artifacts.directories ?? []).map(path => projectSnapshotPrefix + path)
   let nodeFiles = artifacts.files.map(file => ({ ...file, destinationPath: projectSnapshotPrefix + file.destinationPath }))
@@ -271,9 +275,9 @@ export async function buildApp(
     nodeFiles = mergeGenerationFiles([...nodeFiles, ...pluginResources.files, { sourcePath: runtimePluginsPath, destinationPath: 'node/plugins.json' }])
   }
   if (reuseNode && reuseGateway) {
-    const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; directories?: string[]; gatewayExecutablePath?: string }
+    const generationFiles = JSON.parse(await readFile(join(reuseGateway.directory, '.polyroute-generation.json'), 'utf8')) as { files: string[]; directories?: string[]; gatewayExecutablePath?: string; ingressExecutablePath?: string }
     directories = generationFiles.directories ?? []
-    nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath && path !== catalogPath).map((destinationPath) => ({
+    nodeFiles = generationFiles.files.filter((path) => path !== generationFiles.gatewayExecutablePath && path !== generationFiles.ingressExecutablePath && path !== catalogPath).map((destinationPath) => ({
       sourcePath: join(reuseGateway.directory, ...destinationPath.split('/')),
       destinationPath,
     }))
@@ -281,10 +285,12 @@ export async function buildApp(
   const candidate: GenerationCandidate = {
     directories,
     generatedNodeFiles, nodeInputFiles, manifest,
-    files: [...nodeFiles, { sourcePath: join(scratch, catalogPath), destinationPath: catalogPath }, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }],
+    files: [...nodeFiles, { sourcePath: join(scratch, catalogPath), destinationPath: catalogPath }, { sourcePath: gatewayExecutable, destinationPath: gatewayFilename }, { sourcePath: ingressExecutable, destinationPath: ingressFilename }],
     gatewayExecutablePath: gatewayFilename,
+    ingressExecutablePath: ingressFilename, ingressArtifactId,
   }
   let completed = candidate
+  let builtNodeFingerprint: string | undefined
   if (config.plugins.length > 0 && !reuseNode) {
     const inputGeneration: StagedGeneration = {
       manifest, directory: scratch, manifestPath: join(scratch, 'manifest.json'), generatedNodeFiles, nodeInputFiles,
@@ -295,10 +301,17 @@ export async function buildApp(
     if (beforeDiscovery.node !== afterDiscovery.node || beforeDiscovery.gateway !== afterDiscovery.gateway) {
       throw new Error('Build inputs changed during route discovery')
     }
+    builtNodeFingerprint = afterDiscovery.node
+  } else if (mode !== 'gateway') {
+    // No discovery copy exists yet: staging verifies the collected SHA-256
+    // values, so any live edit after this read rejects this candidate.
+    const inputGeneration: StagedGeneration = { manifest, directory: scratch, manifestPath: join(scratch, 'manifest.json'), generatedNodeFiles, nodeInputFiles }
+    builtNodeFingerprint = (await buildInputFingerprints(root, config, inputGeneration, goToolchainVersion)).node
   }
   return {
     reusedGateway: reusable,
     candidate: completed,
+    inputFingerprints: { node: builtNodeFingerprint, gateway: JSON.stringify(identity) },
   }
 }
 
