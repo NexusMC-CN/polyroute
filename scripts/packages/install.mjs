@@ -46,7 +46,7 @@ try {
     for (const version of Object.values(manifest.dependencies ?? {})) assert(!version.startsWith('workspace:'))
   }
   await exec(process.execPath, ['--input-type=module', '-e', 'import { defineConfig, polyroute, createGoBridgeClient, GoBridgeError } from "@nexusmc/polyroute"; if ([defineConfig, polyroute, createGoBridgeClient, GoBridgeError].some(value=>typeof value!=="function")) throw new Error("Missing public API")'], { ...options, cwd: project })
-  for (const path of ['internal/pricing', 'src/routes/tsquote', 'src/routes/resquote', 'public']) await mkdir(join(project, path), { recursive: true })
+  for (const path of ['internal/pricing', 'src/routes/tsquote', 'src/routes/resquote', 'src/routes/files/[...path]', 'public']) await mkdir(join(project, path), { recursive: true })
   await writeFile(join(project, 'public/message.txt'), 'installed-resource-one')
   for (const name of ['PolyRoute.res', 'PolyRouteGo.res']) {
     await cp(join(project, 'node_modules/@nexusmc/polyroute-rescript/bindings', name), join(project, 'src', name))
@@ -58,11 +58,11 @@ try {
     'type Registrar interface { Handle(string,string,http.Handler) }',
     'func RegisterRoutes(r Registrar) { r.Handle("GET","/nativequote",http.HandlerFunc(QuoteHTTP)) }',
   ].join('\n'))
-  await writeFile(join(project, 'src/routes/tsquote/route.ts'), [
+  await writeFile(join(project, 'src/routes/tsquote/Quote.ts'), [
     'import type { Handler } from "@nexusmc/polyroute"',
     'export const GET: Handler = async (request) => { if (!request.server.polyrouteGo) throw new Error("Missing Go bridge"); return request.server.polyrouteGo.callJson("pricing.quote",{}) }',
   ].join('\n'))
-  await writeFile(join(project, 'src/routes/resquote/route_BridgeRoute.res'), [
+  await writeFile(join(project, 'src/routes/resquote/Bridge.res'), [
     '@val @scope("JSON") external parseJson: string => JSON.t = "parse"',
     'let get = async (request: PolyRoute.request<unit, unit, unit>, reply: PolyRoute.reply) => {',
     '  switch request->PolyRouteGo.server->PolyRouteGo.client {',
@@ -72,6 +72,10 @@ try {
     '    PolyRoute.send(reply, value)',
     '  }',
     '}',
+  ].join('\n'))
+  await writeFile(join(project, 'src/routes/files/[...path]/route.go'), [
+    'package files', 'import "net/http"',
+    'func GET(w http.ResponseWriter,r *http.Request) { _,_=w.Write([]byte(r.PathValue("path"))) }',
   ].join('\n'))
   await writeFile(join(project, 'plugin.mjs'), [
     'export default async function(app) {',
@@ -119,6 +123,8 @@ try {
   }
   assert.equal((await fetch(base + '/readyz', { signal: AbortSignal.timeout(5000) })).status, 200)
   console.log('Installed CLI init/build/dev served TypeScript, ReScript and Go through one public port.')
+  assert.equal(await (await fetch(base + '/files/a/b/c', { signal: AbortSignal.timeout(5000) })).text(), 'a/b/c')
+  console.log('Installed freely named TS/ReScript and named Go catch-all routes passed.')
   for (const path of ['/tsquote', '/resquote', '/pluginquote']) {
     const response = await fetch(base + path, { signal: AbortSignal.timeout(5000) })
     assert.equal(response.status, 200, path)

@@ -20,6 +20,11 @@ it('changes Gateway identity for Go inputs while retaining it for unrelated Node
     const sourcePath = 'src/routes/users/[id]/route.go'
     const routes = [{ id, sourcePath, path: '/users/:id', method: 'GET', handlerKey: createGoHandlerKey(id, 'GET'), handlerExport: 'GET' }]
     const first = await identifyGateway(root, routes)
+    const wildcardRoute = { ...routes[0]!, path: '/users/*', catchAllParam: 'path' }
+    const wildcard = await identifyGateway(root, [wildcardRoute])
+    const renamed = await identifyGateway(root, [{ ...wildcardRoute, catchAllParam: 'rest' }])
+    expect(renamed.goRegistryId).not.toBe(wildcard.goRegistryId)
+    expect(renamed.gatewayArtifactId).not.toBe(wildcard.gatewayArtifactId)
     expect(await identifyGateway(root, routes, { gateway: { maxRequestBodyBytes: 1048576, requestTimeoutMs: 30000 } })).toEqual(first)
     const limited = await identifyGateway(root, routes, { gateway: { maxRequestBodyBytes: 32, requestTimeoutMs: 200 } })
     expect(limited.gatewayArtifactId).not.toBe(first.gatewayArtifactId)

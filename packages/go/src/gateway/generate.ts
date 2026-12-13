@@ -19,6 +19,7 @@ export interface GatewayGoRoute {
   method: string
   handlerKey: string
   handlerExport: string
+  catchAllParam?: string
 }
 
 export interface GatewayIdentity {
@@ -31,7 +32,7 @@ export interface GatewayManifest {
   gatewayArtifactId: string
   goRegistryId: string
   nodeArtifactId: string
-  routes: Array<{ id: string; path: string; method: string; runtime: 'go' | 'node'; handlerKey?: string }>
+  routes: Array<{ id: string; path: string; method: string; runtime: 'go' | 'node'; handlerKey?: string; catchAllParam?: string }>
 }
 
 export interface BuildGatewayOptions {
@@ -92,7 +93,7 @@ export async function identifyGateway(projectRoot: string, routes: readonly Gate
     registrationSource(identityOptions.registrations ?? [], identityOptions.registeredRoutes ?? []),
   ])
   const fingerprints = await getGoRoutePackageFingerprints(projectRoot, routes.map((route) => ({ routeId: route.id, sourcePath: route.sourcePath })))
-  const registrySource = routes.map((route) => JSON.stringify([route.handlerKey, route.id, route.method, route.path, route.handlerExport])).sort().join('\n')
+  const registrySource = routes.map((route) => JSON.stringify([route.handlerKey, route.id, route.method, route.path, route.handlerExport, route.catchAllParam ?? ''])).sort().join('\n')
     + JSON.stringify(identityOptions.registeredRoutes ?? [])
   const packageSource = fingerprints.map(({ modulePath, sourcePath, packageDigest }) => `${modulePath}:${sourcePath}:${packageDigest}`).sort().join('\n')
   const host = await resolveHostModule(projectRoot, routes, identityOptions.goModuleDir)
@@ -143,8 +144,8 @@ function registrySource(routes: readonly GatewayGoRoute[], packages: readonly Ma
     if (!mapped) throw new Error(`No mapped Go package for route ${route.id}`)
     return { route, mapped }
   }).map(({ route, mapped }) => `\t${JSON.stringify(route.handlerKey)}: func(w http.ResponseWriter, r *http.Request) { routepkg_${mapped.goPackageKey}.${route.handlerExport}(w, r) },`).join('\n')
-  const metadata = [...ordered, ...registeredRoutes].map(({ handlerKey, id, method, path }) =>
-    JSON.stringify(handlerKey) + ': {' + [id, method, path].map((part) => JSON.stringify(part)).join(', ') + '},').join('\n')
+  const metadata = [...ordered, ...registeredRoutes].map(route =>
+    JSON.stringify(route.handlerKey) + ': {' + [route.id, route.method, route.path, 'catchAllParam' in route ? route.catchAllParam ?? '' : ''].map(part => JSON.stringify(part)).join(', ') + '},').join('\n')
   const chain = middleware.map(entry => middlewarePackages.get(entry.package)! + '.' + entry.function + ',').join('\n')
   return { imports: importBlock, handlers, metadata, middleware: chain }
 }
@@ -169,8 +170,8 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
     if (!expectedHandlers.delete(route.handlerKey)) throw new Error(`Duplicate Go handlerKey ${route.handlerKey}`)
   }
   const manifestRoutes = options.manifest?.routes.filter((route) => route.runtime === 'go') ?? []
-  const manifestKeys = new Set(manifestRoutes.map((route) => `${route.id}\0${route.method}\0${route.handlerKey}`))
-  const buildKeys = new Set(routes.map((route) => `${route.id}\0${route.method}\0${route.handlerKey}`))
+  const manifestKeys = new Set(manifestRoutes.map((route) => JSON.stringify([route.id, route.method, route.handlerKey, route.path, route.catchAllParam ?? ''])))
+  const buildKeys = new Set(routes.map((route) => JSON.stringify([route.id, route.method, route.handlerKey, route.path, route.catchAllParam ?? ''])))
   if (options.manifest && (manifestKeys.size !== buildKeys.size || [...manifestKeys].some((key) => !buildKeys.has(key)))) throw new Error('Manifest Go route registrations do not match generated handlers')
   const methodsBySource = new Map<string, Set<string>>()
   for (const route of routes) {

@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest'
 import * as core from '@nexusmc/polyroute-core'
 
 describe('parseRouteDirectory', () => {
+  it('maps an explicitly enabled final named catch-all without changing the URL wildcard', () => {
+    expect(core.parseRouteDirectory('files/[...path]', { catchAll: true })).toEqual({
+      path: '/files/*',
+      segments: [{ kind: 'static', value: 'files' }, { kind: 'wildcard', name: 'path' }],
+    })
+    expect(core.parseRouteDirectory('[...path]', { catchAll: true }).path).toBe('/*')
+    expect(core.parseRouteDirectory('users/[id]/[...path]', { catchAll: true }).path).toBe('/users/:id/*')
+  })
+
+  it.each(['files/[...path]/edit', 'files/[...path]/[...rest]', '[id]/[...id]', '[...bad-name]', '[[...path]]', '[...]'])(
+    'rejects malformed or ambiguous catch-all %s', directory => {
+      expect(() => core.parseRouteDirectory(directory, { catchAll: true })).toThrow(/Invalid route directory/)
+    },
+  )
+
   it('maps underscore directories only when routeParams is enabled', () => {
     expect(core.parseRouteDirectory('users/_id', { routeParams: true }).path).toBe('/users/:id')
     expect(core.parseRouteDirectory('users/_id').path).toBe('/users/_id')

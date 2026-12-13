@@ -104,6 +104,7 @@ export async function buildInputFingerprints(
   const pluginResources = await collectPluginResources(root, config.plugins)
   const goRoutes: GatewayGoRoute[] = routes.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
     id: route.id, sourcePath: route.source, path: route.path, method,
+    ...(route.catchAllParam ? { catchAllParam: route.catchAllParam } : {}),
     handlerExport: route.exports[method]!, handlerKey: createGoHandlerKey(route.id, method),
   })))
   const identity = await identifyGateway(root, goRoutes, {
@@ -168,6 +169,7 @@ export async function buildApp(
   const goRoutes: GatewayGoRoute[] = discovered.filter((route) => route.language === 'go').flatMap((route) => route.methods.map((method) => ({
     id: route.id,
     sourcePath: route.source,
+    ...(route.catchAllParam ? { catchAllParam: route.catchAllParam } : {}),
     path: route.path,
     method,
     handlerExport: route.exports[method]!,
@@ -252,16 +254,17 @@ export async function buildApp(
   const descriptors = toBuildDescriptors(descriptorRoutes, { nodeEntries, goPackages })
   const routes: RuntimeRoute[] = descriptors.map((route) => {
     if (route.runtime === 'node') return route
-    const { id, source, path, method, language, runtime, handlerKey } = route
-    return { id, source, path, method, language, runtime, handlerKey }
+    const { id, source, path, method, language, runtime, handlerKey, catchAllParam } = route
+    return { id, source, path, method, language, runtime, handlerKey, ...(catchAllParam ? { catchAllParam } : {}) }
   })
   routes.push(...registered.routes)
   // Plugin routes share the same immutable Manifest and Node generation as compiled handlers.
   if (!reuseNode) routes.push(...pluginRoutes)
   // Route metadata can change while the compiled Go registry remains compatible.
   if (reuseNode && reuseGateway) routes.push(...reuseGateway.manifest.routes.filter((route) => route.runtime === 'node'))
-  if (reusable) routes.push(...goRoutes.map(({ id, path, sourcePath, method, handlerKey }): RuntimeRoute => ({
+  if (reusable) routes.push(...goRoutes.map(({ id, path, sourcePath, method, handlerKey, catchAllParam }): RuntimeRoute => ({
     id, path, source: sourcePath, method: method as RuntimeRoute['method'], handlerKey, language: 'go', runtime: 'go',
+    ...(catchAllParam ? { catchAllParam } : {}),
   })))
   // Gateway reuse assembles file/native routes in a different order. The same
   // generation identity must always persist exactly the same Manifest array.

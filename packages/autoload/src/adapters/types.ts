@@ -15,6 +15,11 @@ export function isHttpMethod(name: string): name is HttpMethod {
   return HTTP_METHODS.some((method) => method === name)
 }
 
+export function isMethodName(name: string): boolean {
+  const upper = name.toUpperCase()
+  return isHttpMethod(upper) || upper === 'CONNECT' || upper === 'TRACE'
+}
+
 export function assertMethodExport(source: string, name: string): asserts name is HttpMethod {
   if (!isHttpMethod(name)) {
     throw new Error(`${source}: unknown route export ${JSON.stringify(name)}; expected one of ${HTTP_METHODS.join(', ')}`)

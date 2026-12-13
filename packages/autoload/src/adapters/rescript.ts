@@ -1,4 +1,4 @@
-import { assertMethodExport, methodsFromExports, rescriptMethod, sortedMethods, type SourceRoute } from './types.js'
+import { assertMethodExport, isMethodName, methodsFromExports, rescriptMethod, sortedMethods, type SourceRoute } from './types.js'
 
 interface Token {
   value: string
@@ -29,7 +29,7 @@ function tokenize(source: string): Token[] {
           index += 2
         } else index++
       }
-    } else if (current === '"' || current === "'" || current === '`') {
+    } else if (current === '"' || current === '`' || (current === "'" && /^'(?:[^'\\\r\n]|\\[^\r\n]+)'/.test(source.slice(index)))) {
       const quote = current
       index++
       while (index < source.length) {
@@ -56,25 +56,47 @@ function tokenize(source: string): Token[] {
   return tokens
 }
 
-export function scanRescriptRoute(sourcePath: string, source: string): SourceRoute {
-  const exports = new Map<string, string>()
+function publicBindings(sourcePath: string, source: string, strict: boolean): string[] {
+  const names: string[] = []
   const tokens = tokenize(source)
+  let privateBinding = false
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]!
-    if (token.depth !== 0 || token.value !== 'let') continue
-    const binding = tokens[index + 1]
+    if (token.depth !== 0) continue
+    if (token.value === '@' && tokens[index + 1]?.value === 'private') privateBinding = true
+    if (['module', 'type', 'external', 'exception', 'include', 'open'].includes(token.value)) privateBinding = false
+    if (token.value !== 'let') continue
+    const isPrivate = privateBinding
+    privateBinding = false
+    if (isPrivate) continue
+    const binding = tokens[index + (tokens[index + 1]?.value === 'rec' ? 2 : 1)]
     if (!binding || binding.depth !== 0 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(binding.value)) {
-      throw new Error(`${sourcePath}: route bindings must use a simple identifier after let`)
+      if (strict) throw new Error(`${sourcePath}: route bindings must use a simple identifier after let`)
+      continue
     }
-    const method = rescriptMethod(binding.value)
-    if (!method) assertMethodExport(sourcePath, binding.value)
-    if (binding.value !== method!.toLowerCase()) {
-      throw new Error(`${sourcePath}: unknown route export ${JSON.stringify(binding.value)}; ReScript route bindings use lowercase method names`)
+    names.push(binding.value)
+  }
+  return names
+}
+
+export function scanRescriptRoute(sourcePath: string, source: string, strict = true, signature?: string): SourceRoute | undefined {
+  const exports = new Map<string, string>()
+  const visible = signature === undefined ? undefined : new Set(publicBindings(sourcePath + 'i', signature, false))
+  for (const name of publicBindings(sourcePath, source, strict)) {
+    if (visible && !visible.has(name)) continue
+    if (!strict && !isMethodName(name)) continue
+    const method = rescriptMethod(name)
+    if (!method) assertMethodExport(sourcePath, name)
+    if (name !== method!.toLowerCase()) {
+      throw new Error(`${sourcePath}: unknown route export ${JSON.stringify(name)}; ReScript route bindings use lowercase method names`)
     }
     if (exports.has(method!)) throw new Error(`${sourcePath}: duplicate ${method} route binding`)
-    exports.set(method!, binding.value)
+    exports.set(method!, name)
   }
   const mapped = methodsFromExports(sourcePath, exports)
-  if (Object.keys(mapped).length === 0) throw new Error(`${sourcePath}: route must export at least one HTTP method`)
+  if (Object.keys(mapped).length === 0) {
+    if (strict) throw new Error(`${sourcePath}: route must export at least one HTTP method`)
+    return undefined
+  }
   return { source: sourcePath, language: 'rescript', methods: sortedMethods(mapped), exports: mapped }
 }

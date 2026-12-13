@@ -1,6 +1,6 @@
 import { execFile, fork } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -13,9 +13,17 @@ const bin = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
 const fixture = fileURLToPath(new URL('../../../../fixtures/polyglot-app/', import.meta.url))
 const repository = dirname(dirname(fixture.replace(/[\\/]$/, '')))
 
-async function project() {
+async function project(freeNames = false) {
   const root = await mkdtemp(join(repository, '.polyroute-test-'))
   await cp(fixture, root, { recursive: true })
+  if (freeNames) {
+    await rename(join(root, 'src/routes/profiles/me/route.ts'), join(root, 'src/routes/profiles/me/Profile.ts'))
+    await rename(join(root, 'src/routes/catalog/route_CatalogRoute.res'), join(root, 'src/routes/catalog/Catalog.res'))
+    await mkdir(join(root, 'src/routes/helpers'))
+    await writeFile(join(root, 'src/routes/helpers/values.ts'), 'throw new Error("helper must not execute"); export const label = "helper"')
+    await writeFile(join(root, 'src/routes/helpers/Helpers.res'), 'let get = () => "hidden"\nlet label = get()')
+    await writeFile(join(root, 'src/routes/helpers/Helpers.resi'), 'let label: string')
+  }
   return root
 }
 
@@ -80,14 +88,20 @@ function request(generation: RunningGeneration, path: string, method = 'GET') {
   return fetch('http://' + generation.publicAddress + path, { method, signal: AbortSignal.timeout(3_000) })
 }
 
-test('build and start serve TypeScript, Go and ReScript through one Gateway', { timeout: 150_000 }, async () => {
-  const root = await project()
+test('build and start serve freely named TypeScript and ReScript alongside Go through one Gateway', { timeout: 150_000 }, async () => {
+  const root = await project(true)
   try {
     const built = JSON.parse((await command(root, 'build')).stdout) as RunningGeneration
     const manifest = JSON.parse(await readFile(join(root, '.polyroute/builds', built.generationId, 'manifest.json'), 'utf8'))
     expect(manifest).toMatchObject({
       gatewayArtifactId: built.gatewayArtifactId, nodeArtifactId: built.nodeArtifactId, goRegistryId: built.goRegistryId,
     })
+    const listed = JSON.parse((await command(root, 'routes', '--json')).stdout)
+    expect(listed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: '/profiles/me', source: 'src/routes/profiles/me/Profile.ts', language: 'typescript' }),
+      expect.objectContaining({ path: '/catalog', source: 'src/routes/catalog/Catalog.res', language: 'rescript' }),
+    ]))
+    expect(listed.some((route: { path: string }) => route.path === '/helpers')).toBe(false)
     const server = await serve(root, 'start')
     try {
       const ready = await server.next()
@@ -108,7 +122,7 @@ test('build and start serve TypeScript, Go and ReScript through one Gateway', { 
       const disallowed = await request(ready, '/profiles/me', 'POST')
       expect(disallowed.status).toBe(405)
       expect(disallowed.headers.get('allow')?.split(/, */).sort()).toEqual(['GET', 'HEAD', 'OPTIONS'])
-      for (const path of ['/missing', '/Users/me']) expect((await request(ready, path)).status, path).toBe(404)
+      for (const path of ['/missing', '/Users/me', '/helpers']) expect((await request(ready, path)).status, path).toBe(404)
       expect((await request(ready, '/profiles/me/')).status).toBe(404)
       expect((await request(ready, '/users/%FF')).status).toBe(400)
     } finally {
@@ -119,8 +133,72 @@ test('build and start serve TypeScript, Go and ReScript through one Gateway', { 
   }
 })
 
+test('serves named Go catch-all params with precedence, frozen names and Node-only reuse', { timeout: 150_000 }, async () => {
+  const root = await project(true)
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    const routes = {
+      'files/[...path]': 'fmt.Fprintf(w, "rest=%s", r.PathValue("path"))',
+      'files/[id]': 'fmt.Fprintf(w, "id=%s", r.PathValue("id"))',
+      'files/read': 'fmt.Fprint(w, "static")',
+      'nested/[id]/[...rest]': 'fmt.Fprintf(w, "%s:%s", r.PathValue("id"), r.PathValue("rest"))',
+    }
+    for (const [directory, body] of Object.entries(routes)) {
+      await mkdir(join(root, 'src/routes', directory), { recursive: true })
+      await writeFile(join(root, 'src/routes', directory, 'route.go'), 'package files\nimport ("net/http";"fmt")\nfunc GET(w http.ResponseWriter,r *http.Request) {' + body + '}\n')
+    }
+    server = await serve(root, 'dev')
+    const initial = await server.next()
+    for (const [path, body] of [['/files/read', 'static'], ['/files/a', 'id=a'], ['/files/a/b/c', 'rest=a/b/c'], ['/files/a%20b/c', 'rest=a b/c'], ['/files/%252F/c', 'rest=%2F/c'], ['/nested/42/a/b', '42:a/b']]) {
+      const response = await request(initial, path)
+      expect(response.status, path).toBe(200)
+      expect(await response.text(), path).toBe(body)
+    }
+    for (const path of ['/files', '/files/', '/files/a/', '/files/a//b']) expect((await request(initial, path)).status, path).toBe(404)
+    for (const path of ['/files/a%2Fb/c', '/files/a%5Cb/c', '/files/%FF/c']) expect((await request(initial, path)).status, path).toBe(400)
+    const { request: rawRequest } = await import('node:http')
+    const dotStatus = await new Promise<number | undefined>((resolve, reject) => {
+      const raw = rawRequest('http://' + initial.publicAddress, { path: '/files/%2e%2e/c' }, response => { response.resume(); resolve(response.statusCode) })
+      raw.on('error', reject)
+      raw.end()
+    })
+    expect(dotStatus).toBe(400)
+    const head = await request(initial, '/files/a/b', 'HEAD')
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
+    const options = await request(initial, '/files/a/b', 'OPTIONS')
+    expect(options.status).toBe(204)
+    expect(options.headers.get('allow')?.split(/, */).sort()).toEqual(['GET', 'HEAD', 'OPTIONS'])
+    const rejected = await request(initial, '/files/a/b', 'POST')
+    expect(rejected.status).toBe(405)
+    expect(rejected.headers.get('allow')?.split(/, */).sort()).toEqual(['GET', 'HEAD'])
+
+    const generation = join(root, '.polyroute/builds', initial.generationId)
+    const manifest = JSON.parse(await readFile(join(generation, 'manifest.json'), 'utf8'))
+    expect(manifest.routes).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/files/*', catchAllParam: 'path' })]))
+    const tampered = { ...manifest, routes: manifest.routes.map((route: { path: string }) => route.path === '/files/*' ? { ...route, catchAllParam: 'other' } : route) }
+    await writeFile(join(generation, 'tampered.json'), JSON.stringify(tampered))
+    await expect(execute(join(generation, process.platform === 'win32' ? 'gateway.exe' : 'gateway'), [
+      '--manifest', join(generation, 'tampered.json'), '--build-root', join(root, '.polyroute/builds'), '--check',
+    ], { cwd: root, windowsHide: true })).rejects.toThrow(/compiled handlerKey/)
+
+    await writeFile(join(root, 'src/user/label.ts'), "export const userLabel = 'catchall-update'\n")
+    const updated = await server.next()
+    expect(updated.gatewayPid).toBe(initial.gatewayPid)
+    expect(updated.gatewayArtifactId).toBe(initial.gatewayArtifactId)
+    expect(updated.goRegistryId).toBe(initial.goRegistryId)
+    expect(await (await request(updated, '/files/a/b')).text()).toBe('rest=a/b')
+    expect(await (await request(updated, '/profiles/me')).json()).toMatchObject({ user: 'catchall-update' })
+    const updatedManifest = JSON.parse(await readFile(join(root, '.polyroute/builds', updated.generationId, 'manifest.json'), 'utf8'))
+    expect(updatedManifest.routes).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/files/*', catchAllParam: 'path' })]))
+  } finally {
+    await server?.stop()
+    await rm(root, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
 test('dev publishes Node and Go updates and rolls back the running application', { timeout: 200_000 }, async () => {
-  const root = await project()
+  const root = await project(true)
   const server = await serve(root, 'dev')
   try {
     const initial = await server.next()

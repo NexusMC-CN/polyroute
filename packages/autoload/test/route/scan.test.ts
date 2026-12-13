@@ -33,6 +33,102 @@ async function fixture(files: Record<string, string>) {
 }
 
 describe('route discovery', () => {
+  it('discovers Go named catch-all routes and materializes the capture name', async () => {
+    const source = 'src/routes/files/[...path]/route.go'
+    const routes = await scanRoutes(await fixture({ [source]: goHandler }))
+    expect(routes).toMatchObject([{ path: '/files/*', catchAllParam: 'path', methods: ['GET'] }])
+    expect(toBuildDescriptors(routes, { nodeEntries: new Map(), goPackages: new Map([[source, { importPath: 'example.com/app/generated/files', goPackageKey: 'files' }]]) }))
+      .toMatchObject([{ path: '/files/*', catchAllParam: 'path', runtime: 'go' }])
+  })
+
+  it('rejects a Go catch-all that would shadow a more specific Node route', async () => {
+    const options = await fixture({
+      'src/routes/files/[...path]/route.go': goHandler,
+      'src/routes/files/read/Read.ts': tsHandler,
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/collision.*route\.go.*Read\.ts|collision.*Read\.ts.*route\.go/)
+  })
+
+  it('rejects catch-all name changes as a workaround for a same-method conflict', async () => {
+    const options = await fixture({
+      'src/routes/files/[...path]/route.go': goHandler,
+      'src/routes/files/[...rest]/route.go': goHandler,
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/route collision/)
+  })
+
+  it('continues rejecting Node filesystem catch-all directories', async () => {
+    const options = await fixture({ 'src/routes/files/[...path]/Read.ts': tsHandler })
+    await expect(scanRoutes(options)).rejects.toThrow(/Invalid route directory/)
+  })
+
+  it('discovers freely named Node routes by their method exports and directory', async () => {
+    const options = await fixture({
+      'src/routes/users/Users.res': 'let label = "users"\nlet get = () => label',
+      'src/routes/users/Create.ts': 'export const label = "created"; export const POST = () => label',
+      'src/routes/health/route.ts': tsHandler,
+    })
+    const routes = await scanRoutes({ ...options, prefix: '/api' })
+    expect(routes.map(({ path, source, methods }) => ({ path, source, methods }))).toEqual([
+      { path: '/api/health', source: 'src/routes/health/route.ts', methods: ['GET'] },
+      { path: '/api/users', source: 'src/routes/users/Create.ts', methods: ['POST'] },
+      { path: '/api/users', source: 'src/routes/users/Users.res', methods: ['GET'] },
+    ])
+  })
+
+  it('skips helper modules, declarations and nonpublic methods without executing sources', async () => {
+    const options = await fixture({
+      'src/routes/health/Health.res': rescriptHandler,
+      'src/routes/[bad-id]/values.ts': 'throw new Error("must not execute"); export const value = 42; export default value',
+      'src/routes/[bad-id]/types.d.ts': 'export declare const GET: () => void',
+      'src/routes/[bad-id]/Helper.res': 'let value = "let get = () => 1"\nmodule Nested = {let get = () => 1}',
+      'src/routes/[bad-id]/Private.res': '@private let get = () => "private"\nlet value = 1',
+      'src/routes/[bad-id]/comments.ts': '// export const GET = () => 1\nexport type GET = string',
+      'src/routes/[bad-id]/Nested.ts': 'export const value = "export const GET = 1"; function helper() { const GET = () => 1 }',
+    })
+    expect(await scanRoutes(options)).toMatchObject([{ source: 'src/routes/health/Health.res', path: '/health' }])
+    expect(await scanRoutes(options)).toHaveLength(1)
+  })
+
+  it('supports aliased TypeScript exports and ordinary ReScript generic helpers', async () => {
+    const options = await fixture({
+      'src/routes/items/_id/Read.ts': 'const read = () => 1; export {read as GET}; export const helper = 2',
+      'src/routes/items/Create.res': "type box<'a> = {value: 'a}\nlet rec helper = value => value\n@private let privateValue = 2\nlet post = () => helper(privateValue)",
+    })
+    expect(await scanRoutes({ ...options, routeParams: true })).toMatchObject([
+      { path: '/items/:id', methods: ['GET'], exports: { GET: 'GET' } },
+      { path: '/items', methods: ['POST'], exports: { POST: 'post' } },
+    ])
+  })
+
+  it('uses ReScript interfaces to distinguish public methods from hidden helper bindings', async () => {
+    const options = await fixture({
+      'src/routes/helpers/Helpers.res': 'let get = () => "hidden"\nlet label = get()',
+      'src/routes/helpers/Helpers.resi': 'let label: string',
+      'src/routes/users/Users.res': 'let get = () => "hidden"\nlet post = () => "public"',
+      'src/routes/users/Users.resi': 'let post: unit => string',
+    })
+    expect((await scanRoutes(options)).map(({ path, methods }) => ({ path, methods }))).toEqual([
+      { path: '/users', methods: ['POST'] },
+    ])
+  })
+
+  it('reports method collisions between freely named files', async () => {
+    const options = await fixture({
+      'src/routes/users/First.ts': tsHandler,
+      'src/routes/users/Second.res': rescriptHandler,
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/GET \/users route collision.*First\.ts.*Second\.res/)
+  })
+
+  it('does not reserve the old ReScript prefix-stripped module name', async () => {
+    const options = await fixture({
+      'src/routes/users/route_Users.res': rescriptHandler,
+      'src/routes/posts/Users.res': 'let post = () => "ok"',
+    })
+    expect(await scanRoutes(options)).toHaveLength(2)
+  })
+
   it('discovers all three languages, with static segments before parameters', async () => {
     const options = await fixture({
       'src/routes/users/me/route.go': goHandler,
@@ -153,6 +249,10 @@ describe('route discovery', () => {
     ['route_UppercaseMethod.res', 'let GET = () => "ok"', 'GET'],
     ['route.go', goHandler.replace('func GET', 'func CONNECT'), 'CONNECT'],
     ['route.go', goHandler.replace('func GET', 'func TRACE'), 'TRACE'],
+    ['Users.ts', 'export const get = () => {}', 'get'],
+    ['Users.ts', 'export const CONNECT = () => {}', 'CONNECT'],
+    ['Users.res', 'let GET = () => "ok"', 'GET'],
+    ['Users.res', 'let trace = () => "ok"', 'trace'],
   ])('rejects an invalid route export in %s', async (filename, source, invalidExport) => {
     const options = await fixture({ [`src/routes/test/${filename}`]: source })
     const error = await scanRoutes(options).catch((cause: unknown) => cause)
@@ -161,12 +261,12 @@ describe('route discovery', () => {
     expect(String(error)).toContain(invalidExport)
   })
 
-  it.each(['route.res', 'route_test.res', 'route_1Test.res', 'route_.res'])('rejects unsupported ReScript filename %s', async (filename) => {
+  it.each(['route.res', 'route_test.res', 'route_1Test.res', 'route_.res', 'Users.res', 'users.res'])('accepts ReScript filename %s without a framework prefix rule', async (filename) => {
     const options = await fixture({ [`src/routes/test/${filename}`]: rescriptHandler })
-    await expect(scanRoutes(options)).rejects.toThrow(/route_<UniqueModuleName>\.res/)
+    await expect(scanRoutes(options)).resolves.toMatchObject([{ path: '/test', methods: ['GET'] }])
   })
 
-  it.each(['src/routes/other/route_Posts.res', 'src/routes/shared/Posts.res', 'src/routes/shared/Route_Posts.res'])(
+  it.each(['src/routes/other/route_Posts.res', 'src/routes/shared/Route_Posts.res'])(
     'reports both sources when a ReScript module collides with %s', async (secondSource) => {
       const options = await fixture({
         'src/routes/posts/route_Posts.res': rescriptHandler,
@@ -178,6 +278,14 @@ describe('route discovery', () => {
       expect(String(error)).toContain(secondSource)
     },
   )
+
+  it('rejects duplicate ordinary ReScript module identities with both sources', async () => {
+    const options = await fixture({
+      'src/routes/posts/Posts.res': rescriptHandler,
+      'src/routes/shared/posts.res': 'let label = "helper"',
+    })
+    await expect(scanRoutes(options)).rejects.toThrow(/Posts\.res.*posts\.res/s)
+  })
 
   it('identifies the source file of an invalid directory parameter', async () => {
     const options = await fixture({ 'src/routes/[bad-id]/route.ts': tsHandler })

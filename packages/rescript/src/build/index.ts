@@ -5,7 +5,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
-const routeName = /^route_([A-Z][A-Za-z0-9_]*)\.res$/
 
 export interface BuildReScriptOptions {
   projectRoot: string
@@ -71,14 +70,14 @@ export async function buildReScript(options: BuildReScriptOptions): Promise<ReSc
   const moduleNames = new Map<string, string>()
   for (const source of options.sourceFiles) {
     const path = resolve(projectRoot, source)
-    const name = routeName.exec(basename(path))?.[1]
-    if (!name) throw new Error('ReScript routes require route_<UniqueModuleName>.res: ' + source)
+    if (!path.endsWith('.res')) throw new Error('ReScript routes require a .res source file: ' + source)
+    const name = basename(path, '.res').replace(/^./, first => first.toUpperCase())
     const relativePath = projectPath(projectRoot, path)
-    const existing = moduleNames.get(name.toLowerCase())
+    const existing = moduleNames.get(name)
     if (existing) throw new Error('Duplicate ReScript route module ' + name + ': ' + existing + ' and ' + source)
     projectPath(projectRoot, await realpath(path))
     sources.set(source, relativePath)
-    moduleNames.set(name.toLowerCase(), source)
+    moduleNames.set(name, source)
   }
 
   let packagePath: string
@@ -142,15 +141,6 @@ export async function buildReScript(options: BuildReScriptOptions): Promise<ReSc
   let outputSuffix: string | undefined
   for (const [source, relativePath] of sources) {
     if (!compiledSources.has(relativePath)) throw new Error('ReScript did not compile route: ' + source)
-    const uniqueName = routeName.exec(basename(relativePath))![1]!.toLowerCase()
-    const compilerName = basename(relativePath, '.res').toLowerCase()
-    for (const compiled of compiledSources) {
-      if (compiled === relativePath) continue
-      const name = basename(compiled, '.res').toLowerCase()
-      if (name === uniqueName || name === compilerName) {
-        throw new Error(source + ': ReScript route module is not unique; conflicts with ' + compiled)
-      }
-    }
     const compilerInfo = JSON.parse(await runCompiler(['compiler-args', relativePath])) as { compiler_args?: unknown }
     const args = compilerInfo.compiler_args
     if (!Array.isArray(args)) throw new Error('Missing ReScript compiler arguments for ' + source)
