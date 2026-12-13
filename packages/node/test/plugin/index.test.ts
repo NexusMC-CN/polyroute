@@ -28,6 +28,53 @@ function pluginRoute(
 }
 
 describe('native Node plugins', () => {
+  it('keeps native regex GET HEAD aliases separate from a generic explicit HEAD', async ({ onTestFinished }) => {
+    const fixture = await generation([
+      pluginRoute('numeric', 'heads', '/users/:id(\\d+)'),
+      pluginRoute('generic-head', 'heads', '/users/:slug', 'HEAD'),
+    ])
+    onTestFinished(fixture.cleanup)
+    const runtime = await createRuntime({ ...fixture.options, plugins: [{ name: 'heads', plugin: async app => {
+      app.get('/users/:id(\\d+)', async () => 'numeric')
+      app.head('/users/:slug', async () => 'generic')
+    } }] })
+    onTestFinished(() => runtime.close())
+    expect((await runtime.inject({ method: 'HEAD', url: '/users/42', headers: { [NODE_TOKEN_HEADER]: token } })).statusCode).toBe(200)
+  })
+  it('preserves independently constrained embedded roots and automatic HEAD aliases', async ({ onTestFinished }) => {
+    const fixture = await generation([
+      { ...pluginRoute('v1', 'versions', '/'), constraints: { version: '1.0.0' } },
+      { ...pluginRoute('v2-head', 'versions', '/', 'HEAD'), constraints: { version: '2.0.0' } },
+      { ...pluginRoute('v2', 'versions', '/'), constraints: { version: '2.0.0' } },
+    ])
+    onTestFinished(fixture.cleanup)
+    const app = Fastify()
+    onTestFinished(() => app.close())
+    app.register(polyroute, { manifestPath: fixture.options.manifestPath, prefix: '/api', plugins: [{ name: 'versions', plugin: async scope => {
+      scope.get('/', { constraints: { version: '1.0.0' } }, async () => 'one')
+      scope.head('/', { constraints: { version: '2.0.0' } }, async () => 'head-two')
+      scope.get('/', { constraints: { version: '2.0.0' }, exposeHeadRoute: false }, async () => 'two')
+    } }] })
+    await app.ready()
+    for (const version of ['1.0.0', '2.0.0']) {
+      expect((await app.inject({ url: '/api', headers: { 'accept-version': version } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'HEAD', url: '/api/', headers: { 'accept-version': version } })).statusCode).toBe(200)
+    }
+  })
+
+  it('does not let a HEAD in another version suppress a GET automatic alias', async ({ onTestFinished }) => {
+    const fixture = await generation([
+      { ...pluginRoute('v1', 'versions', '/v'), constraints: { version: '1.0.0' } },
+      { ...pluginRoute('v2-head', 'versions', '/v', 'HEAD'), constraints: { version: '2.0.0' } },
+    ])
+    onTestFinished(fixture.cleanup)
+    const runtime = await createRuntime({ ...fixture.options, plugins: [{ name: 'versions', plugin: async scope => {
+      scope.get('/v', { constraints: { version: '1.0.0' } }, async () => 'one')
+      scope.head('/v', { constraints: { version: '2.0.0' } }, async () => 'two')
+    } }] })
+    onTestFinished(() => runtime.close())
+    expect((await runtime.inject({ method: 'HEAD', url: '/v', headers: { [NODE_TOKEN_HEADER]: token, 'accept-version': '1.0.0' } })).statusCode).toBe(200)
+  })
   it('registers callback and async plugins in configured order with Fastify encapsulation', async ({ onTestFinished }) => {
     const fixture = await generation([
       pluginRoute('parent-route', 'parent', '/parent'),

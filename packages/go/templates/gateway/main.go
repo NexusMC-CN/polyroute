@@ -30,17 +30,18 @@ var tokenPattern = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 type compiledRoute struct{ id, method, path, catchAllParam string }
 
 type route struct {
-	ID            string `json:"id"`
-	Path          string `json:"path"`
-	Method        string `json:"method"`
-	Source        string `json:"source"`
-	Language      string `json:"language"`
-	Runtime       string `json:"runtime"`
-	HandlerKey    string `json:"handlerKey,omitempty"`
-	Entry         string `json:"entry,omitempty"`
-	ExportName    string `json:"exportName,omitempty"`
-	PluginName    string `json:"pluginName,omitempty"`
-	CatchAllParam string `json:"catchAllParam,omitempty"`
+	ID            string                     `json:"id"`
+	Path          string                     `json:"path"`
+	Method        string                     `json:"method"`
+	Source        string                     `json:"source"`
+	Language      string                     `json:"language"`
+	Runtime       string                     `json:"runtime"`
+	HandlerKey    string                     `json:"handlerKey,omitempty"`
+	Entry         string                     `json:"entry,omitempty"`
+	ExportName    string                     `json:"exportName,omitempty"`
+	PluginName    string                     `json:"pluginName,omitempty"`
+	CatchAllParam string                     `json:"catchAllParam,omitempty"`
+	Constraints   map[string]json.RawMessage `json:"constraints,omitempty"`
 }
 type manifest struct {
 	ManifestVersion   int     `json:"manifestVersion"`
@@ -230,7 +231,9 @@ func validateRoutes(routes []route) error {
 	methods := map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
 	for _, r := range routes {
 		nativeStar := r.Path == "*" && r.Runtime == "node" && r.Language == "plugin" && r.Method == "OPTIONS"
-		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || (!strings.HasPrefix(r.Path, "/") && !nativeStar) || strings.HasPrefix(r.Path, "//") || !methods[r.Method] {
+		nativePlugin := r.Runtime == "node" && r.Language == "plugin"
+		validMethod := methods[r.Method] || nativePlugin && r.Method != "CONNECT" && nativeMethodPattern.MatchString(r.Method)
+		if !utf8.ValidString(r.ID) || r.ID == "" || !validRelativePath(r.Source, false) || (!strings.HasPrefix(r.Path, "/") && !nativeStar) || strings.HasPrefix(r.Path, "//") || !validMethod {
 			return errors.New("invalid route identity, path, source, or method")
 		}
 		if prior, ok := ids[r.ID]; ok && (prior.Source != r.Source || prior.Path != r.Path || prior.Language != r.Language) {
@@ -253,6 +256,23 @@ func validateRoutes(routes []route) error {
 			}
 		} else {
 			return errors.New("unsupported route runtime")
+		}
+		if len(r.Constraints) > 0 && !nativePlugin {
+			return errors.New("constraints require a Node plugin route")
+		}
+		if nativePlugin {
+			if err := validateNodePluginRoute(r); err != nil {
+				return err
+			}
+			// Node patterns and conditions are frozen by Core and executed only by
+			// Fastify. Never reinterpret its regex/optional syntax as Go routing.
+			constraintKey, _ := json.Marshal(r.Constraints)
+			structure := [2]string{r.Path + string(constraintKey), r.Method}
+			if structures[structure] {
+				return errors.New("duplicate route method and path")
+			}
+			structures[structure] = true
+			continue
 		}
 		parts := strings.Split(strings.TrimPrefix(r.Path, "/"), "/")
 		if r.Path == "/" {
@@ -291,8 +311,54 @@ func validateRoutes(routes []route) error {
 	return nil
 }
 
+func validateNodePluginRoute(r route) error {
+	if len(r.Path) > 8192 || strings.ContainsAny(r.Path, "\x00\r\n#") || !utf8.ValidString(r.Path) {
+		return errors.New("invalid Node plugin path")
+	}
+	lower := strings.ToLower(r.Path)
+	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+		return errors.New("invalid Node plugin path")
+	}
+	for _, segment := range strings.Split(r.Path, "/") {
+		if strings.ContainsAny(segment, ":*") {
+			break
+		}
+		if segment == "." || segment == ".." {
+			return errors.New("invalid Node plugin path")
+		}
+	}
+	for name, raw := range r.Constraints {
+		switch name {
+		case "version":
+			var version string
+			if json.Unmarshal(raw, &version) != nil || version == "" {
+				return errors.New("invalid Node version constraint")
+			}
+		case "host":
+			var host string
+			if json.Unmarshal(raw, &host) == nil && host != "" {
+				continue
+			}
+			var regex map[string]string
+			if json.Unmarshal(raw, &regex) != nil || len(regex) != 2 {
+				return errors.New("invalid Node host constraint")
+			}
+			if _, ok := regex["source"]; !ok {
+				return errors.New("invalid Node host constraint")
+			}
+			if flags, ok := regex["flags"]; !ok || strings.ContainsAny(flags, "gy") {
+				return errors.New("invalid Node host constraint")
+			}
+		default:
+			return errors.New("unsupported Node route constraint")
+		}
+	}
+	return nil
+}
+
 var invalidStaticSegment = regexp.MustCompile("[\\[\\]*:?#\\\\\\x00-\\x1f\\x7f]")
 var nodeEntryPattern = regexp.MustCompile(".+\\.(?:js|mjs|cjs)$")
+var nativeMethodPattern = regexp.MustCompile("^[A-Z][A-Z0-9_-]{0,31}$")
 var validHandlerKey = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
 
 func validRelativePath(path string, portable bool) bool {
@@ -560,6 +626,10 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 		Transport: nodeTransport,
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(endpoint)
+			// The loopback transport must not replace the public request origin.
+			// ReverseProxy clears client-supplied forwarding headers before Rewrite.
+			req.Out.Host = req.In.Host
+			req.SetXForwarded()
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
 			stripPrivateHeaders(req.Out.Header)
 			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)
@@ -625,7 +695,9 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 }
 
 var nodeTransport = &http.Transport{
-	DialContext:        (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
-	DisableCompression: true,
-	IdleConnTimeout:    30 * time.Second,
+	DialContext:         (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+	DisableCompression:  true,
+	MaxIdleConns:        1024,
+	MaxIdleConnsPerHost: 512,
+	IdleConnTimeout:     30 * time.Second,
 }

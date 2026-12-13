@@ -1,7 +1,10 @@
 import { parseRoutePattern, type ParsedRoutePattern, type RoutePatternSegment } from './path.js'
+import { freezeNodeConstraints, nodeRouteEnvelope, type NodeRouteConstraints } from './native.js'
+import { METHODS } from 'node:http'
 
 export const HTTP_METHODS = Object.freeze(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const)
-export type HttpMethod = (typeof HTTP_METHODS)[number]
+export const NODE_HTTP_METHODS: readonly string[] = Object.freeze(METHODS.filter(method => method !== 'CONNECT'))
+export type HttpMethod = (typeof HTTP_METHODS)[number] | (string & {})
 
 export interface RouteRegistration {
   id: string
@@ -12,6 +15,7 @@ export interface RouteRegistration {
   source: string
   /** Runtime ownership is optional for compatibility with legacy callers. */
   runtime?: 'go' | 'node'
+  constraints?: NodeRouteConstraints
 }
 
 export interface RouteConflict {
@@ -113,12 +117,18 @@ function crossRuntimeConflict(
   right: RouteRegistration,
   rightPath: ParsedRoutePattern,
 ): boolean {
-  if (!patternsIntersect(leftPath, rightPath)) return false
+  const node = left.runtime === 'node' ? left : right
+  const nodePattern = left.runtime === 'node' ? leftPath : rightPath
+  const goPattern = left.runtime === 'go' ? leftPath : rightPath
+  const optionalRoot = node.path.endsWith('?') && nodeRouteEnvelope(node.path).complex
+    && patternsIntersect(parseRoutePattern(nodePattern.path.replace(/\/\*$/, '') || '/'), goPattern)
+  if (!patternsIntersect(leftPath, rightPath) && !optionalRoot) return false
   const hasDeclaredMethodOverlap = left.methods.some((method) => right.methods.includes(method))
   const goRoute = left.runtime === 'go' ? left : right
   const nodeRoute = left.runtime === 'node' ? left : right
   const nodeHeadShadowsGoGet = nodeRoute.methods.includes('HEAD') && goRoute.methods.includes('GET')
   if (!hasDeclaredMethodOverlap && !nodeHeadShadowsGoGet) return false
+  if (nodeRouteEnvelope(nodeRoute.path).complex) return true
   const leftSubset = patternIsSubset(leftPath, rightPath)
   const rightSubset = patternIsSubset(rightPath, leftPath)
   if (leftSubset && !rightSubset) return left.runtime === 'node'
@@ -139,7 +149,8 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
     }
     let pattern: ParsedRoutePattern
     try {
-      pattern = parseRoutePattern(route.path)
+      pattern = route.runtime === 'node' ? nodeRouteEnvelope(route.path).pattern : parseRoutePattern(route.path)
+      if (route.runtime === 'node') freezeNodeConstraints(route.constraints)
     } catch (error) {
       throw new Error(`Invalid route from ${JSON.stringify(source)}: ${(error as Error).message}`, { cause: error })
     }
@@ -158,7 +169,8 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
     const methods = new Set<HttpMethod>()
     const registration = { route, pattern, canonical: path }
     for (const method of route.methods) {
-      if (!HTTP_METHODS.includes(method)) {
+      const supportedMethods: readonly string[] = route.runtime === 'node' ? NODE_HTTP_METHODS : HTTP_METHODS
+      if (!supportedMethods.includes(method)) {
         throw new Error(`Unsupported HTTP method ${JSON.stringify(method)} from ${JSON.stringify(source)}`)
       }
       if (methods.has(method)) {
@@ -182,8 +194,10 @@ export function validateRouteSet(routes: readonly RouteRegistration[]): RouteCon
         continue
       }
       const overlap = route.methods.some((method) => prior.route.methods.includes(method))
-      const sameStructure = canonicalPath(pattern) === prior.canonical
-      if (overlap && sameStructure) {
+      const sameStructure = route.runtime === 'node' && (nodeRouteEnvelope(route.path).complex || nodeRouteEnvelope(prior.route.path).complex)
+        ? route.path === prior.route.path : canonicalPath(pattern) === prior.canonical
+      const sameConstraints = JSON.stringify(freezeNodeConstraints(route.constraints)) === JSON.stringify(freezeNodeConstraints(prior.route.constraints))
+      if (overlap && sameStructure && sameConstraints) {
         const method = route.methods.find((candidate) => prior.route.methods.includes(candidate))!
         conflicts.push({
           kind: 'route-collision', method, canonicalPath: path,

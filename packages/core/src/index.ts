@@ -12,3 +12,6 @@ export type { ArtifactIdentityInput, GatewayArtifactIdentityInput, GenerationIde
 export { freezeNodeRouteCatalog, materializeNodeRouteCatalog, deriveDiscoveredRouteId, deriveDiscoveredNodeArtifactId, assertNodeCatalogMatches } from './route/catalog.js'
 export type { FrozenNodeCatalog } from './route/catalog.js'
 export { deriveRegisteredGoRouteId } from './route/catalog.js'
+export { NODE_HTTP_METHODS } from './route/conflict.js'
+export { freezeNodeConstraints, validateNodeRoutePath, nodeRouteEnvelope, nodeRouteStructure } from './route/native.js'
+export type { NodeRouteConstraints } from './route/native.js'

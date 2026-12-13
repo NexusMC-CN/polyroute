@@ -4,15 +4,17 @@ import { parse } from 'acorn'
 export function relativeRequires(source: string, filename: string, sourceType: 'script' | 'module' | 'unambiguous'): string[] {
   const dependencies = new Set<string>()
   let ast: unknown
+  const parseCommonJs = () => parse('(function(exports, require, module, __filename, __dirname) {\n'
+    + source.replace(/^#![^\r\n]*/, '') + '\n})', { ecmaVersion: 'latest', sourceType: 'script' })
   try {
     if (sourceType === 'unambiguous') {
       try {
-        ast = parse(source, { ecmaVersion: 'latest', sourceType: 'script', allowReturnOutsideFunction: true })
+        ast = parseCommonJs()
       } catch {
         ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
       }
     } else {
-      ast = parse(source, { ecmaVersion: 'latest', sourceType, allowReturnOutsideFunction: sourceType === 'script' })
+      ast = sourceType === 'script' ? parseCommonJs() : parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
     }
   } catch (error) {
     throw new Error(filename + ': cannot parse Node module: ' + (error instanceof Error ? error.message : String(error)), { cause: error })

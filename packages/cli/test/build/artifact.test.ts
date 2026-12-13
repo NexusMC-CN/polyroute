@@ -112,6 +112,12 @@ it('stages JavaScript ESM selected by Node syntax detection without an explicit 
   expect((await stage(root, 'entry.js')).value).toBe(42)
 })
 
+it('preserves CommonJS wrapper new.target syntax', async () => {
+  const root = await fixture({ 'entry.cjs': 'module.exports = { value: new.target }' })
+  expect(createRequire(join(root, 'package.json'))('./entry.cjs')).toEqual({ value: undefined })
+  expect(await stage(root, 'entry.cjs')).toEqual({ value: undefined })
+})
+
 it('uses the nearest package type for JavaScript dependencies', async () => {
   const root = await fixture({
     'package.json': '{"type":"module"}',

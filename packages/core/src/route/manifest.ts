@@ -1,5 +1,6 @@
 import type { RouteBase, RouteBuildDescriptor } from './descriptor.js'
-import { HTTP_METHODS, validateRouteSet } from './conflict.js'
+import { HTTP_METHODS, NODE_HTTP_METHODS, validateRouteSet } from './conflict.js'
+import { freezeNodeConstraints, type NodeRouteConstraints } from './native.js'
 import { assertUniqueRouteIds, routeIdPattern } from './id.js'
 
 export type RuntimeRoute = RouteBase & (
@@ -14,6 +15,7 @@ export type RuntimeRoute = RouteBase & (
       language: 'plugin'
       runtime: 'node'
       pluginName: string
+      constraints?: NodeRouteConstraints
     }
   | {
       language: 'go'
@@ -39,7 +41,7 @@ type Schema =
   | { enum: readonly string[] }
   | { type: 'string'; minLength?: number; pattern?: string }
   | { type: 'array'; items: Schema }
-  | { oneOf: readonly ObjectSchema[] }
+  | { oneOf: readonly Schema[] }
   | ObjectSchema
 
 interface ObjectSchema {
@@ -60,27 +62,37 @@ const artifactSegment = '[^/\\\\:\\x00-\\x1f\\x7f]*[^/\\\\:. \\x00-\\x1f\\x7f]'
 const routeBase = {
   id: { ...nonEmpty, pattern: routeIdPattern },
   path: { ...nonEmpty, pattern: '^(?:/|\\*$)' },
-  method: { enum: HTTP_METHODS },
+  method: { enum: NODE_HTTP_METHODS },
   source: { ...nonBlank, pattern: '^(?![a-zA-Z]:)(?=.*\\S)' + sourceSegment + '(?:/' + sourceSegment + ')*$' },
 }
 
 const nodeRoute = objectSchema({
   ...routeBase,
+  method: { enum: HTTP_METHODS },
   language: { enum: ['typescript', 'rescript'] },
   runtime: { const: 'node' },
   entry: { ...nonEmpty, pattern: '^(?=.+\\.(?:js|mjs|cjs)$)' + artifactSegment + '(?:/' + artifactSegment + ')*$' },
   exportName: nonEmpty,
 })
 
-const pluginRoute = objectSchema({
+const pluginRequired = objectSchema({
   ...routeBase,
   language: { const: 'plugin' },
   runtime: { const: 'node' },
   pluginName: { ...nonEmpty, pattern: '\\S' },
 })
+const constraintsSchema: ObjectSchema = {
+  type: 'object', required: [], additionalProperties: false,
+  properties: {
+    host: { oneOf: [nonEmpty, objectSchema({ source: { type: 'string' }, flags: { type: 'string' } })] },
+    version: nonEmpty,
+  },
+}
+const pluginRoute: ObjectSchema = { ...pluginRequired, properties: { ...pluginRequired.properties, constraints: constraintsSchema } }
 
 const goRouteRequired = objectSchema({
   ...routeBase,
+  method: { enum: HTTP_METHODS },
   language: { const: 'go' },
   runtime: { const: 'go' },
   handlerKey: { ...nonEmpty, pattern: '^[A-Za-z_][A-Za-z0-9_-]*(?![\\s\\S])' },
@@ -124,7 +136,10 @@ function schemaError(schema: Schema, value: unknown, at: string): string | undef
     // The alternatives are disjoint on language. Validate the selected branch
     // so a missing runtime field or an unexpected property has its own diagnostic.
     const language = objectValue(value) ? value.language : undefined
-    const selected = schema.oneOf.find((variant) => !schemaError(variant.properties.language!, language, 'language'))
+    if (!schema.oneOf.every(variant => 'type' in variant && variant.type === 'object' && 'language' in variant.properties)) {
+      return schema.oneOf.filter(variant => !schemaError(variant, value, at)).length === 1 ? undefined : `${at} has an invalid value`
+    }
+    const selected = (schema.oneOf as readonly ObjectSchema[]).find((variant) => !schemaError(variant.properties.language!, language, 'language'))
     return selected
       ? schemaError(selected, value, at)
       : `${at}.language must be typescript, rescript, go, or plugin`
@@ -174,6 +189,7 @@ export function parseManifest(value: unknown, expected: ManifestExpectations = {
 
   assertUniqueRouteIds(manifest.routes.map(({ id, source, language }) => ({ id, sourceFile: source, language })))
   for (const route of manifest.routes) {
+    if (route.language === 'plugin') freezeNodeConstraints(route.constraints)
     if (route.runtime !== 'go') continue
     const wildcard = route.path.split('/').includes('*')
     if (wildcard !== (route.catchAllParam !== undefined)) {

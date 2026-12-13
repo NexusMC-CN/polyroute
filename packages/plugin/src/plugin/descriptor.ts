@@ -1,4 +1,4 @@
-import { assertUniqueRouteIds, HTTP_METHODS, type HttpMethod } from '@nexusmc/polyroute-core'
+import { assertUniqueRouteIds, freezeNodeConstraints, validateNodeRoutePath, NODE_HTTP_METHODS, type NodeRouteConstraints, type HttpMethod } from '@nexusmc/polyroute-core'
 import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -13,6 +13,7 @@ export interface PluginRouteDeclaration {
   readonly id: string
   readonly path: string
   readonly methods: readonly HttpMethod[]
+  readonly constraints?: NodeRouteConstraints
 }
 
 export interface PluginDescriptor {
@@ -48,7 +49,7 @@ export function validatePluginDescriptors(value: unknown): PluginDescriptor[] {
       const routes = item.routes.map((route, routeIndex) => {
         const routeAt = `${at}.routes[${routeIndex}]`
         if (!isRecord(route)) throw new Error(`${routeAt} must be an object`)
-        onlyKeys(route, ['id', 'path', 'methods'], routeAt)
+        onlyKeys(route, ['id', 'path', 'methods', 'constraints'], routeAt)
         const id = nonBlank(route.id, `${routeAt}.id`)
         if (routeIds.has(id)) throw new Error(`Duplicate plugin route id: ${id}`)
         routeIds.add(id)
@@ -58,13 +59,14 @@ export function validatePluginDescriptors(value: unknown): PluginDescriptor[] {
           throw new Error(`${routeAt}.methods must be a non-empty array`)
         }
         const methods = route.methods.map((method, methodIndex) => {
-          if (typeof method !== 'string' || !HTTP_METHODS.includes(method as HttpMethod)) {
-            throw new Error(`${routeAt}.methods[${methodIndex}] must be one of ${HTTP_METHODS.join(', ')}`)
+          if (typeof method !== 'string' || !NODE_HTTP_METHODS.includes(method as HttpMethod)) {
+            throw new Error(`${routeAt}.methods[${methodIndex}] must be one of ${NODE_HTTP_METHODS.join(', ')}`)
           }
           return method as HttpMethod
         })
         if (new Set(methods).size !== methods.length) throw new Error(`${routeAt}.methods must not contain duplicates`)
-        return { id, path, methods }
+        const constraints = freezeNodeConstraints(route.constraints)
+        return { id, path, methods, ...(constraints ? { constraints } : {}) }
       })
       ;(descriptor as { routes?: readonly PluginRouteDeclaration[] }).routes = routes
     }
@@ -195,25 +197,8 @@ function optionPathExists(options: unknown, optionPath: string): boolean {
 
 function validRoutePath(value: unknown, at: string): string {
   const path = nonBlank(value, at)
-  const fail = (reason: string): never => { throw new Error(`${at} is invalid: ${reason}`) }
-  if (!path.startsWith('/') || path.startsWith('//')) fail('expected one leading slash')
-  if (path.includes('\\') || /%2f|%5c|[\x00-\x1f\x7f?#]/i.test(path)) fail('contains an unsupported character')
-  const segments = path === '/' ? [] : path.slice(1, path.endsWith('/') ? -1 : undefined).split('/')
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) fail('empty and traversal segments are not supported')
-  const wildcard = segments.indexOf('*')
-  if (wildcard >= 0 && wildcard !== segments.length - 1) fail('wildcard must be the final segment')
-  const params = new Set<string>()
-  for (const segment of segments) {
-    if (segment === '*') continue
-    if (segment.startsWith(':')) {
-      const name = segment.slice(1)
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail('parameters must use :name identifiers')
-      if (params.has(name)) fail(`duplicate parameter ${JSON.stringify(name)}`)
-      params.add(name)
-    } else if (segment.includes(':') || segment.includes('*')) {
-      fail('parameters and wildcard must occupy a full segment')
-    }
-  }
+  try { validateNodeRoutePath(path) }
+  catch (error) { throw new Error(`${at} is invalid: ${(error as Error).message}`, { cause: error }) }
   return path
 }
 

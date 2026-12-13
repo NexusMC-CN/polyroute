@@ -24,6 +24,7 @@ function manifestPluginRoutes(plugins: readonly PluginDescriptor[]): RuntimeRout
   return plugins.flatMap((plugin) => (plugin.routes ?? []).flatMap((route) => route.methods.map((method): RuntimeRoute => ({
     id: route.id, source: 'polyroute.config.ts#plugin:' + plugin.name, path: route.path, method,
     language: 'plugin', runtime: 'node', pluginName: plugin.name,
+    ...(route.constraints ? { constraints: route.constraints } : {}),
   }))))
 }
 
