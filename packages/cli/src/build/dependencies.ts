@@ -1,11 +1,19 @@
 import { parse } from 'acorn'
 
 /** Discover literal require calls without evaluating code or matching comments and strings. */
-export function relativeRequires(source: string, filename: string): string[] {
+export function relativeRequires(source: string, filename: string, sourceType: 'script' | 'module' | 'unambiguous'): string[] {
   const dependencies = new Set<string>()
   let ast: unknown
   try {
-    ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true })
+    if (sourceType === 'unambiguous') {
+      try {
+        ast = parse(source, { ecmaVersion: 'latest', sourceType: 'script', allowReturnOutsideFunction: true })
+      } catch {
+        ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
+      }
+    } else {
+      ast = parse(source, { ecmaVersion: 'latest', sourceType, allowReturnOutsideFunction: sourceType === 'script' })
+    }
   } catch (error) {
     throw new Error(filename + ': cannot parse Node module: ' + (error instanceof Error ? error.message : String(error)), { cause: error })
   }

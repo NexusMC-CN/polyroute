@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -15,6 +16,16 @@ async function fixture(files: Record<string, string>) {
     await writeFile(join(root, file), contents)
   }
   return root
+}
+
+async function stage(root: string, entry: string) {
+  const staged = await fixture({})
+  for (const file of (await collectNodeArtifacts(root, [entry])).files) {
+    const destination = join(staged, file.destinationPath)
+    await mkdir(dirname(destination), { recursive: true })
+    await copyFile(file.sourcePath, destination)
+  }
+  return createRequire(join(staged, 'package.json'))('./' + entry)
 }
 
 it('collects static CommonJS dependencies, package main and JSON without executing the module', async () => {
@@ -63,4 +74,69 @@ it('retains ESM dynamic imports and URL resources alongside CommonJS references'
   expect((await collectNodeArtifacts(root, ['entry.mjs'])).files.map(file => file.destinationPath)).toEqual([
     'entry.mjs', 'helper.cjs', 'template.txt', 'value.json',
   ])
+})
+
+it.each([
+  ['value.json', 'data/value.json', '{"value":42}'],
+  ['../value.cjs', 'value.cjs', 'module.exports = { value: 42 }'],
+] as const)('preserves directory package metadata when main is %s', async (main, target, contents) => {
+  const root = await fixture({
+    'entry.cjs': 'module.exports = require("./data")',
+    'data/package.json': JSON.stringify({ main }),
+    [target]: contents,
+  })
+  expect(createRequire(join(root, 'package.json'))('./entry.cjs')).toEqual({ value: 42 })
+  expect(await stage(root, 'entry.cjs')).toEqual({ value: 42 })
+})
+
+it.each([
+  ['entry.cjs', 'module', 'function value(a, a) { return a }; module.exports = { value: value(1, 42) }'],
+  ['entry.js', 'commonjs', 'function value(a, a) { return a }; module.exports = { value: value(1, 42) }'],
+  ['entry.cjs', 'module', 'var await = 42; module.exports = { value: await }'],
+  ['entry.js', 'commonjs', 'var await = 42; module.exports = { value: await }'],
+  ['entry.js', undefined, 'var await = 42; module.exports = { value: await }'],
+] as const)('stages %s with package type %s and legal CommonJS syntax %s', async (entry, type, source) => {
+  const root = await fixture({
+    'package.json': JSON.stringify({ type }),
+    [entry]: source,
+  })
+  expect(createRequire(join(root, 'package.json'))('./' + entry)).toEqual({ value: 42 })
+  expect(await stage(root, entry)).toEqual({ value: 42 })
+})
+
+it('stages JavaScript ESM selected by Node syntax detection without an explicit package type', async () => {
+  const root = await fixture({
+    'package.json': '{}',
+    'entry.js': 'export const value = 42',
+  })
+  expect((await stage(root, 'entry.js')).value).toBe(42)
+})
+
+it('uses the nearest package type for JavaScript dependencies', async () => {
+  const root = await fixture({
+    'package.json': '{"type":"module"}',
+    'entry.cjs': 'module.exports = require("./nested/value.js")',
+    'nested/package.json': '{"type":"commonjs"}',
+    'nested/value.js': 'function value(a, a) { return a }; module.exports = { value: value(1, 42) }',
+  })
+  expect(await stage(root, 'entry.cjs')).toEqual({ value: 42 })
+})
+
+it('preserves Node package metadata with a UTF-8 BOM', async () => {
+  const root = await fixture({
+    'package.json': '{"type":"module"}',
+    'entry.cjs': 'module.exports = require("./nested/value.js")',
+    'nested/package.json': '\ufeff{"type":"commonjs"}',
+    'nested/value.js': 'module.exports = { value: 42 }',
+  })
+  expect(createRequire(join(root, 'package.json'))('./entry.cjs')).toEqual({ value: 42 })
+  expect(await stage(root, 'entry.cjs')).toEqual({ value: 42 })
+})
+
+it.each([
+  ['entry.mjs', 'commonjs', 'return 42'],
+  ['entry.js', 'module', 'function value(a, a) { return a }'],
+] as const)('rejects script-only syntax in the ESM file %s', async (entry, type, source) => {
+  const root = await fixture({ 'package.json': JSON.stringify({ type }), [entry]: source })
+  await expect(collectNodeArtifacts(root, [entry])).rejects.toThrow(/cannot parse Node module/)
 })
