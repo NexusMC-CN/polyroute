@@ -1,6 +1,14 @@
 # PolyRoute 开发进度
 
-更新日期：2026-12-13。当前为 0.1.0-preview.0 开发预览阶段。远端三平台以相应提交 checks 为准，下方测试数量是各轮次的历史快照。npm 发布尚未执行。
+更新日期：2026-12-13。当前为 0.1.0-preview.1 开发预览阶段。远端三平台以相应提交 checks 为准，下方测试数量是各轮次的历史快照。npm 发布尚未执行。
+
+## 0.1.0-preview.1 与后续版本划分（2026-12-13）
+
+从 main 2c86fa3 建立独立工作区，完成 [43 项能力盘点](superpowers/specs/2026-12-13-release-milestones-design.md)。preview.1 保持现有架构，补 Gateway 有界关闭、十包一致版本和安装验证。preview.2 先完成 cgo、稳定公网入口与 Go 代次切换；用户已确认 Bridge 流式调用另立里程碑。
+
+Gateway 停止改为认证控制操作：停止公开接入、给普通请求最多约 1 秒排空，再关闭剩余 HTTP/升级连接；Supervisor 保留 3 秒强制退出。普通请求排空完成前保留 Node 后端。新回归先复现旧控制路径 404 和 CLI 关闭导致 Go/Node 请求 ECONNRESET，再完成修复；直接/候选 Gateway 两种路径与真实 CLI 生命周期测试通过。完整验证结果如下。
+
+本轮 Windows x64、Node 24.13.0、Go 1.26.3 完整串行验证：pnpm check:structure（226 个代码文件）、pnpm clean、pnpm build、pnpm typecheck、pnpm test（82 文件、780 通过、1 条件网络跳过）、pnpm verify:packages、pnpm verify:install、git diff --check 均退出 0。仓库外真实十包安装验证三语言、自由命名与 catch-all、原生注册、私有 Bridge、Node-only 资源更新和 rollback，并核对十包版本及内部依赖均为 preview.1。源码/规格进行了内联自查；本轮没有可用的独立审查分派工具，不声称获得独立代码评审。该分支未运行远端 CI、未发布 npm。
 
 ## 自由命名文件路由（2026-12-13）
 

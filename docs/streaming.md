@@ -74,6 +74,10 @@ SSE 首次 Flush 和后续事件直接传输；代理不累积完整响应，也
 
 Go 更新、Gateway 停止或崩溃可中断其所有活动流及公开端口。流不跨进程迁移或重放，客户端应按 WebSocket/SSE 的原生方式重连；更新失败仍使用原有候选验证、不可变代次保留和回滚流程。
 
+从 0.1.0-preview.1 起，Supervisor 通过认证、loopback-only 控制通道停止 Gateway：先停止公开接入，普通 HTTP 最多等待约 1 秒；到期后结束剩余 HTTP/SSE 和升级连接。Gateway 排空完成后才停止 Node，避免先结束代理后端而打断可完成的响应。控制失败或旧产物没有该接口时退回进程结束；Supervisor 另有 3 秒强制退出上限。该机制不保证强制停止或崩溃时排空，也不承诺发送应用级 WebSocket 关闭帧或迁移连接。
+
 ## 当前验证
 
 packages/go/test/gateway/stream.integration.test.ts 使用真实 Gateway 可执行文件、Fastify 插件、Gorilla handler 和 ws 客户端，覆盖双运行时握手、文本/二进制/空消息、分片期间的 ping/pong、私有 header、SSE 增量传输与取消、Node-only reload、旧流关闭预算和 Gateway 停止。packages/go/test/gateway/stream.test.ts 另验证 writer 能力、普通超时和业务 context 超时组合。
+
+packages/go/test/gateway/lifecycle.test.ts 覆盖直接/候选激活两条启动路径、控制鉴权与方法、公网拒绝、普通请求完成和 SSE/升级连接有界终止。packages/cli/test/command/lifecycle.test.ts 从真实 CLI 应用验证关闭期间 Go 与 Node 在途响应均能完成。

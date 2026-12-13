@@ -126,13 +126,20 @@ func main() {
 	}
 	var current atomic.Pointer[runtimeState]
 	current.Store(state)
-	server := &http.Server{Handler: publicGateway(&current), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 1 << 20}
-	controlServer := &http.Server{Handler: controlGateway(&current, *controlToken, *buildRoot), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20}
+	lifecycle := newGatewayLifecycle()
+	server, err := lifecycle.publicServer(publicGateway(&current))
+	if err != nil {
+		fatal(err)
+	}
+	controlServer := &http.Server{Handler: lifecycle.controlHandler(controlGateway(&current, *controlToken, *buildRoot), *controlToken), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20}
 	go func() { _ = controlServer.Serve(controlListener) }()
 	line, _ := json.Marshal(startup{Bridge: bridge, PublicAddress: publicListener.Addr().String(), ControlAddress: controlListener.Addr().String(), GenerationID: state.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: state.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
 	fmt.Println(string(line))
-	if err := server.Serve(publicListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := lifecycle.serve(server, publicListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fatal(err)
+	}
+	if lifecycle.draining.Load() {
+		<-lifecycle.done
 	}
 }
 

@@ -47,7 +47,7 @@ for (const [directory, name] of packages) {
   const cwd = join(root, 'packages', directory)
   const manifest = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'))
   assert.equal(manifest.name, name)
-  assert.equal(manifest.version, '0.1.0-preview.0')
+  assert.equal(manifest.version, '0.1.0-preview.1')
   // Published packages depend on Fastify core, not application ecosystem plugins.
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
     for (const dependency of Object.keys(manifest[field] ?? {})) {
@@ -75,7 +75,7 @@ for (const [directory, name] of packages) {
     assert((await readFile(join(cwd, 'dist/cli.js'), 'utf8')).startsWith('#!/usr/bin/env node'), `${name}: missing CLI shebang`)
   }
   if (directory === 'go') {
-    for (const path of ['templates/gateway/main.go', 'templates/gateway/control.go', 'templates/gateway/registry.go', 'templates/gateway/middleware.go', 'templates/gateway/bridge.go', 'templates/gateway/activation.go', 'templates/go-inspect/main.go']) {
+    for (const path of ['templates/gateway/main.go', 'templates/gateway/control.go', 'templates/gateway/registry.go', 'templates/gateway/middleware.go', 'templates/gateway/bridge.go', 'templates/gateway/activation.go', 'templates/gateway/lifecycle.go', 'templates/go-inspect/main.go']) {
       assert(files.includes(path), `${name}: missing ${path}`)
     }
   }

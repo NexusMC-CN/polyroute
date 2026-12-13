@@ -57,3 +57,51 @@ it('closes application connections after failed candidates and normal shutdown',
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
 }, 120000)
+
+it('keeps Go and Node dependencies alive until in-flight HTTP responses drain', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'polyroute-http-drain-'))
+  let runtime: StartedRuntime | undefined
+  let closing: Promise<void> | undefined
+  try {
+    await mkdir(join(root, 'data'))
+    await mkdir(join(root, 'src/routes/goslow'), { recursive: true })
+    await writeFile(join(root, 'package.json'), '{"name":"drain-app","type":"module"}')
+    await writeFile(join(root, 'go.mod'), 'module example.com/httpdrain\n\ngo 1.26.0\n')
+    await writeFile(join(root, 'src/routes/goslow/route.go'), `package slow
+import ("fmt";"net/http";"os";"time")
+func GET(w http.ResponseWriter,r *http.Request){
+ if err:=os.WriteFile("data/go-entered",[]byte("yes"),0600);err!=nil{panic(err)}
+ for{if _,err:=os.Stat("data/release");err==nil{fmt.Fprint(w,"go-completed");return};select{case <-r.Context().Done():return;case <-time.After(5*time.Millisecond):}}
+}`)
+    await writeFile(join(root, 'app.mjs'), [
+      'import {writeFile,access} from "node:fs/promises"',
+      'import {join} from "node:path"',
+      'export default async function(app){',
+      ' app.get("/nodeslow",async()=>{await writeFile(join(process.cwd(),"data/node-entered"),"yes");while(true){try{await access(join(process.cwd(),"data/release"));break}catch{await new Promise(resolve=>setTimeout(resolve,5))}}return "node-completed"})',
+      '}',
+    ].join('\n'))
+    await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ nodeSnapshot: { exclude: ['data'] }, plugins: [{ name: 'slow', module: './app.mjs' }] }))
+    await buildCommand(root)
+    runtime = await runApplication(root, { port: 0 }, false, () => {}, () => {})
+    const base = 'http://' + runtime.status().publicAddress
+    const responses = Promise.allSettled(['/goslow', '/nodeslow'].map(path => fetch(base + path, { signal: AbortSignal.timeout(10000) }).then(response => response.text())))
+    await vi.waitFor(async () => {
+      expect(await readFile(join(root, 'data/go-entered'), 'utf8')).toBe('yes')
+      expect(await readFile(join(root, 'data/node-entered'), 'utf8')).toBe('yes')
+    }, { timeout: 5000 })
+    closing = runtime.close()
+    runtime = undefined
+    await vi.waitFor(async () => {
+      const reachable = await fetch(base + '/livez', { signal: AbortSignal.timeout(100) }).then(response => { void response.body?.cancel(); return true }, () => false)
+      expect(reachable).toBe(false)
+    }, { timeout: 2000, interval: 10 })
+    await writeFile(join(root, 'data/release'), 'yes')
+    expect(await responses).toEqual([{ status: 'fulfilled', value: 'go-completed' }, { status: 'fulfilled', value: 'node-completed' }])
+    await closing
+    runtime = undefined
+  } finally {
+    await closing
+    await runtime?.close()
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
+  }
+}, 120000)

@@ -83,13 +83,14 @@ function identitySource(main: string, control: string, registry: string, registr
 export async function identifyGateway(projectRoot: string, routes: readonly GatewayGoRoute[], options: GatewayIdentityOptions | string = {}): Promise<GatewayIdentity> {
   const identityOptions = typeof options === 'string' ? { goModuleDir: options } : options
   const limits = resolveGatewayOptions(identityOptions.gateway)
-  const [main, control, registry, middlewareTemplate, bridgeTemplate, activationTemplate, registrationsTemplate] = await Promise.all([
+  const [main, control, registry, middlewareTemplate, bridgeTemplate, activationTemplate, lifecycleTemplate, registrationsTemplate] = await Promise.all([
     readFile(join(templateRoot, 'main.go'), 'utf8'),
     readFile(join(templateRoot, 'control.go'), 'utf8'),
     readFile(join(templateRoot, 'registry.go'), 'utf8'),
     readFile(join(templateRoot, 'middleware.go'), 'utf8'),
     readFile(join(templateRoot, 'bridge.go'), 'utf8'),
     readFile(join(templateRoot, 'activation.go'), 'utf8'),
+    readFile(join(templateRoot, 'lifecycle.go'), 'utf8'),
     registrationSource(identityOptions.registrations ?? [], identityOptions.registeredRoutes ?? []),
   ])
   const fingerprints = await getGoRoutePackageFingerprints(projectRoot, routes.map((route) => ({ routeId: route.id, sourcePath: route.sourcePath })))
@@ -107,7 +108,7 @@ export async function identifyGateway(projectRoot: string, routes: readonly Gate
   const goMod = await readFile(join(host, 'go.mod'), 'utf8')
   const toolchain = identityOptions.goToolchainVersion ?? /toolchain\s+(\S+)/m.exec(goMod)?.[1] ?? /go\s+(\S+)/m.exec(goMod)?.[1] ?? 'go-toolchain-unspecified'
   const buildFingerprint = [goMod, toolchain, context.flags, 'go build -mod=' + context.mode + ' -trimpath -buildvcs=false', JSON.stringify(limits), middleware.digest].join('\0')
-  return identitySource(main + middlewareTemplate + bridgeTemplate + activationTemplate + registrationsTemplate + ipcTemplates.join('\0') + 'registry-generator-v5-ipc', control, registry,
+  return identitySource(main + middlewareTemplate + bridgeTemplate + activationTemplate + lifecycleTemplate + registrationsTemplate + ipcTemplates.join('\0') + 'registry-generator-v5-ipc', control, registry,
     digest(registrySource + packageSource + registrationDigest), buildFingerprint)
 }
 
@@ -221,13 +222,14 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
     const gatewayKey = `gateway_${identity.gatewayArtifactId.slice(0, 16)}`
     const gatewayDir = join(gatewayStaging, 'gateway', gatewayKey)
     await mkdir(gatewayDir, { recursive: true })
-    const [mainTemplate, controlTemplate, registryTemplate, middlewareTemplate, bridgeTemplate, activationTemplate] = await Promise.all([
+    const [mainTemplate, controlTemplate, registryTemplate, middlewareTemplate, bridgeTemplate, activationTemplate, lifecycleTemplate] = await Promise.all([
       readFile(join(templateRoot, 'main.go'), 'utf8'),
       readFile(join(templateRoot, 'control.go'), 'utf8'),
       readFile(join(templateRoot, 'registry.go'), 'utf8'),
       readFile(join(templateRoot, 'middleware.go'), 'utf8'),
       readFile(join(templateRoot, 'bridge.go'), 'utf8'),
       readFile(join(templateRoot, 'activation.go'), 'utf8'),
+      readFile(join(templateRoot, 'lifecycle.go'), 'utf8'),
     ])
     const generatedMain = mainTemplate.replace('@@GATEWAY_ARTIFACT_ID@@', identity.gatewayArtifactId).replace('@@GO_REGISTRY_ID@@', identity.goRegistryId)
       .replace('@@MAX_REQUEST_BODY_BYTES@@', String(limits.maxRequestBodyBytes))
@@ -245,6 +247,7 @@ export async function buildGateway(options: BuildGatewayOptions): Promise<BuiltG
       writeFile(join(gatewayDir, 'middleware.go'), middlewareTemplate),
       writeFile(join(gatewayDir, 'bridge.go'), bridgeTemplate),
       writeFile(join(gatewayDir, 'activation.go'), activationTemplate),
+      writeFile(join(gatewayDir, 'lifecycle.go'), lifecycleTemplate),
       writeFile(join(gatewayDir, 'registration.go'), await registrationSource(options.registrations ?? [], options.registeredRoutes ?? [])),
     ])
     if (operations.length) {

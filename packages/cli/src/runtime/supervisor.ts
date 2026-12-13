@@ -124,12 +124,13 @@ export function assertGenerationIdentity(actual: GatewayIdentity, generation: St
 export function createSupervisor(root: string, buildRoot: string, onDiagnostic: (message: string) => void) {
   const controlToken = createToken()
   const children = new Set<ChildProcess>()
+  const gateways = new Map<ChildProcess, GatewayProcess>()
   let activeNode: NodeProcess | undefined
   let activeGateway: GatewayProcess | undefined
 
   function track(child: ChildProcess) {
     children.add(child)
-    child.once('exit', () => children.delete(child))
+    child.once('exit', () => { children.delete(child); gateways.delete(child) })
     child.on('error', (error) => { children.delete(child); onDiagnostic(error.message) })
     if (child.stderr) child.stderr.on('data', (data: Buffer) => onDiagnostic(data.toString('utf8').trimEnd()))
   }
@@ -164,14 +165,40 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       const ready = parseGatewayStartup(await startup, bridgeToken)
       assertGenerationIdentity(ready, generation)
       if (ready.publicAddress !== '') throw new Error('Candidate Gateway opened a public listener before activation')
-      return { process: child, publicAddress: '', controlAddress: ready.controlAddress, gatewayArtifactId: ready.gatewayArtifactId, bridge: ready.bridge }
+      const gateway = { process: child, publicAddress: '', controlAddress: ready.controlAddress, gatewayArtifactId: ready.gatewayArtifactId, bridge: ready.bridge }
+      gateways.set(child, gateway)
+      return gateway
     } catch (error) { await stop(child); throw error }
+  }
+
+  async function stopGateway(gateway: GatewayProcess) {
+    const child = gateway.process
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+    if (!gateway.controlAddress) return stop(child)
+    const exited = once(child, 'exit')
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 3_000)
+    try {
+      try {
+        const response = await fetch('http://' + gateway.controlAddress + '/__polyroute/control/shutdown', {
+          method: 'POST', headers: { [CONTROL_TOKEN_HEADER]: controlToken },
+          signal: AbortSignal.timeout(500), redirect: 'error',
+        })
+        await response.text()
+        if (!response.ok) child.kill()
+      } catch {
+        // Old generations may predate graceful control, or already be unhealthy.
+        child.kill()
+      }
+      await exited
+    } finally {
+      clearTimeout(timeout)
+    }
   }
 
   async function stopNode(node: ManagedNodeRuntime) {
     await stop(node.process as ChildProcess)
     const gateway = (node as NodeProcess).gateway
-    if (gateway && gateway.process !== activeGateway?.process) await stop(gateway.process)
+    if (gateway && gateway.process !== activeGateway?.process) await stopGateway(gateway)
   }
 
   const supervisor = {
@@ -216,7 +243,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
           ...(discover ? { catalog: freezeNodeRouteCatalog(catalog) } : {}) }
       } catch (error) {
         await stop(child)
-        if (gateway.process !== activeGateway?.process) await stop(gateway.process)
+        if (gateway.process !== activeGateway?.process) await stopGateway(gateway)
         throw error
       } finally { child.off('message', listener) }
     },
@@ -246,7 +273,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       }
     },
     stopGateway(gateway) {
-      return stop(gateway.process as ChildProcess)
+      return stopGateway(gateway as GatewayProcess)
     },
     async startGateway({ generation, node, publicAddress }) {
       const managedNode = node as NodeProcess
@@ -254,7 +281,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       if (!alive(gateway) || gateway.publicAddress !== '') {
         gateway = await prepareGateway(generation)
         try { await updateNodeBridgeConnection(managedNode, gateway) }
-        catch (error) { await stop(gateway.process); throw error }
+        catch (error) { await stopGateway(gateway); throw error }
       }
       try {
         const request = parseActivationRequest({ ...generationIdentity(generation), manifestPath: generation.manifest.generationId + '/manifest.json',
@@ -267,7 +294,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
         gateway.publicAddress = ready.publicAddress
         return gateway
       } catch (error) {
-        await stop(gateway.process)
+        await stopGateway(gateway)
         throw error
       }
     },
@@ -352,6 +379,8 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       }
     },
     async close() {
+      // Public Go and proxied Node requests still need Node/Bridge during drain.
+      await Promise.all([...gateways.values()].map(stopGateway))
       await Promise.all([...children].map(stop))
     },
   }
