@@ -123,7 +123,7 @@ async function stop(child: ChildProcess) {
   await waitForExit(child, exit)
 }
 
-async function waitForExit(child: ChildProcess, exit: Promise<unknown>, graceMs = 2000): Promise<void> {
+export async function waitForExit(child: ChildProcess, exit: Promise<unknown>, graceMs = 2000, forceGraceMs = 1000): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([exit.catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, graceMs) })])
@@ -131,7 +131,7 @@ async function waitForExit(child: ChildProcess, exit: Promise<unknown>, graceMs 
     timer = undefined
     if (child.exitCode !== null || child.signalCode !== null) return
     child.kill('SIGKILL')
-    await Promise.race([exit.catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, graceMs) })])
+    await Promise.race([exit.catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, forceGraceMs) })])
     if (child.exitCode === null && child.signalCode === null) throw new Error('Child process did not exit after forced termination')
   } finally { clearTimeout(timer) }
 }
@@ -258,6 +258,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     const child = gateway.process
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
     if (!gateway.controlAddress) return stop(child)
+    const stopStartedAt = performance.now()
     const exited = once(child, 'exit')
     try {
       const response = await fetch('http://' + gateway.controlAddress + '/__polyroute/control/shutdown', {
@@ -270,7 +271,11 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       // Old generations may predate graceful control, or already be unhealthy.
       child.kill()
     }
-    await waitForExit(child, exited)
+    // Leave a total of at most three seconds for the control request and both
+    // termination phases. The request itself is capped at 500ms.
+    const remainingMs = Math.max(0, 3000 - (performance.now() - stopStartedAt))
+    const gracefulMs = Math.min(1500, remainingMs)
+    await waitForExit(child, exited, gracefulMs, remainingMs - gracefulMs)
   }
 
   function ingressTarget(gateway: GatewayProcess) {

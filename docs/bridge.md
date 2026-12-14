@@ -1,6 +1,6 @@
 # Go Bridge 使用与迁移
 
-Bridge 将私有业务 operation 编译进 Go 应用 Gateway，供 TypeScript、ReScript 和 Fastify 插件调用。preview.2 的常驻公开入口不加载业务 Go 代码，私有 Bridge 仍直接连接对应应用进程。生产接口为 v2 本机 IPC：Windows Named Pipe 或 Linux/macOS UDS。公开 HTTP/WebSocket/SSE 继续使用各运行时原生接口；Bridge 只处理 unary JSON/bytes，流式 Bridge 另立后续里程碑。
+Bridge 将私有业务 operation 编译进 Go 应用 Gateway，供 TypeScript、ReScript 和 Fastify 插件调用。preview.2 的常驻公开入口不加载业务 Go 代码，私有 Bridge 仍直接连接对应应用进程。生产接口为 v2 本机 IPC：Windows Named Pipe 或 Linux/macOS UDS。公开 HTTP/WebSocket/SSE 继续使用各运行时原生接口；Bridge 只处理 unary JSON/bytes，流式 Bridge 另立后续里程碑。CLI 管理的公开入口当前使用 HTTP/1.1；HTTPS 证书终止和 HTTP/2、HTTP/3 由前置代理处理。
 
 ## 配置与 Go 业务函数
 
@@ -108,7 +108,7 @@ bytes 是 Uint8Array 的 opaque binding；提供 byteLength、byteAt、abortCont
 
 GoBridgeError.kind 为 input、business、timeout、cancelled、overload、protocol 或 unavailable；code 提供协议错误类别。应用函数返回普通 Go error 会被映射为 business，协议不暴露其任意内部错误文本；业务可预期的结构化结果应由应用定义 JSON/bytes 响应。
 
-连接绑定 Gateway artifact、随机实例 session 和独立凭证。Node-only 更新保持 Gateway；Go 替换、崩溃恢复和 rollback 通过 Supervisor 准备并认证目标连接后才替换稳定 facade。原在途调用明确完成或失败，不移交或重放到新实例。凭证不进入 Manifest、产物、stdout 或日志。
+连接绑定 Gateway artifact、随机实例 session 和独立凭证。Node-only 更新保持 Gateway；Go 替换、崩溃恢复和 rollback 通过 Supervisor 准备并认证目标连接后才替换稳定 facade。IPC 会话失效时，在途和排队调用失败；后续新调用最多等待一次重新认证，业务调用只发送一次。新 Node Runtime 进程启动自己的 facade；旧进程的在途调用、连接和应用内存不会移交或重放。凭证不进入 Manifest、产物、stdout 或日志。
 
 ## 从 HTTP Bridge v1 迁移
 

@@ -47,7 +47,7 @@ export async function launchIngress(executable: string, artifactId: string, addr
         await Promise.race([exited.catch(() => undefined), new Promise<void>(resolve => { killTimer = setTimeout(resolve, 2000) })])
         clearTimeout(killTimer)
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-        await Promise.race([exited.catch(() => undefined), new Promise<void>(resolve => { killTimer = setTimeout(resolve, 2000) })])
+        await Promise.race([exited.catch(() => undefined), new Promise<void>(resolve => { killTimer = setTimeout(resolve, 1000) })])
       } finally { clearTimeout(killTimer) }
     }
     throw error
