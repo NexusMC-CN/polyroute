@@ -37,3 +37,11 @@
 ## 文件边界
 
 本任务提交只包含 CLI runtime 源码、CLI runtime/command 测试、`docs/runtime.md` 和本报告。另一个 Agent 修改的 Node Bridge 测试与规格文档未包含在本提交。
+
+## 定向复审修复（c913801 后）
+
+- 修复 pending Node 确认丢失后 Gateway 退出的恢复移交：将同一健康 Node 候选转交给 Gateway 事务，未移交时保留原所有权，前置失败清理新建的配对。
+- 修复 Gateway 候选在事务登记前 readiness 失败时跳过清理的问题，Go/Node 独立尽力停止。
+- 在 pending Node/Gateway 内确认具体 Ingress target；持续控制失败达到 3 次且跨度 5 秒时，用原公开地址重启 Ingress 并提交同一候选，成功后清理旧的全局 pending target。
+- 新增 pendingrecovery.test.ts 六个真实进程用例。前四个在修复前复现失败（由原实现者记录 RED），修复后 4/4 通过；后两个补充 Node pending 期间 Ingress 退出/持续失败，未单独记录 RED。
+- 最新验证：pnpm build 退出码 0；pendingrecovery、ingressrecovery、command/recovery 三个文件 9 项测试全部通过，142.91 秒；git diff --check 无错误。

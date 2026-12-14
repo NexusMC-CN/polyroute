@@ -27,6 +27,10 @@ v2 unary 保持原签名、1 MiB payload、64 wire-in-flight、8 MiB payload cre
 
 ## 任务 1：跨语言 v3 frame 与 capability 协商
 
+实施兼容细节：启动连接描述继续使用现有严格的 `protocolVersion: 2` 结构，表示兼容的本机 endpoint/凭证合同；wire version 在新 socket 的 HELLO/ACK 中协商，不能为增加字段破坏旧 Node parser。新版 Node 优先发 v3 HELLO；仅 unary 且握手尚未发送任何业务请求时，可在旧对端关闭连接后重新打开 socket 以 v2 握手。需要 reverse/stream 的会话禁止此降级。握手重试不重放业务请求。v2 编解码默认行为与既有 golden bytes 保持原样，v3 使用显式版本入口。双方固定向量存放于 shared test fixtures，并由生产 Go template 测试 harness 复制读取；不要误测单独的 PoC 实现。
+
+本任务验证声明的 capability 要求和协议握手。涉及注册 API、ready freeze、Go register 的候选 ready 矩阵，分别在任务 2、4、5 的真实应用验收中完成。具体 kind 数值、READY/catalog 状态以及双方严格字段校验在编码前写入共享协议常量和测试向量；不修改已批准的公开 API 或限额。
+
 **文件：** 修改 `packages/shared/src/bridge/ipc/frame.ts`、`connection.ts`、启动 parser/type；修改 `packages/go/templates/gateway/ipc_frame.go`、`ipc_server.go` handshake；测试扩展 `packages/shared/test/bridge/ipc/frame.test.ts`、`connection.test.ts`、Go frame tests。
 
 - [ ] 先写共享的 v3 frame 对照向量：hello capability、奇数 Node call ID、偶数 Gateway call ID、DATA/CREDIT/HALF_CLOSE/CANCEL；沿用所有 v2 bytes 向量。

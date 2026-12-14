@@ -40,7 +40,7 @@ await expect(readConfig(root)).rejects.toThrow(/trustedProxies/i)
 
 - [ ] 运行 `pnpm exec vitest run --config vitest.config.ts packages/cli/test/config/index.test.ts`，确认新增测试在旧 `Required<PolyRouteConfig>` 上失败。
 - [ ] 增加 `IngressOptions` 及空数组缺省；解析每个地址/CIDR 的语法与 prefix 位数，拒绝 host bits 含糊/非法 scope ID/空项/`*`。验证只接受 IPv4/IPv6，不执行 DNS lookup。
-- [ ] 将规范化 allowlist JSON 作为 Ingress startup-only 配置传给子进程；没有 trust 配置时不添加受信默认值。
+- [ ] 将规范化 allowlist JSON 作为 Ingress startup-only 配置传给子进程；Supervisor 保存启动策略，故障重启仍传递同一份值，没有 trust 配置时不添加受信默认值。
 - [ ] 增加 Supervisor/launchIngress 测试，证明精确 allowlist 被传递、空列表仍为空，启动失败不会更改 Gateway/Node 目标；不把 token 输出在 spawn 参数断言或诊断中。
 - [ ] 运行配置与 Ingress launch 定向测试、`pnpm build`、`pnpm check:structure`，检查并提交本任务。
 
@@ -85,8 +85,9 @@ if got := r.Header.Get("X-Forwarded-Proto"); got != "https" { /* assert */ }
 **文件：** 修改 `packages/cli/src/build/app.ts`、`packages/cli/src/runtime/application.ts`；测试扩展 `packages/cli/test/build/inputs.test.ts`、`packages/cli/test/runtime/application.test.ts`。
 
 - [ ] 新增真实/受控 watch 测试：启动后只改 `trustedProxies`；400ms tick 不调用 build/publish，不变化 generation/Gateway/Node/Ingress PID，并发出一次去重的“restart application”诊断。
-- [ ] allowlist 改回原值不重复诊断；重启应用后 Ingress status 显示新策略实际生效。
-- [ ] 在 `buildInputFingerprints()` 中计算与业务构建输入分离的 ingress config identity；从 Node fingerprint 的 `JSON.stringify(config)` 排除 ingress；不要让 watcher 把被排除项误认成已部署的新策略。
+- [ ] allowlist 改回原值不重复诊断；重启应用后通过真实 HTTP 请求验证新策略生效，不为此增加公开状态字段。
+- [ ] 在 `buildInputFingerprints()` 中计算与业务构建输入分离的 ingress config identity；Node fingerprint 使用排除 ingress 的规范配置，并同时处理项目扫描、显式配置文件列表、configDigest 与 Node snapshot 对原始配置字节的引用。根目录 `polyroute.config.*` 属于 CLI 部署输入，排除出业务快照，业务配置摘要来自已解析的构建相关配置；不能只跳过摘要却仍将可变原始文件存入相同 artifact 身份。业务应从独立应用模块导入运行时配置。
+- [ ] 用 JSON、TS、JS、MJS 配置测试验证 ingress-only 修改保持 Node/Gateway 输入身份；构建相关字段仍改变相应身份，快照内容与 artifact 摘要一致。
 - [ ] 记录 active ingress 的启动配置摘要，只有当前运行的信任值和配置文件不同才提示 restart；故障恢复、Node/Go 更新不重载/丢失该值。
 - [ ] 运行 build input、application 定向测试及 `pnpm build`/`pnpm check:structure`，提交本任务。
 
