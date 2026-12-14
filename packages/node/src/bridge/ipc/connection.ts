@@ -6,7 +6,7 @@ import { IpcBridgeError } from './error.js'
 export interface IpcChannel { send(frame: IpcFrame): Promise<void>; close(): Promise<void> }
 interface Write { wire: Uint8Array; release(): void; resolve(): void; reject(error: Error): void }
 
-export async function openIpcConnection(input: IpcBridgeConnection, receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void): Promise<IpcChannel> {
+export async function openIpcConnection(input: IpcBridgeConnection, receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void, signal?: AbortSignal): Promise<IpcChannel> {
   let connection: IpcBridgeConnection
   try { connection = parseIpcBridgeConnection(input) } catch { throw new IpcBridgeError('input', 'Invalid local IPC connection') }
   const socket = createConnection(connection.path), decoder = createIpcFrameDecoder(), writer = new IpcWriterBudget(), writes: Write[] = []
@@ -69,7 +69,7 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
           || Object.keys(metadata).sort().join(',') !== 'clientNonce,gatewayArtifactId,sessionId'
           || metadata.gatewayArtifactId !== connection.gatewayArtifactId || metadata.clientNonce !== nonce
           || typeof metadata.sessionId !== 'string' || !/^[a-f0-9]{32}$/.test(metadata.sessionId)) throw new Error('Invalid ACK')
-        authenticated = true; clearTimeout(handshakeTimer); resolveReady(channel)
+        authenticated = true; clearTimeout(handshakeTimer); signal?.removeEventListener('abort', onAbort); resolveReady(channel)
       }
     } catch { fail(new IpcBridgeError('protocol', 'Invalid IPC peer frame or state')) }
   }
@@ -82,9 +82,13 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
     void channel.send({ kind: 1, mode: 0, requestId: 0n, metadata: { token: connection.token, gatewayArtifactId: connection.gatewayArtifactId, clientNonce: nonce }, payload: new Uint8Array() }).catch(() => {})
   }
   socket.on('data', onData); socket.on('error', onError); socket.on('end', onEnd); socket.once('connect', onConnect)
+  function onAbort(): void { fail(new IpcBridgeError('unavailable', 'IPC handshake cancelled')) }
   socket.once('close', () => {
     fail(new IpcBridgeError('unavailable', 'IPC connection closed'))
     socket.off('data', onData); socket.off('error', onError); socket.off('end', onEnd); socket.off('connect', onConnect)
+    signal?.removeEventListener('abort', onAbort)
   })
+  if (signal?.aborted) onAbort()
+  else signal?.addEventListener('abort', onAbort, { once: true })
   return ready
 }
