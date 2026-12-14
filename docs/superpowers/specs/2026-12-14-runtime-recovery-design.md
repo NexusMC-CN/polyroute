@@ -4,9 +4,8 @@
 
 ## 目标与交付顺序
 
-用户已确认先补恢复闭环，随后扩展 Bridge Stream、Go→Node 反向调用、原生 HTTP/2 和 HTTP/3。本规格覆盖第一个子项目；协议扩展各自经过规格、计划和验收，不在恢复修复中提前改变 IPC wire protocol。
+用户已确认先补恢复闭环，随后扩展 Bridge Stream 与 Go→Node 反向调用；公网 HTTPS 证书、HTTP/2 和 HTTP/3 交给前置反向代理。上游代理的 scheme/IP 信任由独立规格处理。本规格只覆盖恢复闭环，不提前改变 IPC wire protocol。
 
-HTTP/2、HTTP/3 第一版由应用提供现有证书文件；自动申请和续期独立处理。
 
 ## 已验证问题
 
@@ -85,3 +84,7 @@ reload 或入口切换已生效但 ACK 丢失时，保留可能正在接流的�
 ## 保留边界
 
 本阶段不实现 Supervisor 自身热替换、强杀后的孤儿进程接管、持久化发布事务、多实例 HA 或 exactly-once。应用数据库和内存状态不自动恢复；取消不撤销副作用。Linux/macOS 实机和 Go race 的验收须由对应平台执行，不以 Windows 运行代替。
+
+## 后续子项目
+
+恢复验收后执行已批准的对称 Bridge stream/反向调用规格和独立的受信上游代理元数据规格。PolyRoute 当前只提供 HTTP；HTTPS 证书、HTTP/2/3 由前置代理承担，原生 TLS/QUIC 暂不实现。

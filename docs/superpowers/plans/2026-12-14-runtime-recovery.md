@@ -92,4 +92,4 @@ expect(await readFile(pointerPath, 'utf8')).toBe(pointerBefore)
 
 ## 后续子项目
 
-恢复验收后进入对称 Bridge 会话设计，保留 unary API、添加 bytes stream 与 Go→Node 调用；再进入稳定入口 TLS/HTTP2/HTTP3。后续设计必须记录具体进程绑定、流控、取消、证书和回滚语义，获得用户设计确认后实施。
+恢复验收后执行已批准的对称 Bridge stream/反向调用规格和独立的受信上游代理元数据规格。PolyRoute 当前只提供 HTTP；HTTPS 证书、HTTP/2/3 由前置代理承担，原生 TLS/QUIC 暂不实现。
