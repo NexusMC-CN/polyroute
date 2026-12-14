@@ -38,6 +38,9 @@ interface PendingNodeRecovery {
   previous: NodeProcess
   candidate: NodeProcess
   request: ReloadRequest
+  ingressFailures: number
+  ingressFailedSince?: number
+  ingressTarget?: IngressTarget
 }
 
 interface PendingGatewayRecovery {
@@ -51,6 +54,8 @@ interface PendingGatewayRecovery {
   bridgeRebindRequired: boolean
   bridgeConfirmed: boolean
   ingressTarget?: IngressTarget
+  ingressFailures: number
+  ingressFailedSince?: number
 }
 
 export interface BridgeRebindGateway { gatewayArtifactId: string; bridge?: IpcBridgeConnection }
@@ -304,6 +309,39 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     return true
   }
 
+  async function restartIngressForTarget(generation: StagedGeneration, gateway: GatewayProcess, target: IngressTarget): Promise<void> {
+    const address = activeIngress?.publicAddress || activeGateway?.publicAddress || gateway.publicAddress
+    if (activeIngress) {
+      await stopGateway(activeIngress, activeIngress.controlToken)
+      activeIngress = undefined
+    }
+    await publishIngress(generation, gateway, address, target)
+  }
+
+  async function confirmRecoveryIngress(
+    generation: StagedGeneration, gateway: GatewayProcess, target: IngressTarget, address: string,
+    pending: { ingressFailures: number; ingressFailedSince?: number },
+  ): Promise<void> {
+    if (!activeIngress || !childAlive(activeIngress.process)) {
+      await publishIngress(generation, gateway, address, target)
+    } else {
+      try {
+        await switchIngress(activeIngress, target, recoverySignal)
+        gateway.publicAddress = activeIngress.publicAddress
+      } catch (error) {
+        const now = Date.now()
+        if (pending.ingressFailures === 0) pending.ingressFailedSince = now
+        pending.ingressFailures += 1
+        recovery.failed('ingress', now)
+        if (pending.ingressFailures < 3 || now - pending.ingressFailedSince! < 5000) throw error
+        await restartIngressForTarget(generation, gateway, target)
+      }
+    }
+    pending.ingressFailures = 0
+    pending.ingressFailedSince = undefined
+    recovery.succeeded('ingress')
+  }
+
   function gatewayActivationRequest(generation: StagedGeneration, node: NodeProcess, publicAddress: string): ActivationRequest {
     return parseActivationRequest({ ...nodeReloadRequest(generation, node), publicAddress })
   }
@@ -510,6 +548,45 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     if (!recovery.canAttempt('node')) return false
     try {
       if (closing) return false
+      const currentGateway = supervisor.getActiveGateway()
+      if (!childAlive(currentGateway.process)) {
+        if (pendingGateway) return finishGatewayRecovery()
+        let replacement: GatewayProcess | undefined
+        let replacementNode: NodeProcess | undefined
+        try {
+          replacement = await prepareGateway(pending.generation)
+          const node = childAlive(pending.candidate.process)
+            ? pending.candidate
+            : await supervisor.startNode(pending.generation, false, replacement)
+          replacementNode = node
+          pendingGateway = {
+            generation: pending.generation, previousGateway: currentGateway, previousNode: pending.previous,
+            gateway: replacement, node,
+            activationRequest: gatewayActivationRequest(pending.generation, node,
+              pending.generation.ingressExecutablePath ? await availableLoopbackAddress() : currentGateway.publicAddress),
+            previousStopped: true,
+            bridgeRebindRequired: node === pending.candidate && node.gateway.process !== replacement.process,
+            bridgeConfirmed: node !== pending.candidate,
+            ingressFailures: 0,
+          }
+          recovery.setPending('gateway', true)
+          pendingNode = undefined
+          return finishGatewayRecovery()
+        } catch (error) {
+          if (!pendingGateway) {
+            if (replacement) {
+              try { await stopGateway(replacement) }
+              catch (stopError) { onDiagnostic('Unpublished recovery Gateway could not be stopped: ' + String(stopError)) }
+            }
+            if (replacementNode && replacementNode !== pending.candidate) {
+              try { await stopNode(replacementNode) }
+              catch (stopError) { onDiagnostic('Unpublished recovery Node could not be stopped: ' + String(stopError)) }
+            }
+          }
+          recovery.failed('gateway')
+          throw error
+        }
+      }
       if (!childAlive(pending.candidate.process)) {
         const candidate = await supervisor.startNode(pending.generation, false, supervisor.getActiveGateway())
         if (!(await healthyNode(candidate, pending.generation))) {
@@ -519,12 +596,24 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
         pending.candidate = candidate
         pending.request = nodeReloadRequest(pending.generation, candidate)
       }
-      const response = await supervisor.reloadGateway(supervisor.getActiveGateway(), pending.request, controlToken)
+      const gateway = supervisor.getActiveGateway() as GatewayProcess
+      const response = parseReloadResponse(await controlRequest('http://' + gateway.controlAddress + RELOAD_PATH, {
+        method: 'POST', headers: { [CONTROL_TOKEN_HEADER]: controlToken, 'content-type': 'application/json' },
+        body: JSON.stringify(pending.request),
+      }))
       if (!response.ok) throw new Error('Gateway rejected Node recovery: ' + response.error)
       assertGenerationIdentity(response, pending.generation)
+      gateway.identity = { generationId: response.generationId, gatewayArtifactId: response.gatewayArtifactId,
+        nodeArtifactId: response.nodeArtifactId, goRegistryId: response.goRegistryId }
+      if (pending.generation.ingressExecutablePath) {
+        pending.ingressTarget ??= ingressTarget(gateway)
+        await confirmRecoveryIngress(pending.generation, gateway, pending.ingressTarget, gateway.publicAddress, pending)
+      }
       // Only this concrete reload acknowledgement proves the selected endpoint.
       supervisor.setActiveNode(pending.candidate)
       pendingNode = undefined
+      pendingIngress = false
+      pendingIngressTarget = undefined
       recovery.succeeded('node')
       try { await stopNode(pending.previous) }
       catch (error) { onDiagnostic('Recovered Node Runtime, but the previous child is still tracked for shutdown: ' + (error instanceof Error ? error.message : String(error))) }
@@ -541,7 +630,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     try {
       candidate = await supervisor.startNode(generation, false, supervisor.getActiveGateway())
       if (!(await healthyNode(candidate, generation))) throw new Error('Replacement Node readiness does not match the active Manifest')
-      pendingNode = { generation, previous: supervisor.getActiveNode(), candidate, request: nodeReloadRequest(generation, candidate) }
+      pendingNode = { generation, previous: supervisor.getActiveNode(), candidate, request: nodeReloadRequest(generation, candidate), ingressFailures: 0 }
       recovery.setPending('node', true)
     } catch (error) {
       if (candidate) await stopNode(candidate)
@@ -587,11 +676,13 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       if (pending.generation.ingressExecutablePath) {
         // A same-generation readiness response cannot prove ingress selection.
         pending.ingressTarget ??= ingressTarget(pending.gateway)
-        await publishIngress(pending.generation, pending.gateway, pending.previousGateway.publicAddress, pending.ingressTarget)
+        await confirmRecoveryIngress(pending.generation, pending.gateway, pending.ingressTarget, pending.previousGateway.publicAddress, pending)
       }
       supervisor.setActiveGateway(pending.gateway)
       supervisor.setActiveNode(pending.node)
       pendingGateway = undefined
+      pendingIngress = false
+      pendingIngressTarget = undefined
       recovery.succeeded('gateway')
       recovery.succeeded('node')
       if (pending.previousGateway.process !== pending.gateway.process) {
@@ -626,13 +717,19 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       const publicAddress = generation.ingressExecutablePath ? await availableLoopbackAddress() : previousGateway.publicAddress
       const activationRequest = gatewayActivationRequest(generation, node, publicAddress)
       pending = { generation, previousGateway, previousNode, gateway, node, activationRequest, previousStopped: false,
-        bridgeRebindRequired: node === previousNode, bridgeConfirmed: node !== previousNode }
+        bridgeRebindRequired: node === previousNode, bridgeConfirmed: node !== previousNode, ingressFailures: 0 }
       pendingGateway = pending
       recovery.setPending('gateway', true)
     } catch (error) {
-      if (pendingGateway !== pending) {
-        if (gateway) await stopGateway(gateway)
-        if (node && node !== previousNode) await stopNode(node)
+      if (pending === undefined || pendingGateway !== pending) {
+        if (gateway) {
+          try { await stopGateway(gateway) }
+          catch (stopError) { onDiagnostic('Unpublished Gateway candidate could not be stopped: ' + String(stopError)) }
+        }
+        if (node && node !== previousNode) {
+          try { await stopNode(node) }
+          catch (stopError) { onDiagnostic('Unpublished Node candidate could not be stopped: ' + String(stopError)) }
+        }
       }
       recovery.failed('gateway')
       throw error
