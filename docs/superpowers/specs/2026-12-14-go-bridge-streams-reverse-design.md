@@ -22,7 +22,7 @@ JSON、Protobuf 等 schema 继续由应用编解码；PolyRoute 管理 operation
 
 新版 Gateway 同时接收 v2 unary 会话和 v3 完整会话；新版 Node 优先协商 v3。若对端只有 v2，且应用只调用现有 unary API，则允许 v2。Node 注册了 handler 或 Go Gateway 注册了 v3 reverse/stream capability 时，不兼容必须在候选 `ready` 前失败；禁止静默降级、把调用发成公网 HTTP 或提交候选。
 
-新协议的 feature set 固定为 `unary-json`、`unary-bytes`、`reverse-json`、`reverse-bytes`、`stream-bytes`。首版不做任意 codec/schema 插件。operation name、mode 和每侧 handler registry 在 ready 前校验、冻结；重名、同名跨向冲突、不匹配 mode 都是候选启动错误。
+新协议的 feature set 固定为 `unary-json`、`unary-bytes`、`reverse-json`、`reverse-bytes`、`stream-bytes`。首版不做任意 codec/schema 插件。operation name 和 mode 在各接收方独立命名空间中唯一；同名的 Go 与 Node handler 可以共存，因为调用 API 已决定方向。每侧 registry 在 ready 前校验、冻结；接收方内部重名或 mode 不匹配都是候选启动错误。
 
 ## 对外调用形态
 
@@ -41,12 +41,6 @@ app.polyrouteGo!.registerStream('archive.read', async (stream, { signal }) => {
 应用配置保留既有 `gateway.bridge.operations`；新增 `gateway.bridge.register` 指定 Go 注册入口。该入口使用标准 context/io、Go 结构接口，无需 SDK 或引用 `.polyroute` / 随机生成 Go 包路径：
 
 ```go
-type Stream interface {
-    io.Reader
-    io.Writer
-    CloseWrite() error
-}
-
 func RegisterBridge(r interface {
     HandleJSON(string, func(context.Context, []byte) ([]byte, error)) error
     HandleBytes(string, func(context.Context, []byte) ([]byte, error)) error
