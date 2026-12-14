@@ -50,10 +50,10 @@ type Stream interface {
 func RegisterBridge(r interface {
     HandleJSON(string, func(context.Context, []byte) ([]byte, error)) error
     HandleBytes(string, func(context.Context, []byte) ([]byte, error)) error
-    HandleStream(string, func(context.Context, Stream) error) error
+    HandleStream(string, func(context.Context, io.Reader, io.Writer, func() error) error) error
     CallNodeJSON(context.Context, string, []byte) ([]byte, error)
     CallNodeBytes(context.Context, string, []byte) ([]byte, error)
-    CallNodeStream(context.Context, string, Stream) error
+    CallNodeStream(context.Context, string, io.Reader, io.Writer, func() error) error
 }) error {
     return r.HandleJSON("quote", Quote)
 }
@@ -79,9 +79,9 @@ Node 在私有启动消息和 Bridge HELLO 中携带该 instance ID；Gateway se
 
 ## Stream、背压与生命周期
 
-首版 stream 只承载 opaque bytes。Node `Duplex` 与 Go `io.Reader`/`io.Writer`/`CloseWrite()` 表达全双工逻辑流。`CloseWrite()` 发送该方向 HALF_CLOSE，另一方向仍可读取和发送；不能以关闭整个 Named Pipe/UDS socket 实现半关闭。单向源端 EOF 产生 HALF_CLOSE；只有协议终态才表示 stream 成功结束，底层 IPC EOF 表示整个会话失败。
+首版 stream 只承载 opaque bytes。Node `Duplex` 与 Go `io.Reader`/`io.Writer`/`closeWrite func() error` 表达全双工逻辑流，避免用户定义的命名接口在函数参数处妨碍 Go 类型兼容。`closeWrite()` 发送该方向 HALF_CLOSE，另一方向仍可读取和发送；不能以关闭整个 Named Pipe/UDS socket 实现半关闭。单向源端 EOF 产生 HALF_CLOSE；只有协议终态才表示 stream 成功结束，底层 IPC EOF 表示整个会话失败。
 
-协议包括 OPEN/CALL、RESULT、ERROR、DATA、CREDIT、HALF_CLOSE、CANCEL 和终止帧。每个会话的单侧请求 ID 单调分配且不得复用；双向请求使用互不冲突的 ID 空间。stream ID 只在会话内有效。无效方向、重复终止、超出授信的数据和未知 ID 关闭会话并返回 protocol 错误。
+协议包括 OPEN/CALL、RESULT、ERROR、DATA、CREDIT、HALF_CLOSE、CANCEL 和终止帧。每个会话的 Node 发起请求使用单调递增奇数 ID，Gateway 发起请求使用单调递增偶数 ID；ID 不得复用，stream 复用其 OPEN 请求 ID，ID 只在会话内有效。无效方向、重复终止、超出授信的数据和未知 ID 关闭会话并返回 protocol 错误。
 
 每条流双向各自授信。首版每个方向初始 window 和单 DATA chunk 上限均为 64 KiB；应用消费后才归还信用。每 session 最多 32 条活跃流，每 Gateway 最多 64 条 Bridge 流；控制帧和 CANCEL 预留独立有界 writer 容量，不允许 DATA 排队阻塞取消。单 session 所有未消费 payload 与等待发送数据合计最多 8 MiB；达到配额明确 overload/终止对应新调用。
 
