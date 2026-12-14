@@ -95,6 +95,16 @@ if got := r.Header.Get("X-Forwarded-Proto"); got != "https" { /* assert */ }
 **文件：** 更新 `README.md`、`docs/runtime.md`、`docs/streaming.md`、必要的当前验证文档。
 
 - [ ] 文档写明 PolyRoute 直接入口是 HTTP/1.1；Nginx/Caddy 终止 TLS 并可承担外部 H2/H3。给出 Nginx 覆盖 Host/XFF/XFP 和 WebSocket Upgrade 的片段，说明 trustedProxies CIDR 需精确配置。
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+```
+
+该 map 放在 Nginx `http` 上下文；location 内设置 `proxy_http_version 1.1`、Upgrade、Connection、Host、`X-Forwarded-For $remote_addr` 与 `X-Forwarded-Proto $scheme`。
+
 - [ ] SSE 示例注明外部代理关闭 buffering 并配置合适读超时；项目本身不承诺对外 H2/H3。
 - [ ] 写清单跳规范：最后一跳受信 proxy 必须覆盖为单个 XFF IP 和单个 XFP `http|https`，不得追加客户端自带链。PolyRoute 不伪造 Go `r.TLS`。
 - [ ] 使用 verification-before-completion 逐项跑 `pnpm check:structure`、`pnpm build`、`pnpm typecheck`、`pnpm test`、`pnpm verify:packages`、`pnpm verify:install` 与 `git diff --check`；保存实际输出。
