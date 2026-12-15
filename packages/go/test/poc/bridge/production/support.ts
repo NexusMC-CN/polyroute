@@ -33,11 +33,12 @@ export async function prepareProduction() {
   const directory = await mkdtemp(join(tmpdir(), 'polyroute-production-ipc-'))
   try {
     await cp(fileURLToPath(new URL('.', import.meta.url)), directory, { recursive: true, filter: path => !path.endsWith('.ts') })
-    for (const name of ['ipc_frame.go', 'ipc_json.go', 'ipc_server.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go']) await copyFile(join(templates, name), join(directory, name))
+    for (const name of ['ipc_frame.go', 'ipc_json.go', 'ipc_server.go', 'ipc_v3.go', 'ipc_stream.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go']) await copyFile(join(templates, name), join(directory, name))
     await copyFile(fileURLToPath(new URL('../../../../../shared/test/bridge/ipc/v3vectors.json', import.meta.url)), join(directory, 'v3vectors.json'))
     const before = await moduleHash(directory), env = { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'local' }
     const runGo = async (args: string[], extra: Record<string, string> = {}) => {
       try { return await exec('go', args, { cwd: directory, env: { ...env, ...extra }, windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }) }
+      catch(error){const failure=error as Error & {stdout?:string;stderr?:string};throw new Error([failure.message,failure.stdout,failure.stderr].filter(Boolean).join('\n'))}
       finally { if (await moduleHash(directory) !== before) throw new Error('Go module metadata changed') }
     }
     await runGo(['test', '-mod=readonly', '-count=1', '-v', './...'])
@@ -66,7 +67,7 @@ export async function prepareProduction() {
         try {
           const startup = await next()
           const connection: IpcBridgeConnection = { protocolVersion: 2, ...startup, token, ...IPC_LIMITS }
-          return { connection, child, control: async (command: string) => { child.stdin!.write(command + String.fromCharCode(10)); return next() },
+          return { connection, child, diagnostic: () => diagnostic, control: async (command: string) => { child.stdin!.write(command + String.fromCharCode(10)); return next() },
             async stop() { child.stdin?.end(); let timer: ReturnType<typeof setTimeout> | undefined; try { await Promise.race([closed, new Promise<void>(resolve => { timer = setTimeout(() => { child.kill(); resolve() }, 3000) })]); await closed } finally { clearTimeout(timer); lines.close() } },
           }
         } catch (error) { child.kill(); await closed; lines.close(); throw error }

@@ -29,14 +29,16 @@ var ipcExecutions = make(chan struct{}, 64)
 var ipcRequests = make(chan struct{}, 128)
 
 type ipcOperation struct {
-	Mode    byte
-	Handler func(context.Context, []byte) ([]byte, error)
+	Mode          byte
+	Handler       func(context.Context, []byte) ([]byte, error)
+	StreamHandler func(context.Context, io.Reader, io.Writer, func() error) error
 }
 type ipcServer struct {
 	Path            string
 	listener        net.Listener
 	token, artifact string
 	operations      map[string]ipcOperation
+	peers           map[string]*ipcV3Session
 	mu              sync.Mutex
 	connections     map[net.Conn]bool
 	closed          bool
@@ -56,7 +58,7 @@ func startIPCServer(token, artifact string, operations map[string]ipcOperation) 
 	}
 	registry := make(map[string]ipcOperation, len(operations))
 	for name, operation := range operations {
-		if len(name) > 128 || !ipcOperationPattern.MatchString(name) || operation.Mode > 1 || operation.Handler == nil {
+		if len(name) > 128 || !ipcOperationPattern.MatchString(name) || operation.Mode > 2 || operation.Mode < 2 && operation.Handler == nil || operation.Mode == 2 && operation.StreamHandler == nil {
 			return nil, errors.New("invalid compiled IPC operation")
 		}
 		registry[name] = operation
@@ -134,7 +136,7 @@ func ipcCapabilityList(value any) ([]string, bool) {
 func ipcNegotiateCapabilities(offered, required []string) ([]string, bool) {
 	common := []string{}
 	present := map[string]bool{}
-	for _, local := range []string{"unary-json", "unary-bytes"} {
+	for _, local := range ipcSupportedCapabilities {
 		for _, remote := range offered {
 			if local == remote {
 				common = append(common, local)
@@ -149,6 +151,9 @@ func ipcNegotiateCapabilities(offered, required []string) ([]string, bool) {
 	}
 	return common, true
 }
+
+var ipcSupportedCapabilities = []string{"unary-json", "unary-bytes"}
+
 func (server *ipcServer) handshake(conn net.Conn, reader *bufio.Reader) (*ipcHello, bool) {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	prefix, err := reader.Peek(3)
@@ -231,18 +236,27 @@ func ipcReadSessionFrame(conn net.Conn, reader io.Reader, version byte) (ipcFram
 }
 
 type ipcSession struct {
-	version byte
-	server  *ipcServer
-	conn    net.Conn
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.Mutex
-	calls   map[uint64]context.CancelFunc
-	queued  int
-	output  chan []byte
+	owned interface {
+		reserve(int) bool
+		release(int)
+	}
+	sendFrame func(ipcFrame)
+	version   byte
+	server    *ipcServer
+	conn      net.Conn
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	calls     map[uint64]context.CancelFunc
+	queued    int
+	output    chan []byte
 }
 
 func (server *ipcServer) serve(conn net.Conn, reader io.Reader, hello *ipcHello) {
+	if hello.Version == 3 {
+		server.serveV3(conn, reader, hello)
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	session := &ipcSession{server: server, conn: conn, ctx: ctx, cancel: cancel, calls: make(map[uint64]context.CancelFunc), output: make(chan []byte, 128)}
 	session.version = hello.Version
@@ -290,48 +304,75 @@ func (server *ipcServer) serve(conn net.Conn, reader io.Reader, hello *ipcHello)
 			return
 		}
 		lastID = frame.RequestID
-		name, nameOK := frame.Metadata["operation"].(string)
-		budget, budgetOK := frame.Metadata["timeoutMs"].(float64)
-		if !nameOK || len(name) > 128 || !ipcOperationPattern.MatchString(name) || !budgetOK || budget < 1 || budget > 30000 || budget != float64(int64(budget)) {
+		if !session.beginCall(frame, ctx) {
 			return
 		}
-		operation, exists := server.operations[name]
-		if !exists || operation.Mode != frame.Mode {
-			session.failure(frame, "input", "OPERATION")
-			continue
-		}
-		if frame.Mode == 0 && !ipcValidJSON(frame.Payload) {
-			session.failure(frame, "input", "JSON")
-			continue
-		}
-		session.mu.Lock()
-		full := len(session.calls) >= 64
-		session.mu.Unlock()
-		if full {
-			session.failure(frame, "overload", "IN_FLIGHT")
-			continue
-		}
-		select {
-		case ipcRequests <- struct{}{}:
-		default:
-			session.failure(frame, "overload", "TOTAL")
-			continue
-		}
-		select {
-		case ipcExecutions <- struct{}{}:
-		default:
-			<-ipcRequests
-			session.failure(frame, "overload", "EXECUTION")
-			continue
-		}
-		callCtx, stop := context.WithTimeout(ctx, time.Duration(budget)*time.Millisecond)
-		session.mu.Lock()
-		session.calls[frame.RequestID] = stop
-		session.mu.Unlock()
-		go session.execute(frame, operation, callCtx, stop)
 	}
 }
+func (session *ipcSession) beginCall(frame ipcFrame, ctx context.Context) bool {
+	name, nameOK := frame.Metadata["operation"].(string)
+	budget, budgetOK := frame.Metadata["timeoutMs"].(float64)
+	if len(frame.Metadata) != 2 || frame.Mode > 1 || !nameOK || len(name) > 128 || !ipcOperationPattern.MatchString(name) || !budgetOK || budget < 1 || budget > 30000 || budget != float64(int64(budget)) {
+		return false
+	}
+	operation, exists := session.server.operations[name]
+	if !exists || operation.Mode != frame.Mode {
+		session.failure(frame, "input", "OPERATION")
+		return true
+	}
+	if frame.Mode == 0 && !ipcValidJSON(frame.Payload) {
+		session.failure(frame, "input", "JSON")
+		return true
+	}
+	session.mu.Lock()
+	full := len(session.calls) >= 64
+	session.mu.Unlock()
+	if full {
+		session.failure(frame, "overload", "IN_FLIGHT")
+		return true
+	}
+	cost := ipcHeaderBytes + ipcMaxMetadata + len(frame.Payload)
+	if session.owned != nil && !session.owned.reserve(cost) {
+		session.failure(frame, "overload", "CAPACITY")
+		return true
+	}
+	admitted := false
+	defer func() {
+		if !admitted && session.owned != nil {
+			session.owned.release(cost)
+		}
+	}()
+	select {
+	case ipcRequests <- struct{}{}:
+	default:
+		session.failure(frame, "overload", "TOTAL")
+		return true
+	}
+	select {
+	case ipcExecutions <- struct{}{}:
+	default:
+		<-ipcRequests
+		session.failure(frame, "overload", "EXECUTION")
+		return true
+	}
+	callCtx, stop := context.WithTimeout(ctx, time.Duration(budget)*time.Millisecond)
+	session.mu.Lock()
+	session.calls[frame.RequestID] = stop
+	session.mu.Unlock()
+	admitted = true
+	go session.execute(frame, operation, callCtx, stop)
+	return true
+}
 func (session *ipcSession) execute(frame ipcFrame, operation ipcOperation, ctx context.Context, stop context.CancelFunc) {
+	cost := ipcHeaderBytes + ipcMaxMetadata + len(frame.Payload)
+	inputHeld := session.owned != nil
+	releaseInput := func() {
+		if inputHeld {
+			inputHeld = false
+			session.owned.release(cost)
+		}
+	}
+	defer releaseInput()
 	released := false
 	releaseExecution := func() {
 		if released {
@@ -359,6 +400,8 @@ func (session *ipcSession) execute(frame ipcFrame, operation ipcOperation, ctx c
 		}()
 		output, err = operation.Handler(ctx, frame.Payload)
 	}()
+	releaseInput()
+	frame.Payload = nil
 	contextError := ctx.Err()
 	releaseExecution()
 	if contextError != nil {
@@ -381,12 +424,23 @@ func (session *ipcSession) execute(frame ipcFrame, operation ipcOperation, ctx c
 		session.failure(frame, "business", "RESULT")
 		return
 	}
+	if session.owned != nil {
+		if !session.owned.reserve(len(output)) {
+			session.failure(frame, "overload", "CAPACITY")
+			return
+		}
+		defer session.owned.release(len(output))
+	}
 	session.send(ipcFrame{Kind: 4, Mode: frame.Mode, RequestID: frame.RequestID, Metadata: map[string]any{}, Payload: output})
 }
 func (session *ipcSession) failure(frame ipcFrame, kind, code string) {
 	session.send(ipcFrame{Kind: 5, Mode: frame.Mode, RequestID: frame.RequestID, Metadata: map[string]any{"kind": kind, "code": code, "message": "Bridge operation failed: " + code}})
 }
 func (session *ipcSession) send(frame ipcFrame) {
+	if session.sendFrame != nil {
+		session.sendFrame(frame)
+		return
+	}
 	metadata, err := json.Marshal(frame.Metadata)
 	if err != nil {
 		session.cancel()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -24,6 +25,22 @@ func main() {
 	releaseOrder := func() { orderOnce.Do(func() { close(orderGate) }) }
 	echo := func(_ context.Context, input []byte) ([]byte, error) { return input, nil }
 	operations := map[string]ipcOperation{
+		"callback.json": {Mode: 0, Handler: func(ctx context.Context, input []byte) ([]byte, error) {
+			return ipcCallNode(ctx, "node.echo", 0, input)
+		}},
+		"callback.bytes": {Mode: 1, Handler: func(ctx context.Context, input []byte) ([]byte, error) {
+			return ipcCallNode(ctx, "node.bytes", 1, input)
+		}},
+		"background.bytes": {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) {
+			return ipcCallNode(context.Background(), "node.bytes", 1, nil)
+		}},
+		"echo.stream": {Mode: 2, StreamHandler: func(ctx context.Context, input io.Reader, output io.Writer, closeWrite func() error) error {
+			_, err := io.Copy(output, input)
+			return err
+		}},
+		"callback.stream": {Mode: 2, StreamHandler: func(ctx context.Context, input io.Reader, output io.Writer, closeWrite func() error) error {
+			return ipcCallNodeStream(ctx, "node.stream", input, output, closeWrite)
+		}},
 		"unsafe.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) { return []byte("9007199254740992"), nil }},
 		"deep.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) {
 			return []byte(strings.Repeat("[", 129) + "null" + strings.Repeat("]", 129)), nil

@@ -80,7 +80,7 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
     failure(call.id,2,kind,code)
   }
   function finishIncomingStream(call:StreamCall):void {
-    if(!call.incoming||!call.handlerDone||!call.stream.halvesClosed||call.terminalSent||closed)return
+    if(!call.incoming||!call.handlerDone||!call.stream.halvesClosed||!call.stream.writableFinished||call.terminalSent||closed)return
     call.terminalSent=true;stopStreamTimer(call);quiet({kind:11,mode:2,requestId:call.id,payload:empty})
   }
   function createStream(id:bigint,inbound:boolean,timeoutMs:number,held:boolean,callSignal?:AbortSignal):StreamCall {
@@ -94,7 +94,7 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
       call.cancelled=true;stopStreamTimer(call);call.controller.abort(error)
       if(inbound)finishStreamError(call,error instanceof IpcBridgeError&&(error.kind==='cancelled'||error.kind==='timeout')?error.kind:'business','HANDLER')
     }})
-    if(inbound)call.stream.on('error',()=>{})
+    if(inbound){call.stream.on('error',()=>{});call.stream.on('finish',()=>finishIncomingStream(call))}
     streams.set(id,call)
     const abort=(kind:'cancelled'|'timeout')=>{
       if(inbound)finishStreamError(call,kind,'CONTEXT')
@@ -140,7 +140,7 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
   function receiveOpen(frame:IpcFrame,operation:string,timeoutMs:number):void {
     if(streams.size>=32)throw protocol('Peer exceeded Bridge stream quota')
     const held=budget.reserve(headerCost),call=createStream(frame.requestId,true,timeoutMs,held),entry=registry.get(operation)
-    if(!held){finishStreamError(call,'overload','CAPACITY');return}
+    if(!held||!call.stream.admitted){finishStreamError(call,'overload','CAPACITY');return}
     if(!entry||entry.mode!==2){finishStreamError(call,'input','OPERATION');return}
     if(!registry.acquireExecution()){finishStreamError(call,'overload','EXECUTION');return}
     const execute=async()=>{
@@ -227,6 +227,7 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
       const prepared=prepareIpcCall(operation,1,empty,options,connection.requestTimeoutMs,budget.availableBytes)
       if(!budget.reserve(headerCost))throw new IpcBridgeError('overload','Bridge session buffer capacity exceeded')
       const id=allocate(),call=createStream(id,false,Math.max(1,prepared.deadline-performance.now()),true,prepared.signal)
+      if(!call.stream.admitted){call.stream.shutdown();removeStream(call);throw new IpcBridgeError('overload','Bridge receive window capacity exceeded')}
       call.opened=send({kind:7,mode:2,requestId:id,metadata:{operation,timeoutMs:Math.max(1,Math.floor(prepared.deadline-performance.now()))},payload:empty})
       void call.opened.catch(()=>{})
       return call.stream

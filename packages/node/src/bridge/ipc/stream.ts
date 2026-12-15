@@ -26,6 +26,8 @@ type WriteCallback = (error?: Error | null) => void
 
 /** Application byte delivery, rather than socket drain, returns receive credit. */
 export class CreditDuplex extends Duplex {
+  readonly admitted: boolean
+  private windowHeld = false
   private receiveWindow = IPC_STREAM_LIMITS.windowBytes as number
   private sendWindow = IPC_STREAM_LIMITS.windowBytes as number
   private unread = 0
@@ -37,6 +39,7 @@ export class CreditDuplex extends Duplex {
   private readonly pendingReservations = new Set<() => void>()
   constructor(private readonly transport: CreditStreamTransport) {
     super({ allowHalfOpen: true, autoDestroy: false, readableHighWaterMark: 65536, writableHighWaterMark: 65536 })
+    this.admitted = this.windowHeld = transport.budget.reserve(IPC_STREAM_LIMITS.windowBytes)
     const closeCompleted = () => { if (this.terminal && this.readableEnded && this.writableFinished) this.destroy() }
     this.on('end', closeCompleted); this.on('finish', closeCompleted)
   }
@@ -46,7 +49,7 @@ export class CreditDuplex extends Duplex {
     if (event === 'data' && !this.destroyed) {
       const bytes = (args[0] as Uint8Array).byteLength
       if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > this.unread) throw new IpcBridgeError('protocol', 'Invalid Bridge stream consumption')
-      this.unread -= bytes; this.transport.budget.release(bytes); this.receiveWindow += bytes
+      this.unread -= bytes; this.receiveWindow += bytes
       if (bytes && !this.terminal) void this.transport.send({ kind: 9, mode: 2, requestId: this.transport.requestId, metadata: { bytes }, payload: new Uint8Array() }).catch(error => this.shutdown(error))
     }
     return super.emit(event, ...args)
@@ -57,7 +60,7 @@ export class CreditDuplex extends Duplex {
     const format = typeof encoding === 'string' ? encoding : undefined
     const bytes = typeof chunk === 'string' ? Buffer.byteLength(chunk, format) : chunk instanceof Uint8Array ? chunk.byteLength : -1
     if (bytes < 0) throw new TypeError('Bridge stream writes require bytes or a string')
-    if (!this.transport.budget.reserve(bytes)) {
+    if (!this.admitted || !this.transport.budget.reserve(bytes)) {
       const error = new IpcBridgeError('overload', 'Bridge session buffer capacity exceeded')
       this.destroy(error); if (done) queueMicrotask(() => done(error)); return false
     }
@@ -94,7 +97,7 @@ export class CreditDuplex extends Duplex {
   receiveData(payload: Uint8Array, discard = false): void {
     if (this.peerHalfClosed || !discard && (this.terminal || this.destroyed) || !payload.byteLength || payload.byteLength > IPC_STREAM_LIMITS.chunkBytes || payload.byteLength > this.receiveWindow) throw new IpcBridgeError('protocol', 'Bridge stream receive credit exceeded')
     if (discard) { this.receiveWindow -= payload.byteLength; return }
-    if (!this.transport.budget.reserve(payload.byteLength)) throw new IpcBridgeError('overload', 'Bridge session receive capacity exceeded')
+    if (!this.windowHeld) throw new IpcBridgeError('overload', 'Bridge stream receive window unavailable')
     this.receiveWindow -= payload.byteLength; this.unread += payload.byteLength
     this.push(Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength))
   }
@@ -115,7 +118,8 @@ export class CreditDuplex extends Duplex {
   override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
     this.failure = error ?? new IpcBridgeError('cancelled', 'Bridge stream cancelled')
     const wake = this.wakeWriter; this.wakeWriter = undefined; wake?.()
-    if (this.unread) { this.transport.budget.release(this.unread); this.unread = 0 }
+    this.unread = 0
+    if (this.windowHeld) { this.windowHeld = false; this.transport.budget.release(IPC_STREAM_LIMITS.windowBytes) }
     for (const release of this.pendingReservations) release()
     if (!this.terminal) {
       this.terminal = true; this.transport.onCancel?.(this.failure)

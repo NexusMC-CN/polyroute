@@ -10,7 +10,7 @@ import type { GatewayBridgeOperation } from './bridge.js'
 import { registrationSource, type GoRouteRegistration, type RegisteredGoRoute } from '../route/registration.js'
 
 const templateRoot = fileURLToPath(new URL('../../templates/gateway/', import.meta.url))
-const ipcTemplateNames = ['ipc_frame.go', 'ipc_json.go', 'ipc_server.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go'] as const
+const ipcTemplateNames = ['ipc_frame.go', 'ipc_json.go', 'ipc_server.go', 'ipc_v3.go', 'ipc_stream.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go'] as const
 
 export interface GatewayGoRoute {
   id: string

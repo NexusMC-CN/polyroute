@@ -34,8 +34,20 @@ it('returns credit only after byte consumption and stalls a paused reader at 64 
   while(p.right.read()!==null){}
   await vi.waitFor(()=>expect(written).toBe(true))
   while(p.right.read()!==null){}
-  expect(p.leftBudget.usedBytes).toBe(0)
+  expect(p.leftBudget.usedBytes).toBe(65536)
  }finally{p.close()}
+})
+it('keeps promised receive credit available when later calls fill the shared budget',()=>{
+ const budget=new SessionBudget(),stream=new CreditDuplex({requestId:1n,budget,send:async()=>{}})
+ try{
+  expect(budget.reserve(8*1024*1024-65536+1)).toBe(false)
+  expect(budget.reserve(8*1024*1024-65536)).toBe(true)
+  expect(()=>stream.receiveData(Buffer.alloc(65536,7))).not.toThrow()
+  expect((stream.read() as Buffer)).toEqual(Buffer.alloc(65536,7))
+  expect(budget.availableBytes).toBe(0)
+  budget.release(8*1024*1024-65536)
+ }finally{stream.shutdown()}
+ expect(budget.usedBytes).toBe(0)
 })
 it('supports more than one MiB and a reply after the initiator half closes',async()=>{
  const p=pair()

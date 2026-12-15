@@ -155,3 +155,17 @@ it('maps a Node stream handler failure to business without exposing its error te
   server.send({kind:11,mode:2,requestId:2n,metadata:{ack:true},payload:new Uint8Array()})
  }finally{await client.close();await server.close()}
 })
+
+it('sends automatic HALF_CLOSE before the handler terminal frame',async()=>{
+ const server=await peer(),registry=new BridgeRegistry()
+ registry.registerStream('auto.stream',async stream=>{for await(const _data of stream){}})
+ const client=await connectSymmetricBridge(server.connection,registry,'b'.repeat(32))
+ try{
+  await client.ready()
+  server.send({kind:7,mode:2,requestId:2n,metadata:{operation:'auto.stream',timeoutMs:5000},payload:new Uint8Array()})
+  server.send({kind:10,mode:2,requestId:2n,payload:new Uint8Array()})
+  await vi.waitFor(()=>expect(server.frames.filter(frame=>frame.requestId===2n)).toHaveLength(2))
+  expect(server.frames.filter(frame=>frame.requestId===2n).map(frame=>frame.kind)).toEqual([10,11])
+  server.send({kind:11,mode:2,requestId:2n,metadata:{ack:true},payload:new Uint8Array()})
+ }finally{await client.close();await server.close()}
+})
