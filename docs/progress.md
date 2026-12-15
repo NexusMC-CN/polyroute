@@ -18,6 +18,8 @@
 
 冻结点 `5c44b4b` 全仓验证：98 个测试文件、851 项通过、6 项条件跳过；构建、类型、结构（246 个代码文件）、十包检查与仓库外安装通过。随后取消边界的单点修复另经三文件五项、构建/类型/结构定向验证；完整结果、失败定位和独立审查限制见[本轮验收记录](superpowers/specs/2026-12-15-recovery-proxy-results.md)。
 
+分任务实现与验证记录：[运行时恢复](superpowers/sdd/2026-12-14-runtime-recovery/task-2-report.md)、[停止预算与关闭清理](superpowers/sdd/2026-12-14-runtime-recovery/task-3-report.md)。
+
 ## 0.2.0-preview.0：cgo 与 Go 持续服务更新（2026-12-13）
 
 从 preview.1 提交 261a2cc 独立开发。用户确认 Bridge 流式调用另立里程碑，本版聚焦原生 cgo、稳定 Go 入口和应用代次切换。[设计](superpowers/specs/2026-12-13-preview2-runtime-design.md)、[计划](superpowers/plans/2026-12-13-preview2.md)、[cgo 边界](cgo.md)、[运行代次](runtime.md)。

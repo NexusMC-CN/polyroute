@@ -45,6 +45,7 @@
 - Organize test files by feature under test, mirroring source features where useful. Put shared fixtures and helpers under test/support; keep acceptance PoCs under test/poc.
 - Organize repository scripts by function under scripts. Run pnpm check:structure before committing.
 - When moving files, update imports, mocks, child-process entrypoints, fixture and template URLs, package verification, and documentation. Keep the ten package names and public package entrypoints stable.
+- Keep project documentation under docs/. Store task briefs, progress ledgers, and implementation/review reports under docs/superpowers/sdd/<plan-name>/. Reserve .superpowers/ for ignored local scratch only.
 - Acceptance fixtures retain their required route layout and compiler naming conventions. Avoid hyphens in handwritten code filenames there as well.
 
 ## Source Documents
