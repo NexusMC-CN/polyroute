@@ -12,9 +12,11 @@ it('preserves a confirmed SSE response past its startup deadline and keeps optio
   try {
     await writeFile(join(root, 'go.mod'), 'module example.com/streamwriter\n\ngo 1.26.0\n')
     await writeFile(join(root, 'middleware.go'), await readFile(new URL('../../templates/gateway/middleware.go', import.meta.url), 'utf8'))
+    await writeFile(join(root, 'bridge.go'), await readFile(new URL('../../templates/gateway/bridge.go', import.meta.url), 'utf8'))
     await writeFile(join(root, 'support.go'), `package main
-import ("context"; "net/http"; "strings"; "time")
-type runtimeState struct{}
+import ("context"; "net/http"; "strings"; "time"; "regexp")
+type runtimeState struct{nodeInstanceID string}
+var tokenPattern=regexp.MustCompile("^[A-Za-z0-9_-]+$")
 const requestTimeout = 60 * time.Millisecond
 const maxRequestBody = 1024
 const nodeReadyPath = "/__polyroute/ready"

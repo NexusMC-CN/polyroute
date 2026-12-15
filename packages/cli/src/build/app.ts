@@ -13,7 +13,7 @@ import { projectSnapshotPrefix, scanProjectSnapshot } from './snapshot.js'
 import type { GenerationCandidate, StagedGeneration } from '../generation/build.js'
 import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
 import { collectPluginResources } from './plugins.js'
-import { projectPath, readOptionalFile, type PolyRouteConfig } from '../config/index.js'
+import { businessConfig, configNames, projectPath, readOptionalFile, type PolyRouteConfig } from '../config/index.js'
 import { discoverGeneration, type DiscoverNode } from './discovery.js'
 import { catalogPath, readRegistrationCatalog, registrationCatalog, routingConfig, scanConfiguredRoutes } from './routing.js'
 
@@ -117,6 +117,7 @@ export async function buildInputFingerprints(
   const hash = createHash('sha256')
   hash.update(JSON.stringify(['directories', snapshot.directories]))
   for (const path of [...inputs].sort()) {
+    if (configNames.includes(path)) continue
     if (generated.has(pathKey(path))) continue
     // Gateway-only edits must remain publishable even while Node sources are broken.
     if (/\.go$/i.test(path) || /(?:^|\/)go\.(?:mod|sum|work|work\.sum)$/.test(path)) continue
@@ -124,7 +125,7 @@ export async function buildInputFingerprints(
     hash.update(JSON.stringify([path, source ? createHash('sha256').update(source).digest('hex') : null]))
   }
   hash.update(pluginResources.digest)
-  hash.update(JSON.stringify(config))
+  hash.update(JSON.stringify(businessConfig(config)))
   return { node: hash.digest('hex'), gateway: JSON.stringify(identity) }
 }
 
@@ -192,11 +193,12 @@ export async function buildApp(
   const localPluginEntries = config.plugins.filter(plugin => plugin.module.startsWith('./') || plugin.module.startsWith('../')).map(plugin => plugin.module)
   const artifacts = mode === 'gateway' ? { files: [], directories: [], digest: '' }
     : await collectNodeArtifacts(root, [...nodeEntries.values(), ...localPluginEntries], { snapshot: true, exclude: config.nodeSnapshot.exclude })
-  const [sourceDigest, configDigest, lockfileDigest] = await Promise.all([
+  const [sourceDigest, configFilesDigest, lockfileDigest] = await Promise.all([
     digestFiles(root, [...tsSources, ...rsSources].sort()),
-    digestFiles(root, [...ts ? [tsconfig] : [], ...rs ? [rescriptConfig] : [], 'package.json', 'polyroute.config.ts', 'polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.json']),
+    digestFiles(root, [...ts ? [tsconfig] : [], ...rs ? [rescriptConfig] : [], 'package.json']),
     digestFiles(root, lockfiles),
   ])
+  const configDigest = createHash('sha256').update(configFilesDigest).update(JSON.stringify(businessConfig(config))).digest('hex')
   const reuseNode = mode === 'gateway' && reuseGateway
   const generatedNodeFiles = reuseNode
     ? reuseGateway.generatedNodeFiles

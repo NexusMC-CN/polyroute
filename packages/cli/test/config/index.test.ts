@@ -6,6 +6,24 @@ import { readConfig } from '../../src/config/index.js'
 
 const roots: string[] = []
 
+it('defaults to no trusted upstream proxies and preserves explicit IP networks', async () => {
+  const { root, read } = await configWith([])
+  expect((await read()).ingress).toEqual({ trustedProxies: [] })
+  const trustedProxies = ['127.0.0.1', '127.0.0.0/8', '::1', '2001:db8::/32']
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ ingress: { trustedProxies } }))
+  expect((await read()).ingress).toEqual({ trustedProxies })
+})
+
+it.each([null, [], { trustedProxies: null }, { trustedProxies: '*' }, { trustedProxies: [42] }, { trustedProxies: ['*'] },
+  { trustedProxies: ['localhost'] }, { trustedProxies: [''] }, { trustedProxies: ['127.0.0.1/8'] },
+  { trustedProxies: ['127.0.0.0/33'] }, { trustedProxies: ['2001:db8::1/32'] },
+  { trustedProxies: ['fe80::1%eth0'] }, { trustedProxies: ['::/129'] }, { extra: [] },
+])('rejects invalid trusted upstream configuration %j', async ingress => {
+  const { root, read } = await configWith([])
+  await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ ingress }))
+  await expect(read()).rejects.toThrow(/ingress|trustedProxies/i)
+})
+
 it.each([null, [], { exclude: 'data' }, { exclude: ['../outside'] }, { exclude: ['/absolute'] }, { exclude: [42] }, { unexpected: true }])('rejects invalid Node snapshot configuration %j', async nodeSnapshot => {
   const { root, read } = await configWith([])
   await writeFile(join(root, 'polyroute.config.json'), JSON.stringify({ nodeSnapshot }))

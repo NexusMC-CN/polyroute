@@ -1,13 +1,44 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { createServer, request } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { expect, it } from 'vitest'
 import WebSocket, { WebSocketServer } from '../../../../fixtures/node-runtime/src/websocket.js'
 import { buildIngress } from '../../src/gateway/ingress.js'
+
+it('matches only the immediate peer against canonical IPv4 and IPv6 networks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'polyroute-proxy-networks-'))
+  try {
+    await writeFile(join(root, 'go.mod'), 'module example.com/proxynetworks\n\ngo 1.26.0\n')
+    await writeFile(join(root, 'main.go'), await readFile(new URL('../../templates/ingress/main.go', import.meta.url)))
+    await writeFile(join(root, 'lifecycle.go'), await readFile(new URL('../../templates/gateway/lifecycle.go', import.meta.url)))
+    await writeFile(join(root, 'proxy_test.go'), String.raw`package main
+import("net/http/httptest";"testing")
+func TestTrustNetworks(t *testing.T){
+ for _,raw:=range []string{"null","{}","[123]","[\"*\"]","[\"127.0.0.1/8\"]","[\"2001:db8::1/32\"]","[\"fe80::1%eth0\"]"}{if _,err:=parseTrustedProxies(raw);err==nil{t.Errorf("accepted invalid %s",raw)}}
+ cases:=[]struct{network,peer string;trusted bool}{
+ {"192.0.2.1/32","127.0.0.1:1234",false},
+ {"127.0.0.0/8","127.23.1.4:1234",true},
+ {"2001:db8::/32","[2001:db8:abcd::1]:1234",true},
+ {"::1","[::1]:1234",true},
+ {"::ffff:127.0.0.1/128","127.0.0.1:1234",true},
+ }
+ for _,c:=range cases{
+  proxies,err:=parseTrustedProxies("[\""+c.network+"\"]");if err!=nil{t.Fatal(err)}
+  r:=httptest.NewRequest("GET","http://app/",nil);r.RemoteAddr=c.peer
+  r.Header.Set("X-Forwarded-For","198.51.100.7");r.Header.Set("X-Forwarded-Proto","https")
+  remote,proto,err:=proxySource(r,proxies);if err!=nil{t.Fatal(err)}
+  if c.trusted{if remote!="198.51.100.7:0"||proto!="https"{t.Error("trusted peer lost")}}else if remote!=c.peer||proto!="http"{t.Error("untrusted peer forged identity")}
+ }
+}`)
+    const result = await promisify(execFile)('go', ['test', '-count=1', './...'], { cwd: root, windowsHide: true, timeout: 120000 })
+    expect(result.stdout).toContain('ok')
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }) }
+}, 120000)
 
 it('authenticates target switches, preserves source metadata and pins HTTP/WS streams to their selected backend', async () => {
   const root = await mkdtemp(join(tmpdir(), 'polyroute-ingress-'))

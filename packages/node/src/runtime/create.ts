@@ -20,6 +20,7 @@ type PlannedRoute = { route: NodeRoute; method: RouteOptions['method'] }
 type ManifestRouteRegistration = { method: RouteOptions['method']; url: string; constraints?: NodeRouteConstraints }
 
 export interface RuntimeOptions {
+  nodeInstanceId?:string
   routeMode?: 'strict' | 'discover'
   expectedCatalog?: FrozenNodeCatalog
   goBridge?: IpcBridgeConnection
@@ -58,7 +59,7 @@ export async function registerRuntimeRoutes(
   }))
   if (options.goBridge) {
     if (options.goBridge.gatewayArtifactId !== manifest.gatewayArtifactId) throw new Error('Go bridge does not match the Node Manifest Gateway artifact')
-    await installRuntimeBridge(runtime, options.goBridge)
+    await installRuntimeBridge(runtime, options.goBridge, registration.embedded ? undefined : options.nodeInstanceId)
   }
   const missChallenges = new WeakMap<FastifyRequest, string>()
   runtime.addHook('onRequest', async (request, reply) => {
@@ -167,7 +168,7 @@ export async function registerRuntimeRoutes(
     }
   })
 
-  if (!registration.embedded) registerReadiness(runtime, { generationId: manifest.generationId, nodeArtifactId: manifest.nodeArtifactId })
+  if (!registration.embedded) registerReadiness(runtime, { generationId: manifest.generationId, nodeArtifactId: manifest.nodeArtifactId, ...(options.nodeInstanceId?{nodeInstanceId:options.nodeInstanceId}:{}) })
   registerPlugins(runtime, options.plugins ?? [])
   if (registration.markRouterMiss) {
     runtime.after((error) => {

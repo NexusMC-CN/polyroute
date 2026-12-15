@@ -6,10 +6,13 @@ import { validatePluginDescriptors, type PluginDescriptor } from '@nexusmc/polyr
 import { resolveGatewayOptions, type GatewayOptions } from '@nexusmc/polyroute-go'
 import { resolveRouting, type RoutingOptions } from './routing.js'
 import { resolveNodeSnapshot, type NodeSnapshotOptions } from './snapshot.js'
+import { resolveIngress, type IngressOptions } from './ingress.js'
+export type { IngressOptions } from './ingress.js'
 export type { NodeSnapshotOptions } from './snapshot.js'
 export type { RoutingOptions, FilesystemRouting } from './routing.js'
 
 export interface PolyRouteConfig {
+  ingress?: IngressOptions
   nodeSnapshot?: NodeSnapshotOptions
   namespace?: string
   routesDir?: string
@@ -28,8 +31,15 @@ export function defineConfig<const Config extends PolyRouteConfig>(config: Confi
   return config
 }
 
-const configNames = ['polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.ts', 'polyroute.config.json']
+export const configNames = ['polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.ts', 'polyroute.config.json']
+
+/** Deployment policy is consumed only by the stable entry process. */
+export function businessConfig(config: Required<PolyRouteConfig>) {
+  const { ingress: _ingress, ...business } = config
+  return business
+}
 const defaults = {
+  ingress: { trustedProxies: [] },
   nodeSnapshot: { exclude: [] },
   routesDir: 'src/routes',
   host: '127.0.0.1',
@@ -101,6 +111,7 @@ export async function readConfig(projectRoot: string): Promise<Required<PolyRout
   if (typeof config.routeParams !== 'boolean') throw new Error('Invalid PolyRoute configuration value: routeParams')
   config.plugins = validatePluginDescriptors(config.plugins)
   config.nodeSnapshot = resolveNodeSnapshot((value as PolyRouteConfig).nodeSnapshot)
+  config.ingress = resolveIngress((value as PolyRouteConfig).ingress)
   config.gateway = resolveGatewayOptions(config.gateway)
   return config
 }

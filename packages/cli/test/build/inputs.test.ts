@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { buildInputFingerprints } from '../../src/build/app.js'
 import { createGenerationManager, loadGeneration } from '../../src/generation/build.js'
 import { readConfig } from '../../src/config/index.js'
+import { collectProjectSnapshot } from '../../src/build/snapshot.js'
 
 vi.mock('@nexusmc/polyroute-autoload', () => ({ scanRoutes: async () => [], toBuildDescriptors: vi.fn() }))
 vi.mock('@nexusmc/polyroute-go', async importOriginal => ({
@@ -14,6 +15,27 @@ vi.mock('@nexusmc/polyroute-go', async importOriginal => ({
 }))
 
 const roots: string[] = []
+
+it('excludes deployment config bytes from the immutable business snapshot and its digest', async () => {
+  const { root } = await setup()
+  await writeFile(join(root, 'polyroute.config.json'), '{"ingress":{"trustedProxies":[]}}')
+  const before = await collectProjectSnapshot(root)
+  expect(before.files.some(file => file.destinationPath === 'polyroute.config.json')).toBe(false)
+  await writeFile(join(root, 'polyroute.config.json'), '{"ingress":{"trustedProxies":["127.0.0.1"]}}')
+  expect((await collectProjectSnapshot(root)).digest).toBe(before.digest)
+})
+
+it.each(['json', 'js', 'mjs', 'ts'])('keeps ingress-only .%s configuration edits outside business identities', async extension => {
+  const { root, generation } = await setup()
+  const path = join(root, 'polyroute.config.' + extension)
+  const save = (ingress: unknown, namespace = 'app') => writeFile(path, (extension === 'json' ? '' : 'export default ') + JSON.stringify({ namespace, ingress }))
+  await save({ trustedProxies: [] })
+  const before = await buildInputFingerprints(root, await readConfig(root), generation, 'test-go')
+  await save({ trustedProxies: ['127.0.0.1/32'] })
+  expect(await buildInputFingerprints(root, await readConfig(root), generation, 'test-go')).toEqual(before)
+  await save({ trustedProxies: ['127.0.0.1/32'] }, 'changed')
+  expect((await buildInputFingerprints(root, await readConfig(root), generation, 'test-go')).node).not.toBe(before.node)
+})
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 async function setup() {

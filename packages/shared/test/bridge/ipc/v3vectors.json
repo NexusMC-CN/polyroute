@@ -1,0 +1,154 @@
+[
+  {
+    "name": "hello",
+    "kind": 1,
+    "mode": 0,
+    "id": "0",
+    "metadata": {
+      "capabilities": [
+        "unary-json",
+        "unary-bytes",
+        "reverse-json",
+        "reverse-bytes",
+        "stream-bytes"
+      ],
+      "clientNonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "gatewayArtifactId": "gateway-a",
+      "nodeInstanceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "requiredCapabilities": [
+        "unary-json"
+      ],
+      "token": "token-a"
+    },
+    "payloadHex": "",
+    "hex": "5052030100000000000000000000000000000118000000007b226361706162696c6974696573223a5b22756e6172792d6a736f6e222c22756e6172792d6279746573222c22726576657273652d6a736f6e222c22726576657273652d6279746573222c2273747265616d2d6279746573225d2c22636c69656e744e6f6e6365223a226161616161616161616161616161616161616161616161616161616161616161222c226761746577617941727469666163744964223a22676174657761792d61222c226e6f6465496e7374616e63654964223a226262626262626262626262626262626262626262626262626262626262626262222c2272657175697265644361706162696c6974696573223a5b22756e6172792d6a736f6e225d2c22746f6b656e223a22746f6b656e2d61227d"
+  },
+  {
+    "name": "ack",
+    "kind": 2,
+    "mode": 0,
+    "id": "0",
+    "metadata": {
+      "capabilities": [
+        "unary-json",
+        "unary-bytes",
+        "reverse-json",
+        "reverse-bytes",
+        "stream-bytes"
+      ],
+      "clientNonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "gatewayArtifactId": "gateway-a",
+      "nodeInstanceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "sessionId": "cccccccccccccccccccccccccccccccc"
+    },
+    "payloadHex": "",
+    "hex": "505203020000000000000000000000000000010f000000007b226361706162696c6974696573223a5b22756e6172792d6a736f6e222c22756e6172792d6279746573222c22726576657273652d6a736f6e222c22726576657273652d6279746573222c2273747265616d2d6279746573225d2c22636c69656e744e6f6e6365223a226161616161616161616161616161616161616161616161616161616161616161222c226761746577617941727469666163744964223a22676174657761792d61222c226e6f6465496e7374616e63654964223a226262626262626262626262626262626262626262626262626262626262626262222c2273657373696f6e4964223a226363636363636363636363636363636363636363636363636363636363636363227d"
+  },
+  {
+    "name": "node-call",
+    "kind": 3,
+    "mode": 0,
+    "id": "1",
+    "metadata": {
+      "operation": "echo",
+      "timeoutMs": 5000
+    },
+    "payloadHex": "7b7d",
+    "hex": "5052030300000000000000000000000100000025000000027b226f7065726174696f6e223a226563686f222c2274696d656f75744d73223a353030307d7b7d"
+  },
+  {
+    "name": "gateway-call",
+    "kind": 3,
+    "mode": 1,
+    "id": "2",
+    "metadata": {
+      "operation": "echo",
+      "timeoutMs": 5000
+    },
+    "payloadHex": "00ff",
+    "hex": "5052030301000000000000000000000200000025000000027b226f7065726174696f6e223a226563686f222c2274696d656f75744d73223a353030307d00ff"
+  },
+  {
+    "name": "open",
+    "kind": 7,
+    "mode": 2,
+    "id": "3",
+    "metadata": {
+      "operation": "echo",
+      "timeoutMs": 5000
+    },
+    "payloadHex": "",
+    "hex": "5052030702000000000000000000000300000025000000007b226f7065726174696f6e223a226563686f222c2274696d656f75744d73223a353030307d"
+  },
+  {
+    "name": "data",
+    "kind": 8,
+    "mode": 2,
+    "id": "3",
+    "payloadHex": "00ff",
+    "hex": "50520308020000000000000000000003000000000000000200ff"
+  },
+  {
+    "name": "credit",
+    "kind": 9,
+    "mode": 2,
+    "id": "3",
+    "metadata": {
+      "bytes": 65536
+    },
+    "payloadHex": "",
+    "hex": "505203090200000000000000000000030000000f000000007b226279746573223a36353533367d"
+  },
+  {
+    "name": "half-close",
+    "kind": 10,
+    "mode": 2,
+    "id": "3",
+    "payloadHex": "",
+    "hex": "5052030a0200000000000000000000030000000000000000"
+  },
+  {
+    "name": "end",
+    "kind": 11,
+    "mode": 2,
+    "id": "3",
+    "payloadHex": "",
+    "hex": "5052030b0200000000000000000000030000000000000000"
+  },
+  {
+    "name": "cancel",
+    "kind": 6,
+    "mode": 0,
+    "id": "3",
+    "payloadHex": "",
+    "hex": "505203060000000000000000000000030000000000000000"
+  },
+  {
+    "name": "ready",
+    "kind": 12,
+    "mode": 0,
+    "id": "0",
+    "metadata": {
+      "handlers": []
+    },
+    "payloadHex": "",
+    "hex": "5052030c0000000000000000000000000000000f000000007b2268616e646c657273223a5b5d7d"
+  },
+  {
+    "name": "ready-ack",
+    "kind": 13,
+    "mode": 0,
+    "id": "0",
+    "payloadHex": "",
+    "hex": "5052030d0000000000000000000000000000000000000000"
+  },
+  {
+    "name": "end-ack",
+    "kind": 11,
+    "mode": 2,
+    "id": "3",
+    "metadata": { "ack": true },
+    "payloadHex": "",
+    "hex": "5052030b0200000000000000000000030000000c000000007b2261636b223a747275657d"
+  }
+]

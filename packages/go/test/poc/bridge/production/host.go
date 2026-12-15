@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -24,6 +25,26 @@ func main() {
 	releaseOrder := func() { orderOnce.Do(func() { close(orderGate) }) }
 	echo := func(_ context.Context, input []byte) ([]byte, error) { return input, nil }
 	operations := map[string]ipcOperation{
+		"callback.error": {Mode: 0, Handler: func(ctx context.Context, _ []byte) ([]byte, error) {
+			err := ipcCallNodeStream(ctx, "node.failure", strings.NewReader(""), io.Discard, nil)
+			return json.Marshal(map[string]bool{"cancelled": errors.Is(err, context.Canceled), "failed": err != nil})
+		}},
+		"callback.json": {Mode: 0, Handler: func(ctx context.Context, input []byte) ([]byte, error) {
+			return ipcCallNode(ctx, "node.echo", 0, input)
+		}},
+		"callback.bytes": {Mode: 1, Handler: func(ctx context.Context, input []byte) ([]byte, error) {
+			return ipcCallNode(ctx, "node.bytes", 1, input)
+		}},
+		"background.bytes": {Mode: 1, Handler: func(context.Context, []byte) ([]byte, error) {
+			return ipcCallNode(context.Background(), "node.bytes", 1, nil)
+		}},
+		"echo.stream": {Mode: 2, StreamHandler: func(ctx context.Context, input io.Reader, output io.Writer, closeWrite func() error) error {
+			_, err := io.Copy(output, input)
+			return err
+		}},
+		"callback.stream": {Mode: 2, StreamHandler: func(ctx context.Context, input io.Reader, output io.Writer, closeWrite func() error) error {
+			return ipcCallNodeStream(ctx, "node.stream", input, output, closeWrite)
+		}},
 		"unsafe.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) { return []byte("9007199254740992"), nil }},
 		"deep.json": {Mode: 0, Handler: func(context.Context, []byte) ([]byte, error) {
 			return []byte(strings.Repeat("[", 129) + "null" + strings.Repeat("]", 129)), nil
@@ -74,11 +95,26 @@ func main() {
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		switch scanner.Text() {
+		case "peer":
+			server.mu.Lock()
+			id := ""
+			if peer := server.peers[strings.Repeat("b", 32)]; peer != nil && peer.ready.Load() {
+				id = peer.hello.SessionID
+			}
+			server.mu.Unlock()
+			_ = output.Encode(id)
+		case "disconnect":
+			server.mu.Lock()
+			for conn := range server.connections {
+				_ = conn.Close()
+			}
+			server.mu.Unlock()
+			_ = output.Encode(true)
 		case "stats":
 			server.mu.Lock()
 			connections := len(server.connections)
 			server.mu.Unlock()
-			_ = output.Encode(map[string]any{"blocked": blocked.Load(), "ordered": ordered.Load(), "connections": connections, "executions": len(ipcExecutions), "requests": len(ipcRequests)})
+			_ = output.Encode(map[string]any{"blocked": blocked.Load(), "ordered": ordered.Load(), "connections": connections, "executions": len(ipcExecutions), "requests": len(ipcRequests), "streams": len(ipcStreamLeases)})
 		case "release":
 			release()
 			_ = output.Encode(map[string]bool{"released": true})

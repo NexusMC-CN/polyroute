@@ -54,6 +54,8 @@ interface GenerationMetadata extends NodeBuildInputs {
 }
 
 export interface ManagedNodeRuntime {
+  gatewayControlProtocol?:3
+  nodeInstanceId?:string
   generationId: string
   nodeArtifactId: string
   endpoint: string

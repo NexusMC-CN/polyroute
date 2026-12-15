@@ -8,7 +8,8 @@ import type { GenerationCandidate, StagedGeneration } from '../../src/generation
 
 const state = vi.hoisted(() => ({
   stage: vi.fn(), publishNodeCandidate: vi.fn(), publishGatewayCandidate: vi.fn(), rollback: vi.fn(),
-  gatewayPid: 10, cleanupError: '',
+  gatewayPid: 10, cleanupError: '', recoveryReady: true,
+  ingress: { trustedProxies: [] as string[] },
   rollbackControl: undefined as undefined | ((id: string) => Promise<string>),
 }))
 vi.mock('../../src/generation/build.js', () => ({
@@ -27,7 +28,7 @@ vi.mock('../../src/build/app.js', () => ({
     return result
   },
 }))
-vi.mock('../../src/config/index.js', () => ({ readConfig: async () => ({}), publicAddress: () => '127.0.0.1:0' }))
+vi.mock('../../src/config/index.js', () => ({ readConfig: async () => ({ ingress: { trustedProxies: [...state.ingress.trustedProxies] } }), publicAddress: () => '127.0.0.1:0' }))
 vi.mock('../../src/generation/pointer.js', () => ({ readCurrentGeneration: async () => undefined }))
 vi.mock('../../src/runtime/control.js', () => ({
   commitGeneration: vi.fn(), getPreviousGeneration: async () => 'gen-a',
@@ -39,6 +40,7 @@ vi.mock('../../src/runtime/control.js', () => ({
 vi.mock('../../src/runtime/supervisor.js', () => ({
   createSupervisor: () => ({
     supervisor: {}, activate: async () => {}, close: async () => {}, recoverGateway: async () => false,
+    recoveryReady: () => state.recoveryReady, cancelRecovery: () => {},
     status: (generation: StagedGeneration) => ({
       ...generation.manifest, publicAddress: '127.0.0.1:3000', gatewayPid: state.gatewayPid, nodePid: 20,
     }),
@@ -52,6 +54,8 @@ afterEach(async () => {
   state.rollbackControl = undefined
   state.gatewayPid = 10
   state.cleanupError = ''
+  state.recoveryReady = true
+  state.ingress = { trustedProxies: [] }
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
@@ -81,6 +85,24 @@ async function setup() {
   vi.mocked(buildApp).mockResolvedValue({ candidate, reusedGateway: false })
   return { runtime, current, next, onReady, onDiagnostic }
 }
+
+it('warns once for a changed startup trust policy without publishing or changing the active runtime', async () => {
+  const { runtime, onDiagnostic } = await setup()
+  try {
+    vi.mocked(buildInputFingerprints).mockResolvedValue({ node: 'node-old', gateway: 'go-old' })
+    const status = runtime.status()
+    state.ingress = { trustedProxies: ['127.0.0.1/32'] }
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(runtime.status()).toEqual(status)
+    expect(state.publishNodeCandidate).not.toHaveBeenCalled()
+    expect(state.publishGatewayCandidate).not.toHaveBeenCalled()
+    expect(onDiagnostic).toHaveBeenCalledTimes(1)
+    expect(onDiagnostic.mock.calls[0]![0]).toMatch(/trustedProxies.*restart/i)
+    state.ingress = { trustedProxies: [] }
+    await vi.advanceTimersByTimeAsync(400)
+    expect(onDiagnostic).toHaveBeenCalledTimes(1)
+  } finally { await runtime.close() }
+})
 
 it('announces a successful Go fallback and still reports the failed combined update', async () => {
   const { runtime, onReady, onDiagnostic } = await setup()
@@ -173,5 +195,26 @@ it('does not absorb a Go edit arriving while a published generation refreshes it
     expect(state.publishGatewayCandidate).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(400)
     expect(state.publishGatewayCandidate).toHaveBeenCalledTimes(2)
+  } finally { await runtime.close() }
+})
+
+it('keeps source edits pending until runtime recovery converges', async () => {
+  const { runtime } = await setup()
+  try {
+    state.recoveryReady = false
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(runtime.status().generationId).toBe('gen-a')
+    state.recoveryReady = true
+    await vi.advanceTimersByTimeAsync(400)
+    expect(runtime.status().generationId).toBe('gen-b')
+  } finally { await runtime.close() }
+})
+
+it('rejects rollback before creating a new switch while recovery is pending', async () => {
+  const { runtime } = await setup()
+  try {
+    state.recoveryReady = false
+    await expect(state.rollbackControl!('gen-b')).rejects.toThrow('Runtime recovery has not converged')
+    expect(runtime.status().generationId).toBe('gen-a')
   } finally { await runtime.close() }
 })

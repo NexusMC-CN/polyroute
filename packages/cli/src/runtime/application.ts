@@ -29,9 +29,11 @@ export async function runApplication(
 ): Promise<StartedRuntime> {
   const root = await realpath(projectRoot)
   const config = await readConfig(root)
+  const startupTrust = JSON.stringify(config.ingress?.trustedProxies ?? [])
+  const reportedTrustChanges = new Set<string>()
   const state = projectState(root)
   const manager = createGenerationManager(state)
-  const runtime = createSupervisor(root, state.buildRoot, onDiagnostic)
+  const runtime = createSupervisor(root, state.buildRoot, onDiagnostic, config.ingress)
   const transactionSupervisor = {
     ...runtime.supervisor,
     writePointer: (_pointerPath: string, generationId: string) => commitGeneration(root, generationId),
@@ -64,6 +66,7 @@ export async function runApplication(
     if (!active) throw new Error('PolyRoute is starting')
     return enqueue(async () => {
       if (closed) throw new Error('PolyRoute is shutting down')
+      if (!runtime.recoveryReady()) throw new Error('Runtime recovery has not converged; retry rollback after recovery')
       const target = generationId || await getPreviousGeneration(root)
       try {
         active = await manager.rollback(target, transactionSupervisor)
@@ -110,8 +113,14 @@ export async function runApplication(
   async function tick() {
     const current = active!
     if (await runtime.recoverGateway(current)) announceActive()
+    if (!runtime.recoveryReady()) return
     if (!watch) return
     const activeConfig = await readConfig(root)
+    const requestedTrust = JSON.stringify(activeConfig.ingress?.trustedProxies ?? [])
+    if (requestedTrust !== startupTrust && !reportedTrustChanges.has(requestedTrust)) {
+      reportedTrustChanges.add(requestedTrust)
+      onDiagnostic('ingress.trustedProxies changed; restart the application to apply the new trust policy')
+    }
     const nextFingerprints = await buildInputFingerprints(root, activeConfig, inputGeneration ?? current, toolchain!)
     const nodeChanged = nextFingerprints.node !== inputFingerprints?.node
     const gatewayChanged = nextFingerprints.gateway !== inputFingerprints?.gateway
@@ -176,6 +185,7 @@ export async function runApplication(
     async close() {
       closed = true
       clearInterval(interval)
+      runtime.cancelRecovery()
       try {
         await tail
         await control.close()

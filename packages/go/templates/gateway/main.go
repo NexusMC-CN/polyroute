@@ -58,12 +58,15 @@ type runtimeState struct {
 	headPatterns map[string]bool
 	nodeEndpoint string
 	nodeToken    string
+	nodeInstanceID string
 }
 type matchedRoute struct {
 	route  route
 	params map[string]string
 }
 type startup struct {
+    ControlProtocol int `json:"controlProtocol,omitempty"`
+	NodeInstanceID string `json:"nodeInstanceId,omitempty"`
 	Bridge            *bridgeInfo `json:"bridge,omitempty"`
 	PublicAddress     string      `json:"publicAddress"`
 	ControlAddress    string      `json:"controlAddress"`
@@ -71,6 +74,12 @@ type startup struct {
 	GatewayArtifactID string      `json:"gatewayArtifactId"`
 	NodeArtifactID    string      `json:"nodeArtifactId"`
 	GoRegistryID      string      `json:"goRegistryId"`
+}
+
+func (s startup) MarshalJSON() ([]byte, error) {
+    type plain startup
+    s.ControlProtocol = 3
+    return json.Marshal(plain(s))
 }
 
 func main() {
@@ -81,9 +90,11 @@ func main() {
 	controlToken := flag.String("control-token", "", "private control token")
 	nodeEndpoint := flag.String("node-endpoint", "http://127.0.0.1:1", "private Node origin")
 	nodeToken := flag.String("node-token", "", "private Node token")
+	nodeInstanceID := flag.String("node-instance-id", "", "Node Runtime process identity")
 	check := flag.Bool("check", false, "validate the manifest and exit")
 	bootstrap := flag.Bool("bootstrap", false, "start private listeners before public activation")
 	flag.Parse()
+    if *nodeInstanceID==""{*nodeInstanceID=os.Getenv("POLYROUTE_NODE_INSTANCE_ID")};_ = os.Unsetenv("POLYROUTE_NODE_INSTANCE_ID")
 	ingressToken = os.Getenv("POLYROUTE_INGRESS_TOKEN")
 	os.Unsetenv("POLYROUTE_INGRESS_TOKEN")
 	if ingressToken != "" && (!tokenPattern.MatchString(ingressToken) || ingressToken == *controlToken || ingressToken == *nodeToken) {
@@ -93,6 +104,7 @@ func main() {
 		fatal(err)
 	}
 	state, err := loadState(*manifestPath, *buildRoot, *nodeEndpoint, *nodeToken)
+	if state!=nil{state.nodeInstanceID=*nodeInstanceID}
 	if err != nil {
 		fatal(err)
 	}
@@ -642,6 +654,7 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 			// ReverseProxy clears client-supplied forwarding headers before Rewrite.
 			req.Out.Host = req.In.Host
 			req.SetXForwarded()
+   if scheme := trustedIngressProto(req.In); scheme != "" { req.Out.Header.Set("X-Forwarded-Proto", scheme) }
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
 			stripPrivateHeaders(req.Out.Header)
 			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)

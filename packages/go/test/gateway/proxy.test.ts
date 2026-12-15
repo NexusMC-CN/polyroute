@@ -18,6 +18,7 @@ type runtimeState struct{ nodeEndpoint, nodeToken string }
 const nodeMissHeader = "x-polyroute-node-miss"
 const nodeMissChallengeHeader = "x-polyroute-node-miss-challenge"
 func formatAllowedMethods(allowed map[string]bool) string { return "GET, HEAD" }
+func trustedIngressProto(r *http.Request) string { return "" }
 func stripPrivateHeaders(headers http.Header) { for name := range headers { if strings.HasPrefix(strings.ToLower(name), "x-polyroute-") { headers.Del(name) } } }
 ${source.slice(source.indexOf('func proxyNode('))}`)
     await writeFile(join(root, 'proxy_test.go'), String.raw`package main

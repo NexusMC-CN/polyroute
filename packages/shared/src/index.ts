@@ -23,3 +23,5 @@ export { encodeIpcFrame, createIpcFrameDecoder, IPC_HEADER_BYTES, IPC_MAX_METADA
 export type { IpcFrame } from './bridge/ipc/frame.js'
 export { IPC_LIMITS, parseIpcBridgeConnection } from './bridge/ipc/connection.js'
 export type { IpcBridgeConnection } from './bridge/ipc/connection.js'
+export { IPC_V3_KIND, IPC_V3_CAPABILITIES, IPC_STREAM_LIMITS, encodeIpcV3Frame, createIpcV3FrameDecoder, parseIpcCapabilities, negotiateIpcCapabilities } from './bridge/ipc/v3.js'
+export type { IpcCapability } from './bridge/ipc/v3.js'

@@ -157,6 +157,15 @@ it('observes cancellation that occurs while reading call options', async () => {
   await expect(client.callBytes('echo.bytes', new Uint8Array(), options)).rejects.toMatchObject({ kind: 'cancelled' })
   expect(server.requests).toHaveLength(0)
 })
+it('rejects a full waiting queue before inspecting a JSON input', async () => {
+  const { client, server } = await setup()
+  const active = Array.from({ length: 64 }, () => client.callBytes('wait.bytes', new Uint8Array()).catch(error => error.kind))
+  await vi.waitFor(() => expect(server.requests).toHaveLength(64))
+  const queued = Array.from({ length: 256 }, () => client.callBytes('wait.bytes', new Uint8Array()).catch(error => error.kind))
+  const value = { get forbidden() { throw new Error('Input inspected after queue capacity was exhausted') } }
+  await expect(client.callJson('echo.json', value)).rejects.toMatchObject({ kind: 'overload' })
+  await client.close(); await Promise.all([...active, ...queued])
+})
 it('does not leave an orphan call if reading options closes the client', async () => {
   const { client, server } = await setup(true)
   const options = { get timeoutMs() { void client.close(); return 1000 } }

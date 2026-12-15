@@ -10,7 +10,7 @@ import { resolveGatewayBridge, type GatewayBridge } from './bridge.js'
 export interface GatewayMiddleware { package: string; function: string }
 export interface GatewayOptions extends GatewayLimits { middleware?: readonly GatewayMiddleware[]; bridge?: GatewayBridge }
 
-export function resolveGatewayOptions(value: unknown = {}): Required<GatewayLimits> & { middleware: readonly GatewayMiddleware[]; bridge?: Required<GatewayBridge> } {
+export function resolveGatewayOptions(value: unknown = {}): Required<GatewayLimits> & { middleware: readonly GatewayMiddleware[]; bridge?: GatewayBridge } {
   const limits = resolveGatewayLimits(value)
   const middleware = (value as GatewayOptions).middleware ?? []
   if ((value as GatewayOptions).middleware === null || !Array.isArray(middleware)) throw new Error('Gateway middleware must be an array')

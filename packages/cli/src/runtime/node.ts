@@ -13,9 +13,10 @@ delete process.env.POLYROUTE_NODE_TOKEN
 
 const launchMessage = once(process, 'message')
 process.send({ type: 'polyroute:boot' })
-const [launch] = await launchMessage as [{ type?: string; bridge?: unknown; routeMode?: 'strict' | 'discover' }]
+const [launch] = await launchMessage as [{ type?: string; bridge?: unknown; nodeInstanceId?: string; routeMode?: 'strict' | 'discover' }]
 if (!launch || launch.type !== 'polyroute:launch') throw new Error('Invalid Node Runtime private launch message')
 if (launch.routeMode !== 'strict' && launch.routeMode !== 'discover') throw new Error('Invalid Node Runtime route mode')
+if(typeof launch.nodeInstanceId!=='string'||!/^[a-f0-9]{32}$/.test(launch.nodeInstanceId))throw new Error('Invalid Node Runtime instance identity')
 const goBridge = launch.bridge === null ? undefined : parseIpcBridgeConnection(launch.bridge)
 
 const generationRoot = dirname(manifestPath)
@@ -27,7 +28,7 @@ const catalogFile = await readFile(join(generationRoot, 'node/catalog.json'), 'u
 })
 const expectedCatalog = catalogFile ? freezeNodeRouteCatalog(JSON.parse(catalogFile)) : undefined
 const { runtime, endpoint } = await startRuntime({ manifestPath, expectedNodeArtifactId, token, plugins, goBridge, expectedCatalog,
-  routeMode: launch.routeMode })
+  routeMode: launch.routeMode, nodeInstanceId:launch.nodeInstanceId })
 process.on('message', (message: unknown) => {
   const value = message as { type?: string; requestId?: string; bridge?: unknown } | null
   if (value?.type !== 'polyroute:bridge' || typeof value.requestId !== 'string') return
@@ -41,6 +42,7 @@ process.once('disconnect', close)
 process.once('SIGINT', close)
 process.once('SIGTERM', close)
 if (process.connected) process.send({ type: 'polyroute:ready', endpoint,
+  nodeInstanceId:launch.nodeInstanceId,
   generationId: JSON.parse(await readFile(manifestPath, 'utf8')).generationId, nodeArtifactId: expectedNodeArtifactId,
   ...(launch.routeMode === 'discover' ? { catalog: getRuntimeCatalog(runtime) } : {}) })
 else close()

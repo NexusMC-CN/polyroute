@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { join, matchesGlob } from 'node:path'
-import { projectPath } from '../config/index.js'
+import { configNames, projectPath } from '../config/index.js'
 import type { GenerationFile } from '../generation/build.js'
 
 export const projectSnapshotPrefix = 'node/project/'
@@ -22,6 +22,7 @@ export async function scanProjectSnapshot(root: string, exclude: readonly string
     for (const entry of entries) {
       const path = join(directory, entry.name)
       const destinationPath = projectPath(root, path)
+      if (configNames.includes(destinationPath)) continue
       if (excludedNames.has(entry.name) || /(?:^|\/)lib\/bs(?:\/|$)/.test(destinationPath)
         || exclude.some(pattern => matchesGlob(destinationPath, pattern))) continue
       const sourcePath = await realpath(path)

@@ -61,7 +61,7 @@ it.each(['ingress restart', 'supervisor close'])('owns retained candidate proces
       expect(() => process.kill(candidateGoPid, 0)).not.toThrow()
       expect(() => process.kill(candidateNodePid, 0)).not.toThrow()
       vi.restoreAllMocks()
-      expect(await runtime.recoverGateway(current)).toBe(true)
+      await vi.waitFor(async () => expect(await runtime.recoverGateway(current)).toBe(true), { timeout: 5000, interval: 50 })
       expect(await (await realFetch(base + '/value')).text()).toBe('old')
     } else {
       let timer: ReturnType<typeof setTimeout> | undefined

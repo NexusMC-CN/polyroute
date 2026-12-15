@@ -4,6 +4,7 @@ import { IPC_LIMITS, parseIpcBridgeConnection, type IpcBridgeConnection } from '
 import { readObject, readString } from '../protocol/index.js'
 
 export interface GatewayStartup extends GatewayReadiness {
+  controlProtocol?:3
   publicAddress: string
   controlAddress: string
   bridge?: IpcBridgeConnection
@@ -12,12 +13,14 @@ export function parseGatewayStartup(value: unknown, bridgeToken: string): Gatewa
   const fields = readObject(value, 'Gateway startup')
   const identity = parseGatewayReadiness(fields)
   for (const key of Object.keys(fields)) {
-    if (!Object.hasOwn(identity, key) && !['publicAddress', 'controlAddress', 'bridge'].includes(key)) throw new Error('Unexpected Gateway startup field')
+    if (!Object.hasOwn(identity, key) && !['publicAddress', 'controlAddress', 'bridge', 'controlProtocol'].includes(key)) throw new Error('Unexpected Gateway startup field')
   }
   const controlAddress = readString(fields, 'controlAddress')
   parseLoopbackOrigin('http://' + controlAddress)
   if (typeof fields.publicAddress !== 'string') throw new Error('Invalid public listener address')
+  if(fields.controlProtocol!==undefined&&fields.controlProtocol!==3)throw new Error('Invalid Gateway control protocol')
   return { ...identity, controlAddress, publicAddress: fields.publicAddress,
+    ...(fields.controlProtocol===3?{controlProtocol:3 as const}:{}),
     ...(fields.bridge === undefined ? {} : { bridge: parseBridgeReadiness(fields.bridge, bridgeToken, identity.gatewayArtifactId) }),
   }
 }

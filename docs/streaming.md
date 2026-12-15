@@ -1,6 +1,8 @@
 # 公开 WebSocket 与 SSE 路由
 
-WebSocket 和 SSE 与普通 HTTP 共用 Gateway 的一个公开端口、路由冲突检查和中间件。Go 路由仍由 Gateway 执行；其他路由由 Fastify 原生选择，Node 的拒绝、404 或 handler 错误不会回退到 Go。内部 Go Bridge 仍只有 unary JSON/bytes 调用。
+WebSocket 和 SSE 与普通 HTTP 共用 Gateway 的一个公开端口、路由冲突检查和中间件。Go 路由仍由 Gateway 执行；其他路由由 Fastify 原生选择，Node 的拒绝、404 或 handler 错误不会回退到 Go。
+
+私有 [Go Bridge v3](bridge.md) 另提供进程间双向 bytes stream 与 Go→Node 回调，保持 v2 unary 兼容。Bridge 流使用每方向 64 KiB credit、会话共享内存额度及逻辑半关闭；它不经过公开路由。Node 使用原生 Duplex，Go 使用 io.Reader/io.Writer/closeWrite，ReScript 使用同一客户端的薄绑定。旧流固定进入时的 Node session，断连不迁移、不续传、不重放。公开流和私有 Bridge 均不接管 HTTPS 证书；TLS/H2/H3 由前置代理处理。
 
 ## Fastify WebSocket
 
@@ -65,6 +67,8 @@ func GET(w http.ResponseWriter, r *http.Request) {
 WebSocket 可使用应用自己的 Go 库，例如 github.com/gorilla/websocket；使用[显式依赖安装流程](dependencies.md)安装到现有模块，再在 handler 中调用库的 Upgrade。Gateway 不要求专用 SDK。中间件包装 ResponseWriter 时，保留需要的 http.Flusher / http.Hijacker，并为 ResponseController 提供 Unwrap() http.ResponseWriter。取得 hijacked 连接后，由应用和 WebSocket 库负责其原生连接读写及关闭。
 
 ## 超时、断开与更新
+
+通过 Nginx/Caddy 部署时，由前置代理终止 HTTPS/H2/H3，再用 HTTP/1.1 访问 PolyRoute。WebSocket 应保留 Upgrade/Connection；SSE 关闭代理 buffering 并设置业务合适的读超时。真实 scheme/IP 需要显式的 `ingress.trustedProxies`，最后一跳代理覆盖单个 XFF IP 和 `http|https` XFP；配置与 Nginx 示例见[运行代次](runtime.md)。
 
 gateway.requestTimeoutMs 继续限制普通请求及流建立前的等待。仅设置请求 Accept 或 Upgrade 头不会关闭预算。SSE 成功 Flush 到下层 writer 或成功连接升级后才停止该普通请求计时；仅 WriteHeader、缓冲的小正文或刷新失败仍保留预算。Go SSE handler 应显式 Flush，Fastify 代理使用原生流式 Flush。请求体大小限制保持生效；应用通过原生 context、socket 或插件设置的超时始终保留。
 
