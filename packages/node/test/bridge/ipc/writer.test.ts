@@ -26,8 +26,12 @@ it('keeps a separate control reserve and sends CANCEL ahead of buffered DATA',as
   for(let index=0;index<127;index++)writes.push(channel.send({kind:8,mode:2,requestId:1n,payload:new Uint8Array(65536)}).catch(()=>{}))
   writes.push(channel.send({kind:8,mode:2,requestId:1n,payload:new Uint8Array(62464)}).catch(()=>{}))
   writes.push(channel.send({kind:6,mode:0,requestId:1n,payload:new Uint8Array()}).catch(()=>{}))
+  for(let index=0;index<4096;index++)writes.push(channel.send({kind:9,mode:2,requestId:3n,metadata:{bytes:1},payload:new Uint8Array()}).catch(()=>{}))
   expect(socket.destroyed).toBe(false)
   socket.blocked.shift()!();socket.emit('drain')
   expect(socket.frames.slice(0,3).map(frame=>frame.kind)).toEqual([1,8,6])
+  await Promise.resolve()
+  expect(socket.frames[3]!.kind).toBe(9)
+  expect(socket.frames[3]!.metadata).toEqual({bytes:4096})
  }finally{await channel.close();await Promise.all(writes)}
 })
