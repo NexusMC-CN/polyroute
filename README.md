@@ -2,9 +2,9 @@
 
 面向 TypeScript、ReScript 和 Go 的原生 API 路由框架。文件路由与代码注册可以在同一应用中混用，共用一份运行期 Manifest 和一个公开 HTTP 入口。
 
-> 当前版本：`0.2.0-preview.0`，处于开发预览阶段，接口与构建约定仍可能调整。本文从源码开发开始，包含三语言路由、Go 原生注册、Fastify 插件和开发更新流程。具体平台、版本及验收证据见[验证与范围](#验证与范围)。
+> 当前版本：`0.2.0-preview.1`，处于开发预览阶段，接口与构建约定仍可能调整。本文从源码开发开始，包含三语言路由、Go 原生注册、Fastify 插件和开发更新流程。具体平台、版本及验收证据见[验证与范围](#验证与范围)。
 
-`0.1.0-preview.1` 完成运行时排空与版本收敛；`0.2.0-preview.0` 增加原生 [cgo 构建](docs/cgo.md)和[稳定入口下的 Go 更新](docs/runtime.md)。完整 [43 项能力盘点](docs/superpowers/specs/2026-12-13-release-milestones-design.md)保留原始基线；Bridge 流式调用另立里程碑。
+`0.1.0-preview.1` 完成运行时排空与版本收敛；`0.2.0-preview.0` 增加原生 [cgo 构建](docs/cgo.md)和[稳定入口下的 Go 更新](docs/runtime.md)；`0.2.0-preview.1` 补充同代次恢复、可信代理和 [Bridge v3 双向流与反向调用](docs/bridge.md)。完整 [43 项能力盘点](docs/superpowers/specs/2026-12-13-release-milestones-design.md)保留原始基线。
 
 ## 工作方式
 

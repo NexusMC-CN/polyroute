@@ -1,6 +1,6 @@
 # 稳定入口与应用代次
 
-CLI 管理的 0.2.0-preview.0 应用由常驻 Go 入口、私有 Go 应用 Gateway 和 Fastify Node 子进程组成。入口不包含用户 Go 代码，只保留公开 listener 与后端目标快照；路由冲突仍由 Core 检查，Go Gateway 仍只匹配 Go 路由，其余请求由 Fastify 原生匹配。嵌入 app.register(polyroute) 的宿主模式不新增入口。
+CLI 管理的 0.2.0-preview.1 应用由常驻 Go 入口、私有 Go 应用 Gateway 和 Fastify Node 子进程组成。入口不包含用户 Go 代码，只保留公开 listener 与后端目标快照；路由冲突仍由 Core 检查，Go Gateway 仍只匹配 Go 路由，其余请求由 Fastify 原生匹配。嵌入 app.register(polyroute) 的宿主模式不新增入口。
 
 ## Go 更新
 
