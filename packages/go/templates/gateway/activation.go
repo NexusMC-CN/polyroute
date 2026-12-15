@@ -83,6 +83,7 @@ func serveGatewayBootstrap(initial *runtimeState, buildRoot, controlAddr, contro
 			http.Error(w, "invalid candidate identity or Manifest", 409)
 			return
 		}
+		next.nodeInstanceID = request.NodeInstanceID
 		if checkNode(next) != nil {
 			http.Error(w, "Node readiness mismatch", 502)
 			return
@@ -102,7 +103,7 @@ func serveGatewayBootstrap(initial *runtimeState, buildRoot, controlAddr, contro
 		activated.Store(true)
 		go func() { failed <- lifecycle.serve(server, public) }()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(startup{Bridge: bridge, PublicAddress: public.Addr().String(), ControlAddress: listener.Addr().String(), GenerationID: next.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: next.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
+		_ = json.NewEncoder(w).Encode(startup{NodeInstanceID: next.nodeInstanceID, Bridge: bridge, PublicAddress: public.Addr().String(), ControlAddress: listener.Addr().String(), GenerationID: next.manifest.GenerationID, GatewayArtifactID: gatewayArtifactID, NodeArtifactID: next.manifest.NodeArtifactID, GoRegistryID: goRegistryID})
 	})
 	server := &http.Server{Handler: lifecycle.controlHandler(handler, controlToken), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20}
 	go func() { failed <- server.Serve(listener) }()

@@ -5,10 +5,23 @@ import { removedGoBridgeRequest, type GoBridgeClient } from './client.js'
 import { connectIpcGoBridge, invokePreparedIpcCall, prepareIpcCall, type IpcCallOptions, type PreparedIpcCall } from './ipc/client.js'
 import { IpcBridgeError } from './ipc/error.js'
 import { IpcQueue } from './ipc/queue.js'
+import { connectSymmetricBridge, type SymmetricBridgeClient } from './ipc/symmetric.js'
+import { BridgeRegistry, type JsonBridgeHandler, type BytesBridgeHandler, type StreamBridgeHandler } from './ipc/registry.js'
+import type { Duplex } from 'node:stream'
 
-declare module 'fastify' { interface FastifyInstance { polyrouteGo?: GoBridgeClient } }
-interface BridgeSession { client?: GoBridgeClient; lost: boolean }
+export interface ManagedGoBridgeClient extends GoBridgeClient {
+  stream(operation:string, options?:IpcCallOptions):Duplex
+  registerJson(operation:string, handler:JsonBridgeHandler):void
+  registerBytes(operation:string, handler:BytesBridgeHandler):void
+  registerStream(operation:string, handler:StreamBridgeHandler):void
+}
+declare module 'fastify' { interface FastifyInstance { polyrouteGo?: ManagedGoBridgeClient } }
+interface BridgeSession { client?: GoBridgeClient | SymmetricBridgeClient; lost: boolean }
 interface RuntimeBridgeState {
+  nodeInstanceId?: string
+  registry: BridgeRegistry
+  ready: boolean
+  authenticationTimer?: ReturnType<typeof setTimeout>
   target: IpcBridgeConnection
   current: BridgeSession
   closed: boolean
@@ -28,29 +41,45 @@ interface RuntimeBridgeState {
 const connections = new WeakMap<FastifyInstance, RuntimeBridgeState>()
 function unavailable(message = 'Runtime Go Bridge is closed'): IpcBridgeError { return new IpcBridgeError('unavailable', message) }
 
-async function openSession(connection: IpcBridgeConnection, signal: AbortSignal): Promise<BridgeSession> {
+async function openSession(state:RuntimeBridgeState, connection: IpcBridgeConnection, signal: AbortSignal): Promise<BridgeSession> {
   const session: BridgeSession = { lost: false }
-  session.client = await connectIpcGoBridge(connection, () => { session.lost = true }, signal)
+  const lost=()=>{session.lost=true;if(state.current===session)scheduleAuthentication(state)}
+  session.client = state.nodeInstanceId
+    ? await connectSymmetricBridge(connection,state.registry,state.nodeInstanceId,lost,signal)
+    : await connectIpcGoBridge(connection,lost,signal)
+  if(state.ready && state.nodeInstanceId) await (session.client as SymmetricBridgeClient).ready()
   Object.defineProperty(session.client, 'request', { value: removedGoBridgeRequest })
   if (session.lost) { await session.client.close(); throw unavailable() }
   return session
 }
+function scheduleAuthentication(state:RuntimeBridgeState):void{
+  if(state.closed||!state.ready||!state.nodeInstanceId||!state.current.lost||state.authenticationTimer)return
+  state.authenticationTimer=setTimeout(()=>{
+    state.authenticationTimer=undefined
+    if(state.closed||!state.current.lost)return
+    void recover(state).catch(()=>{}).finally(()=>scheduleAuthentication(state))
+  },Math.max(0,Math.ceil(state.retryAt-performance.now())))
+  state.authenticationTimer.unref()
+}
 function trackedOpen(state: RuntimeBridgeState, connection: IpcBridgeConnection, controller = new AbortController()): Promise<BridgeSession> {
   state.openingControllers.add(controller)
-  const opening = openSession(connection, controller.signal); state.pending.add(opening)
+  const opening = openSession(state, connection, controller.signal); state.pending.add(opening)
   void opening.finally(() => { state.pending.delete(opening); state.openingControllers.delete(controller) }).catch(() => {})
   return opening
 }
 
 /** Install only after authenticating; native plugins can call it during boot. */
-export async function installRuntimeBridge(app: FastifyInstance, value: IpcBridgeConnection): Promise<void> {
+export async function installRuntimeBridge(app: FastifyInstance, value: IpcBridgeConnection, nodeInstanceId?:string): Promise<void> {
   if (connections.has(app)) throw new Error('Runtime Go Bridge is already installed')
   const target = parseIpcBridgeConnection(value)
+  if(nodeInstanceId!==undefined&&!/^[a-f0-9]{32}$/.test(nodeInstanceId))throw new Error('Invalid Node instance identity')
   const state: RuntimeBridgeState = {
+    nodeInstanceId,registry:new BridgeRegistry(),ready:false,
     target, current: { lost: true }, closed: false, epoch: 0, failures: 0, retryAt: 0, pending: new Set(), openingControllers: new Set(), replacements: Promise.resolve(), waiters: new Set(), queue: new IpcQueue(),
     close() {
       if (state.closing) return state.closing
       state.closed = true; state.epoch++
+      clearTimeout(state.authenticationTimer)
       for (const controller of state.openingControllers) controller.abort()
       for (const stop of state.waiters) stop()
       state.closing = Promise.allSettled([state.current.client?.close(), ...[...state.pending].map(opening => opening.then(session => session.client!.close())), state.replacements]).then(() => {})
@@ -58,11 +87,28 @@ export async function installRuntimeBridge(app: FastifyInstance, value: IpcBridg
     },
   }
   app.addHook('onClose', () => state.close())
+  app.addHook('onReady',async()=>{
+    state.registry.freeze()
+    if(state.current.lost)throw unavailable('Bridge lost before Runtime readiness')
+    if(state.current.client&&'ready' in state.current.client)await state.current.client.ready()
+    if(state.current.lost)throw unavailable('Bridge lost during Runtime readiness')
+    state.ready=true
+  })
   connections.set(app, state)
   const session = await trackedOpen(state, target)
   if (state.closed) { await session.client!.close(); throw unavailable() }
   state.current = session
-  const facade: GoBridgeClient = {
+  const register=()=>{if(!state.nodeInstanceId||state.closed)throw new Error('Bridge callbacks require a managed Node instance')}
+  const facade: ManagedGoBridgeClient = {
+    registerJson:(name,handler)=>{register();state.registry.registerJson(name,handler)},
+    registerBytes:(name,handler)=>{register();state.registry.registerBytes(name,handler)},
+    registerStream:(name,handler)=>{register();state.registry.registerStream(name,handler)},
+    stream:(name,options)=>{
+      if(state.closed)throw unavailable()
+      if(state.current.lost){void recover(state).catch(()=>{});throw unavailable('Bridge is reconnecting; open a new stream after authentication')}
+      if(!state.current.client||!('stream' in state.current.client))throw new IpcBridgeError('input','Bridge streams require a managed Node instance')
+      return state.current.client.stream(name,options)
+    },
     callJson: (operation, input, options) => invoke(state, operation, 0, input, options),
     callBytes: (operation, input, options) => invoke(state, operation, 1, input, options),
     close: () => state.close(),

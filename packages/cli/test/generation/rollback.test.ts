@@ -96,6 +96,19 @@ async function candidate(context: Awaited<ReturnType<typeof setup>>, generationI
 }
 
 describe('generation rollback transactions', () => {
+  it.each([undefined,3] as const)('sends instance identity only to an advertised control protocol %s',async controlProtocol=>{
+    const context=await setup(),id='b'.repeat(32)
+    const deps={...context.deps,
+      startNode:async(generation:Parameters<typeof context.deps.startNode>[0])=>({...await context.deps.startNode(generation),nodeInstanceId:id,gatewayControlProtocol:controlProtocol}),
+      reloadGateway:async(gateway:typeof context.gateway,request:Record<string,string>,token:string)=>{
+        if(controlProtocol===undefined&&Object.hasOwn(request,'nodeInstanceId'))throw new Error('legacy control rejects unknown instance fields')
+        if(controlProtocol===3)expect(request.nodeInstanceId).toBe(id)
+        const response=await context.deps.reloadGateway(gateway,request,token)
+        return {...response,...(controlProtocol===3?{nodeInstanceId:id}:{})}
+      },
+    }
+    expect((await context.manager.publishNodeCandidate(await candidate(context),deps)).manifest.generationId).toBe('gen-b')
+  })
   it('reloads a Node-only candidate before committing the pointer and drains the old child last', async () => {
     const context = await setup()
     const result = await context.manager.publishNodeCandidate(await candidate(context), context.deps)

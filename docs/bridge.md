@@ -1,6 +1,6 @@
 # Go Bridge 使用与迁移
 
-Bridge 将私有业务 operation 编译进 Go 应用 Gateway，供 TypeScript、ReScript 和 Fastify 插件调用。preview.2 的常驻公开入口不加载业务 Go 代码，私有 Bridge 仍直接连接对应应用进程。生产接口为 v2 本机 IPC：Windows Named Pipe 或 Linux/macOS UDS。公开 HTTP/WebSocket/SSE 继续使用各运行时原生接口；Bridge 只处理 unary JSON/bytes，流式 Bridge 另立后续里程碑。CLI 管理的公开入口当前使用 HTTP/1.1；HTTPS 证书终止和 HTTP/2、HTTP/3 由前置代理处理。
+Bridge 将私有业务 operation 编译进 Go 应用 Gateway，通过 Windows Named Pipe 或 Unix UDS 连接 Node。v2 保留 Node→Go unary JSON/bytes；受管理运行时协商 v3 后支持 Go→Node 回调和双向 bytes stream。常驻公开入口不加载业务 Go 代码；Bridge 直接连接对应应用进程。公开 HTTP/WebSocket/SSE 使用各运行时原生接口。公开入口保持 HTTP/1.1，HTTPS 证书终止和 HTTP/2、HTTP/3 由前置代理处理。
 
 ## 配置与 Go 业务函数
 
@@ -52,7 +52,7 @@ func Echo(ctx context.Context, payload []byte) ([]byte, error) {
 
 operation 使用小写字母、数字及点/下划线分段，最多 128 字符，例如 pricing.quote；重复、非法模式、未知字段和函数签名错误阻止构建。Go 包必须属于所选模块可见的构建闭包，遵守 internal、build tags、embed、workspace/vendor 约束。相同原始包的公开路由与私有 operation 共享包实例。
 
-无 operations 时不创建业务 listener。Windows 启用 Bridge 时，当前固定要求 Go 1.26.0+、go-winio v0.6.4 和 x/sys v0.49.0；缺少依赖时先按[依赖指南](dependencies.md)显式安装。构建不会修改用户的 go.mod、go.sum、go.work 或 go.work.sum。
+operations 与 register 均为空时不创建 Bridge listener。Windows 启用 Bridge 时，当前固定要求 Go 1.26.0+、go-winio v0.6.4 和 x/sys v0.49.0；缺少依赖时先按[依赖指南](dependencies.md)显式安装。构建不会修改用户的 go.mod、go.sum、go.work 或 go.work.sum。
 
 ## TypeScript 与 Fastify
 
@@ -99,12 +99,122 @@ let echo = (bridge: PolyRouteGo.t) => {
 
 bytes 是 Uint8Array 的 opaque binding；提供 byteLength、byteAt、abortController、signal 和 abort。WithOptions 方法接受 timeoutMs 和 signal，与 TS 使用同一客户端。真实 ReScript 编译、取消及 npm/Go Protobuf 互操作见本轮验收测试。
 
-## 容量、取消与故障
+## v3 回调与 bytes stream
+
+| 入口 | Node→Go unary | Node→Go stream | Go→Node 回调 |
+| --- | --- | --- | --- |
+| standalone createGoBridgeClient | v2 JSON/bytes | 不提供 | 不提供 |
+| 受管理 app.polyrouteGo，v3 对端 | JSON/bytes | 原生 Duplex | JSON/bytes/Duplex |
+| 受管理 facade，旧 v2 Gateway | JSON/bytes | 拒绝 | 注册回调后拒绝 ready |
+
+原有 operations 配置和 Go unary 签名无需改写。新 Gateway 同时服务 v2 与 v3 会话；配置 register 时要求完整 v3 能力，不满足时阻止候选 ready。启动连接描述中的 protocolVersion: 2 仍是兼容的 endpoint/凭证合同；wire version 在每个 socket 的 HELLO 中另行协商。旧对端兼容尝试只发生在握手阶段，不重发业务请求。控制面的新实例字段也仅发送给明确声明支持的 Gateway。
+
+在应用插件初始化期间注册 Node 回调，onReady 前冻结；重复名、模式冲突、冻结后注册会使初始化失败。嵌入模式不提供这些托管能力。Go 与 Node 各有 operation 命名空间，可以使用相同名称。
+
+~~~ts
+export default async function (app) {
+  app.polyrouteGo.registerJson('catalog.lookup', async (input, { signal }) => {
+    return lookup(input, signal)
+  })
+  app.polyrouteGo.registerBytes('image.decode', async (bytes, { signal }) => {
+    return decodeImage(bytes, signal)
+  })
+  app.polyrouteGo.registerStream('archive.echo', async (stream) => {
+    for await (const chunk of stream) {
+      await new Promise((resolve, reject) => {
+        stream.write(chunk, error => error ? reject(error) : resolve())
+      })
+    }
+  })
+}
+~~~
+
+Node 的 stream(name, options) 返回原生 Duplex，options 使用相同的 timeoutMs / AbortSignal。读写可同时进行；end() 只半关闭本方写方向，仍可读取回复。应逐块写入并遵守背压。累计流长度可超过 1 MiB，但不是无界缓存，也不是无限调用时长。读取 EOF 后仍须等待 node:stream/promises 的 finished(stream)，完整成功还需要协议终态及确认。
+
+## Go 注册入口与文件路由 helper
+
+register 可以单独使用，也可与原有 operations 共存：
+
+~~~ts
+gateway: { bridge: { register: [{
+  package: 'example.com/shop/internal/bridge',
+  function: 'RegisterBridge',
+}] } }
+~~~
+
+注册入口使用应用自有的结构接口，不导入生成的包。接口须有以下六个方法，签名由 Go 编译和注册检查共同校验：
+
+~~~go
+type Registrar interface {
+    HandleJSON(string, func(context.Context, []byte) ([]byte, error)) error
+    HandleBytes(string, func(context.Context, []byte) ([]byte, error)) error
+    HandleStream(string, func(context.Context, io.Reader, io.Writer, func() error) error) error
+    CallNodeJSON(context.Context, string, []byte) ([]byte, error)
+    CallNodeBytes(context.Context, string, []byte) ([]byte, error)
+    CallNodeStream(context.Context, string, io.Reader, io.Writer, func() error) error
+}
+
+func RegisterBridge(r Registrar) error {
+    bridgeclient.Install(r)
+    return r.HandleStream("archive.convert", func(ctx context.Context, in io.Reader, out io.Writer, closeWrite func() error) error {
+        return r.CallNodeStream(ctx, "archive.echo", in, out, closeWrite)
+    })
+}
+~~~
+
+Go 流支持并发一个 Reader 和一个 Writer；closeWrite() 只半关闭本方输出。应用提供的 Reader/Writer 也应响应所属 context；忽略取消的应用 I/O 由进程关闭预算兜底。
+
+文件路由通过应用自己的 internal/bridgeclient 包使用回调。helper 定义最小结构接口，进程内安装一次，只保存 facade，不保存 endpoint、凭证或连接：
+
+~~~go
+package bridgeclient
+
+import "context"
+
+type Client interface {
+    CallNodeJSON(context.Context, string, []byte) ([]byte, error)
+}
+
+var client Client
+
+func Install(c Client) {
+    if client != nil { panic("Bridge client already installed") }
+    client = c
+}
+
+func Lookup(ctx context.Context, input []byte) ([]byte, error) {
+    return client.CallNodeJSON(ctx, "catalog.lookup", input)
+}
+~~~
+
+Go 文件路由调用 bridgeclient.Lookup(r.Context(), input)。没有关联 Node session 的 context.Background() 返回 unavailable，不选择最近连接的 Node。
+
+注册函数可能在构建发现、候选验证和正式进程中分别运行，只应声明 handler 和安装进程内 helper。注册期间的 Bridge 出站调用会被拒绝，即使应用忽略错误也会阻止构建。任意应用 Go 代码仍可产生文件或网络副作用，注册执行不属于隔离环境。发现目录和正式目录的名称/模式不一致时拒绝启动；冻结后不可增补 handler。
+
+## 实例、恢复与流额度
+
+Supervisor 为每个 Node child 分配新的随机 nodeInstanceId，与 nodeArtifactId、generationId 分开。公开 Go 请求进入 Gateway 时捕获具体 Node session；Node 发起 Go operation 时也把自身 session 放入 Go context。旧请求、旧回调和旧流不迁移到新实例。Node-only 更新不重建 Go Gateway。
+
+切换后新请求使用新 Node，旧 Go 请求在有限排空窗口内仍可回调旧 Node。超过排空预算、断连或退出时，旧调用失败，不回退到新 Node。候选握手失败、能力不足、确认身份不匹配不能提交代次。
+
+受管理 v3 IPC 断开后重新认证并恢复冻结的 handler 目录，保留 Node instance、产生新 session ID。Gateway 恢复重绑同一 Node 也使用此流程；旧 unary/stream 失败且不重放，之后的新调用才使用新会话。认证失败采用有界退避。同步 stream() 在会话尚未恢复时返回 unavailable 并触发认证；调用方须在认证恢复后发起新操作。
+
+- 双向各自初始窗口和单块 DATA 上限均为 64 KiB；应用实际消费后才返回 CREDIT。
+- 每会话最多 32 条流，每 Go Gateway 最多 64 条流；忽略取消的 handler 不会提前释放执行额度。
+- v3 会话的共享 payload/流缓存预算为 8 MiB；承诺的接收窗口提前预留，后来 unary 不得占用。等待写出的 buffer 到实际写完前仍计费。
+- 控制帧使用独立的有界 writer 预留；CANCEL 不会被其他流的 DATA 队列挤出。HALF_CLOSE、ERROR、END、终态 ACK 保持本流发送顺序。
+- shutdown 拒绝新请求、取消活动调用并有限排空。IPC EOF 是会话失败；单条流 HALF_CLOSE 不关闭 Named Pipe/UDS。
+
+ReScript 的 PolyRouteGo.res 提供 registerJson/registerBytes/registerStream、stream/streamWithOptions、reader/readStream、writeStream/endStream、completeStream、cancelStream。读写使用原生异步迭代器及回调的 Promise 包装，没有第二套流控状态机。读写应并发，最后 await completeStream；只读到 done 不代表协议终态完成。
+
+不提供持久续传、跨进程流迁移、消息总线、自动业务回滚或 exactly-once。
+
+## Unary 容量、取消与故障
 
 - JSON 编码后的 UTF-8 和 bytes 的单向 payload 各上限 1 MiB，metadata 上限 4 KiB。JSON 必须无损：拒绝 bigint、Date、不安全整数、非有限数及会被静默丢弃的值；大整数使用十进制字符串，时间使用带时区的 RFC 3339 字符串。
 - 每连接最多等待 256 个调用、wire 在途 64 个；payload 信用 8 MiB，writer 另有 8 MiB。达到任一限制可提前拒绝为 overload，不能把 256 理解为所有 payload 都一定可入队。
 - 默认总调用预算 5 秒，可指定 1..30000 毫秒；排队也消耗预算。queued 取消立即释放，已发送调用的信用要到终结响应或连接关闭才回收。
-- AbortSignal 和超时向 Go context 发出协作式取消。已发生的副作用不会回滚；函数忽略取消可能继续工作。调用没有 exactly-once 保证，客户端不自动重试、重放或低层重连。
+- AbortSignal 和超时向 Go context 发出协作式取消。已发生的副作用不会回滚；函数忽略取消可能继续工作。业务调用不自动重试或重放。原始 standalone v2 client 仍为单会话；受管理 facade 可重新认证后续新调用。
 
 GoBridgeError.kind 为 input、business、timeout、cancelled、overload、protocol 或 unavailable；code 提供协议错误类别。应用函数返回普通 Go error 会被映射为 business，协议不暴露其任意内部错误文本；业务可预期的结构化结果应由应用定义 JSON/bytes 响应。
 

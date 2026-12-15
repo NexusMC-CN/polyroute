@@ -10,6 +10,8 @@
 
 **已批准规格：** `docs/superpowers/specs/2026-12-14-go-bridge-streams-reverse-design.md`（2026-12-14 用户确认）。
 
+**2026-12-15 执行进度：** 任务 1–6 的实现已落在 codex/bridge-v3-20261215，包含 Go 文件路由 helper、实例绑定、恢复和 ReScript 真正互通。任务 7 的 Windows 最终全仓回归、十包打包与仓库外安装已通过；全仓 108 个文件、909 项通过、6 项条件跳过。Linux/macOS、Go -race 和最终独立审查仍须另验。原分步清单保留作为验收索引，实际执行证据和未执行边界见[本地验证记录](../specs/2026-12-15-bridge-v3-results.md)。
+
 ---
 
 ## 文件职责与全局约束

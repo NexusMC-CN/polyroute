@@ -1,6 +1,8 @@
 # 公开 WebSocket 与 SSE 路由
 
-WebSocket 和 SSE 与普通 HTTP 共用 Gateway 的一个公开端口、路由冲突检查和中间件。Go 路由仍由 Gateway 执行；其他路由由 Fastify 原生选择，Node 的拒绝、404 或 handler 错误不会回退到 Go。内部 Go Bridge 仍只有 unary JSON/bytes 调用。
+WebSocket 和 SSE 与普通 HTTP 共用 Gateway 的一个公开端口、路由冲突检查和中间件。Go 路由仍由 Gateway 执行；其他路由由 Fastify 原生选择，Node 的拒绝、404 或 handler 错误不会回退到 Go。
+
+私有 [Go Bridge v3](bridge.md) 另提供进程间双向 bytes stream 与 Go→Node 回调，保持 v2 unary 兼容。Bridge 流使用每方向 64 KiB credit、会话共享内存额度及逻辑半关闭；它不经过公开路由。Node 使用原生 Duplex，Go 使用 io.Reader/io.Writer/closeWrite，ReScript 使用同一客户端的薄绑定。旧流固定进入时的 Node session，断连不迁移、不续传、不重放。公开流和私有 Bridge 均不接管 HTTPS 证书；TLS/H2/H3 由前置代理处理。
 
 ## Fastify WebSocket
 

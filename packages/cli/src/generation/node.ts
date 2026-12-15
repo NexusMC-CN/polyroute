@@ -75,11 +75,13 @@ export async function reloadNodeGeneration({ current, next, supervisor, writePoi
       manifestPath: `${next.manifest.generationId}/manifest.json`,
       nodeEndpoint: candidateNode.endpoint,
       nodeToken: candidateNode.nodeToken,
+      ...(candidateNode.nodeInstanceId&&candidateNode.gatewayControlProtocol===3?{nodeInstanceId:candidateNode.nodeInstanceId}:{}),
     }
     reloadAttempted = true
     const response = parseReloadResponse(await supervisor.reloadGateway(activeGateway, request, supervisor.controlToken))
     if (!response.ok) throw new Error(`Gateway reload rejected: ${response.error}`)
     assertReloadIdentity(response, next)
+    if(response.nodeInstanceId!==request.nodeInstanceId)throw new Error('Gateway reload acknowledged a different Node instance')
     await writePointer(next.manifest.generationId)
   } catch (error) {
     if (reloadAttempted) {
@@ -94,6 +96,7 @@ export async function reloadNodeGeneration({ current, next, supervisor, writePoi
           manifestPath: `${current.manifest.generationId}/manifest.json`,
           nodeEndpoint: oldNode.endpoint,
           nodeToken: oldNode.nodeToken,
+          ...(oldNode.nodeInstanceId&&oldNode.gatewayControlProtocol===3?{nodeInstanceId:oldNode.nodeInstanceId}:{}),
         }, supervisor.controlToken))
         if (!response.ok) throw new Error(`Gateway rollback rejected: ${response.error}`)
         assertReloadIdentity(response, current)

@@ -118,7 +118,15 @@ func publicGateway(state *atomic.Pointer[runtimeState]) http.Handler {
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bridgeSelectionMu.RLock()
 		current := state.Load()
+		ctx, release := r.Context(), func() {}
+		if current != nil {
+			ctx, release = bridgePinRequest(ctx, current.nodeInstanceID)
+		}
+		bridgeSelectionMu.RUnlock()
+		defer release()
+		r = r.WithContext(ctx)
 		if r.URL.Path == "/livez" || r.URL.Path == "/readyz" || r.URL.Path == nodeReadyPath {
 			dispatchGateway(current).ServeHTTP(w, r)
 			return

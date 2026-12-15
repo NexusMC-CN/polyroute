@@ -2,6 +2,7 @@ export type { HttpMethod, RouteBuildDescriptor, RouteManifest, RuntimeRoute } fr
 export { polyroute } from '@nexusmc/polyroute-node'
 export { createGoBridgeClient, GoBridgeError } from '@nexusmc/polyroute-node'
 export type { GoBridgeClient, GoBridgeConnection, GoBridgeErrorKind, GoBridgeCallOptions, GoBridgeJsonValue } from '@nexusmc/polyroute-node'
+export type { ManagedGoBridgeClient, GoBridgeHandlerContext, GoBridgeJsonHandler, GoBridgeBytesHandler, GoBridgeStreamHandler } from '@nexusmc/polyroute-node'
 export type { PolyRouteOptions, RuntimeOptions, RuntimeRegistrationOptions } from '@nexusmc/polyroute-node'
 export type { PluginDescriptor, PluginRouteDeclaration, PolyRoutePlugin, RuntimePlugin } from '@nexusmc/polyroute-plugin'
 export type { Handler, PolyRouteRequest } from '@nexusmc/polyroute-typescript'

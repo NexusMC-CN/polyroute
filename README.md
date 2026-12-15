@@ -413,6 +413,8 @@ ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 
 
 公开 WebSocket 和 SSE 共用 Gateway 端口，Node 使用原生 Fastify 插件/handler，Go 使用原生 net/http 与应用选择的 WebSocket 库。流保持在进入时的代次，客户端断开传递到上游；更新或停止会按关闭预算终止旧流，客户端自行重连。示例和生命周期见[公开流式路由](docs/streaming.md)。
 
+私有 Go Bridge 保留 v2 unary JSON/bytes，并在托管运行时协商 v3 双向 bytes stream 和 Go→Node 回调。Go 文件路由可通过应用自有 helper 使用请求绑定的 Node session；Node-only 切换不重建 Go，旧调用不会移交或重放。配置、注册接口、ReScript bindings 与固定流额度见 [Go Bridge](docs/bridge.md)。
+
 在应用根目录执行 `polyroute go get github.com/google/uuid@v1.6.0`，即可把原生 Go 依赖安装到配置的 goModuleDir 并由 Go 路由正常导入。只有显式安装会更新模块元数据，build/dev/start 继续只读；workspace/vendor 说明见[安装 Go 依赖](docs/dependencies.md)。
 
 ## 构建与运行文件

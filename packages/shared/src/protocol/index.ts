@@ -7,6 +7,7 @@ export const ROUTE_PARAMS_HEADER = 'x-polyroute-route-params'
 export const NODE_READY_PATH = '/__polyroute/ready'
 
 export interface NodeReadiness {
+  nodeInstanceId?:string
   generationId: string
   nodeArtifactId: string
 }
@@ -63,7 +64,9 @@ export function parseRouteParams(value: unknown): RouteParams {
 
 export function parseNodeReadiness(value: unknown): NodeReadiness {
   const fields = readObject(value, 'Node readiness')
+  if(fields.nodeInstanceId!==undefined&&(typeof fields.nodeInstanceId!=='string'||!/^[a-f0-9]{32}$/.test(fields.nodeInstanceId)))throw new Error('Invalid Node instance identity')
   return {
+    ...(fields.nodeInstanceId===undefined?{}:{nodeInstanceId:fields.nodeInstanceId as string}),
     generationId: readString(fields, 'generationId'),
     nodeArtifactId: readString(fields, 'nodeArtifactId'),
   }

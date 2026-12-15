@@ -12,6 +12,8 @@ it('calls Go during plugin initialization and preserves Node-only, Go, failure, 
   let runtime: StartedRuntime | undefined
   const states: SupervisorStatus[] = []
   const diagnostics: string[] = []
+  const nativeFetch=globalThis.fetch
+  globalThis.fetch=async(...args)=>{try{return await nativeFetch(...args)}catch(error){diagnostics.push('Failed fetch '+String(args[0])+': '+String(error)+'; '+String((error as Error).cause));throw error}}
   try {
     await mkdir(join(root, 'src/routes'), { recursive: true })
     await mkdir(join(root, 'internal/pricing'), { recursive: true })
@@ -57,5 +59,5 @@ it('calls Go during plugin initialization and preserves Node-only, Go, failure, 
     expect(states.length).toBeGreaterThanOrEqual(5)
     expect(JSON.stringify(states)).not.toMatch(/bridge-token|POLYROUTE_BRIDGE_TOKEN|x-polyroute-bridge-token/)
   } catch (error) { throw new Error(diagnostics.join('\n') || 'Bridge CLI failed', { cause: error }) }
-  finally { await runtime?.close(); await rm(root, { recursive: true, force: true, maxRetries: 3 }) }
+  finally { globalThis.fetch=nativeFetch;await runtime?.close(); await rm(root, { recursive: true, force: true, maxRetries: 3 }) }
 }, 180000)

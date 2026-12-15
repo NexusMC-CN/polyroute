@@ -192,6 +192,26 @@ it('compiles typed Go bridge cancellation against the shared Node client', async
   expect(JSON.parse(output)).toMatchObject({ kind: 'cancelled', sent: 0 })
 }, 30000)
 
+it('compiles typed symmetric callbacks and native byte streams',async()=>{
+ const options=await setup()
+ for(const name of ['PolyRoute.res','PolyRouteGo.res'])await cp(fileURLToPath(new URL('../../bindings/'+name,import.meta.url)),join(projectRoot,'src',name))
+ await writeFile(join(projectRoot,users),[
+  'let get = (client: PolyRouteGo.t) => {',
+  ' client->PolyRouteGo.registerJson("node.json", async (input, _) => input)',
+  ' client->PolyRouteGo.registerBytes("node.bytes", async (input, _) => input)',
+  ' client->PolyRouteGo.registerStream("node.stream", async (stream, _) => {await PolyRouteGo.writeStream(stream, PolyRouteGo.bytes([1]));await PolyRouteGo.endStream(stream)})',
+  ' let stream = client->PolyRouteGo.stream("go.stream")',
+  ' let _reader = stream->PolyRouteGo.reader',
+  ' stream->PolyRouteGo.cancelStream',
+  '}',
+  'let cancel = async (stream: PolyRouteGo.stream) => {let done = PolyRouteGo.completeStream(stream);PolyRouteGo.cancelStream(stream);await done}',
+ ].join('\n'))
+ const compiled=await adapter.buildReScript({...options,sourceFiles:[users]})
+ expect(compiled.entries.has(users)).toBe(true)
+ const output=load(compiled.entries,'const {PassThrough}=await import("node:stream");try {await (await import(process.argv[1])).cancel(new PassThrough());console.log("success")}catch(error){console.log(error.code)}')
+ expect(output).toBe('ERR_STREAM_PREMATURE_CLOSE')
+},30000)
+
 it('rejects a non-ReScript build entry before invoking the compiler', async () => {
   const options = await setup()
   await expect(adapter.buildReScript({ ...options, sourceFiles: ['src/routes/users/Users.ts'] })).rejects.toThrow(

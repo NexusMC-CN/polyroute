@@ -18,6 +18,7 @@ const reloadPath = "/__polyroute/control/reload"
 const nodeReadyPath = "/__polyroute/ready"
 
 type reloadRequest struct {
+	NodeInstanceID    string `json:"nodeInstanceId,omitempty"`
 	GenerationID      string `json:"generationId"`
 	GatewayArtifactID string `json:"gatewayArtifactId"`
 	NodeArtifactID    string `json:"nodeArtifactId"`
@@ -29,13 +30,26 @@ type reloadRequest struct {
 
 func controlGateway(state *atomic.Pointer[runtimeState], token, buildRoot string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/__polyroute/control/bridge/drain" {
+			if r.Method != "GET" || !secureEqual(r.Header.Get("x-polyroute-control-token"), token) {
+				http.Error(w, "unauthorized", 401)
+				return
+			}
+			id := r.URL.Query().Get("nodeInstanceId")
+			if !validNodeInstance(id) {
+				http.Error(w, "invalid Node instance", 400)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]int{"active": bridgeInstanceBusy(id)})
+			return
+		}
 		if r.URL.Path == "/__polyroute/ready" {
 			if r.Method != http.MethodGet || !secureEqual(r.Header.Get("x-polyroute-control-token"), token) {
 				http.Error(w, "unauthorized", 401)
 				return
 			}
 			current := state.Load()
-			if current == nil || hasNodeRoutes(current.manifest) && checkNode(current) != nil {
+			if current == nil || (hasNodeRoutes(current.manifest) || bridgeNeedsInstance) && checkNode(current) != nil {
 				http.Error(w, "not ready", 503)
 				return
 			}
@@ -100,13 +114,20 @@ func controlGateway(state *atomic.Pointer[runtimeState], token, buildRoot string
 			http.Error(w, "candidate manifest identity mismatch", 409)
 			return
 		}
+		next.nodeInstanceID = candidate.NodeInstanceID
 		if err = checkNode(next); err != nil {
 			http.Error(w, "Node readiness mismatch", 502)
 			return
 		}
+		bridgeSelectionMu.Lock()
 		state.Store(next)
+		bridgeSelectionMu.Unlock()
 		w.Header().Set("content-type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "generationId": next.manifest.GenerationID, "gatewayArtifactId": gatewayArtifactID, "nodeArtifactId": next.manifest.NodeArtifactID, "goRegistryId": goRegistryID})
+		response := map[string]any{"ok": true, "generationId": next.manifest.GenerationID, "gatewayArtifactId": gatewayArtifactID, "nodeArtifactId": next.manifest.NodeArtifactID, "goRegistryId": goRegistryID}
+		if next.nodeInstanceID != "" {
+			response["nodeInstanceId"] = next.nodeInstanceID
+		}
+		_ = json.NewEncoder(w).Encode(response)
 	})
 }
 
@@ -118,6 +139,9 @@ func secureEqual(left, right string) bool {
 }
 
 func checkNode(state *runtimeState) error {
+	if (state.nodeInstanceID != "" && !validNodeInstance(state.nodeInstanceID)) || (bridgeNeedsInstance && state.nodeInstanceID == "") || state.nodeInstanceID != "" && !bridgeInstanceReady(state.nodeInstanceID) {
+		return errors.New("Node Bridge instance not ready")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, state.nodeEndpoint+nodeReadyPath, nil)
@@ -136,13 +160,14 @@ func checkNode(state *runtimeState) error {
 		return errors.New("Node readiness endpoint rejected the token")
 	}
 	var value struct {
+		NodeInstanceID string `json:"nodeInstanceId"`
 		GenerationID   string `json:"generationId"`
 		NodeArtifactID string `json:"nodeArtifactId"`
 	}
 	if err = json.NewDecoder(response.Body).Decode(&value); err != nil {
 		return err
 	}
-	if value.GenerationID != state.manifest.GenerationID || value.NodeArtifactID != state.manifest.NodeArtifactID {
+	if value.GenerationID != state.manifest.GenerationID || value.NodeArtifactID != state.manifest.NodeArtifactID || state.nodeInstanceID != "" && value.NodeInstanceID != state.nodeInstanceID {
 		return errors.New("Node readiness identity mismatch")
 	}
 	return nil

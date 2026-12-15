@@ -3,6 +3,11 @@ import { IPC_LIMITS, parseActivationRequest, parseGatewayStartup } from '../../s
 
 const identity = { generationId: 'generation-a', nodeArtifactId: 'node-a', gatewayArtifactId: 'gateway-a', goRegistryId: 'registry-a' }
 const bridge = { protocolVersion: 2, path: process.platform === 'win32' ? String.fromCharCode(92,92,46,92,112,105,112,101,92)+'polyroute-startup' : '/tmp/polyroute-startup/bridge.sock', ...IPC_LIMITS }
+it('recognizes instance-aware control without changing the legacy bridge endpoint description',()=>{
+ const startup=parseGatewayStartup({...identity,publicAddress:'',controlAddress:'127.0.0.1:1235',controlProtocol:3,bridge},'secret')
+ expect(startup.controlProtocol).toBe(3);expect(startup.bridge!.protocolVersion).toBe(2)
+ expect(()=>parseGatewayStartup({...identity,publicAddress:'',controlAddress:'127.0.0.1:1235',controlProtocol:4},'secret')).toThrow()
+})
 it('adds a locally owned credential to validated private startup without serializing it in Go readiness', () => {
   expect(parseGatewayStartup({ ...identity, publicAddress: '', controlAddress: '127.0.0.1:1235', bridge }, 'secret').bridge)
     .toEqual({ ...bridge, token: 'secret', gatewayArtifactId: 'gateway-a' })

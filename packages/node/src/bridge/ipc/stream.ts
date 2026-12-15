@@ -120,7 +120,8 @@ export class CreditDuplex extends Duplex {
     const wake = this.wakeWriter; this.wakeWriter = undefined; wake?.()
     this.unread = 0
     if (this.windowHeld) { this.windowHeld = false; this.transport.budget.release(IPC_STREAM_LIMITS.windowBytes) }
-    for (const release of this.pendingReservations) release()
+    // Queued callbacks release their own bytes; an active transport write still
+    // owns its buffer until it finishes, even after application cancellation.
     if (!this.terminal) {
       this.terminal = true; this.transport.onCancel?.(this.failure)
       void this.transport.send({ kind: 6, mode: 0, requestId: this.transport.requestId, payload: new Uint8Array() }).catch(() => {})

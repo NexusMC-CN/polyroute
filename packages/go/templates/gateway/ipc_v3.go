@@ -48,12 +48,14 @@ type ipcV3Future struct {
 	err  error
 }
 type ipcV3Packet struct {
-	wire    []byte
-	cost    int
-	control bool
-	credit  uint32
-	id      uint64
-	future  *ipcV3Future
+	order    uint64
+	terminal bool
+	wire     []byte
+	cost     int
+	control  bool
+	credit   uint32
+	id       uint64
+	future   *ipcV3Future
 }
 type ipcV3Pending struct {
 	mode  byte
@@ -68,6 +70,7 @@ type ipcV3Session struct {
 	hello                     *ipcHello
 	budget                    ipcV3Budget
 	ready                     atomic.Bool
+	requests                  atomic.Int32
 	mu                        sync.Mutex
 	handlers                  map[string]byte
 	outgoing                  map[uint64]*ipcV3Pending
@@ -78,6 +81,7 @@ type ipcV3Session struct {
 	waiting                   int
 	slots                     chan struct{}
 	writerMu                  sync.Mutex
+	writeSequence             uint64
 	normal, controls          []*ipcV3Packet
 	normalBytes, controlBytes int
 	credits                   map[uint64]*ipcV3Packet
@@ -161,7 +165,8 @@ func (v *ipcV3Session) enqueue(frame ipcFrame) *ipcV3Future {
 		v.close()
 		return ipcV3Completed(ipcErrOverload)
 	}
-	packet := &ipcV3Packet{wire: wire, cost: cost, control: control, credit: credit, id: frame.RequestID, future: &ipcV3Future{done: make(chan struct{})}}
+	v.writeSequence++
+	packet := &ipcV3Packet{order: v.writeSequence, terminal: frame.Kind == 5 || frame.Kind == 10 || frame.Kind == 11, wire: wire, cost: cost, control: control, credit: credit, id: frame.RequestID, future: &ipcV3Future{done: make(chan struct{})}}
 	if control {
 		v.controls = append(v.controls, packet)
 		v.controlBytes += cost
@@ -199,7 +204,21 @@ func (v *ipcV3Session) write() {
 		var packet *ipcV3Packet
 		if len(v.controls) > 0 {
 			packet = v.controls[0]
-			v.controls = v.controls[1:]
+			barrier := -1
+			if packet.terminal {
+				for i, earlier := range v.normal {
+					if earlier.id == packet.id && earlier.order < packet.order {
+						barrier = i
+						break
+					}
+				}
+			}
+			if barrier >= 0 {
+				packet = v.normal[barrier]
+				v.normal = append(v.normal[:barrier], v.normal[barrier+1:]...)
+			} else {
+				v.controls = v.controls[1:]
+			}
 		} else if len(v.normal) > 0 {
 			packet = v.normal[0]
 			v.normal = v.normal[1:]
@@ -452,6 +471,38 @@ func (server *ipcServer) pinContext(ctx context.Context, nodeInstanceID string) 
 	peer := server.peers[nodeInstanceID]
 	server.mu.Unlock()
 	return context.WithValue(ctx, ipcPeerKey{}, peer)
+}
+func (server *ipcServer) instanceReady(id string) bool {
+	server.mu.Lock()
+	peer := server.peers[id]
+	server.mu.Unlock()
+	return peer != nil && peer.ready.Load() && peer.base.ctx.Err() == nil
+}
+func (server *ipcServer) pinRequest(ctx context.Context, id string) (context.Context, func()) {
+	server.mu.Lock()
+	peer := server.peers[id]
+	server.mu.Unlock()
+	if peer == nil {
+		return context.WithValue(ctx, ipcPeerKey{}, (*ipcV3Session)(nil)), func() {}
+	}
+	peer.requests.Add(1)
+	return context.WithValue(ctx, ipcPeerKey{}, peer), func() { peer.requests.Add(-1) }
+}
+func (server *ipcServer) instanceBusy(id string) int {
+	server.mu.Lock()
+	peer := server.peers[id]
+	server.mu.Unlock()
+	if peer == nil {
+		return 0
+	}
+	count := int(peer.requests.Load())
+	peer.base.mu.Lock()
+	count += len(peer.base.calls)
+	peer.base.mu.Unlock()
+	peer.mu.Lock()
+	count += len(peer.outgoing) + len(peer.streams)
+	peer.mu.Unlock()
+	return count
 }
 func ipcPeer(ctx context.Context) (*ipcV3Session, error) {
 	if err := ctx.Err(); err != nil {

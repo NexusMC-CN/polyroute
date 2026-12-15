@@ -153,6 +153,7 @@ func ipcNegotiateCapabilities(offered, required []string) ([]string, bool) {
 }
 
 var ipcSupportedCapabilities = []string{"unary-json", "unary-bytes"}
+var ipcRequireV3 bool
 
 func (server *ipcServer) handshake(conn net.Conn, reader *bufio.Reader) (*ipcHello, bool) {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
@@ -161,6 +162,9 @@ func (server *ipcServer) handshake(conn net.Conn, reader *bufio.Reader) (*ipcHel
 		return nil, false
 	}
 	version := prefix[2]
+	if version == 2 && ipcRequireV3 {
+		return nil, false
+	}
 	hello, err := ipcReadVersion(reader, version)
 	fields := 3
 	if version == 3 {
@@ -184,7 +188,7 @@ func (server *ipcServer) handshake(conn net.Conn, reader *bufio.Reader) (*ipcHel
 			return nil, false
 		}
 		common, compatible := ipcNegotiateCapabilities(offered, required)
-		if !compatible {
+		if !compatible || ipcRequireV3 && len(common) != len(ipcSupportedCapabilities) {
 			return nil, false
 		}
 		info.NodeInstanceID = instance

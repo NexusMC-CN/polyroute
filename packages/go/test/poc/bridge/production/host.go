@@ -25,6 +25,10 @@ func main() {
 	releaseOrder := func() { orderOnce.Do(func() { close(orderGate) }) }
 	echo := func(_ context.Context, input []byte) ([]byte, error) { return input, nil }
 	operations := map[string]ipcOperation{
+		"callback.error": {Mode: 0, Handler: func(ctx context.Context, _ []byte) ([]byte, error) {
+			err := ipcCallNodeStream(ctx, "node.failure", strings.NewReader(""), io.Discard, nil)
+			return json.Marshal(map[string]bool{"cancelled": errors.Is(err, context.Canceled), "failed": err != nil})
+		}},
 		"callback.json": {Mode: 0, Handler: func(ctx context.Context, input []byte) ([]byte, error) {
 			return ipcCallNode(ctx, "node.echo", 0, input)
 		}},
@@ -91,11 +95,26 @@ func main() {
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		switch scanner.Text() {
+		case "peer":
+			server.mu.Lock()
+			id := ""
+			if peer := server.peers[strings.Repeat("b", 32)]; peer != nil && peer.ready.Load() {
+				id = peer.hello.SessionID
+			}
+			server.mu.Unlock()
+			_ = output.Encode(id)
+		case "disconnect":
+			server.mu.Lock()
+			for conn := range server.connections {
+				_ = conn.Close()
+			}
+			server.mu.Unlock()
+			_ = output.Encode(true)
 		case "stats":
 			server.mu.Lock()
 			connections := len(server.connections)
 			server.mu.Unlock()
-			_ = output.Encode(map[string]any{"blocked": blocked.Load(), "ordered": ordered.Load(), "connections": connections, "executions": len(ipcExecutions), "requests": len(ipcRequests)})
+			_ = output.Encode(map[string]any{"blocked": blocked.Load(), "ordered": ordered.Load(), "connections": connections, "executions": len(ipcExecutions), "requests": len(ipcRequests), "streams": len(ipcStreamLeases)})
 		case "release":
 			release()
 			_ = output.Encode(map[string]bool{"released": true})

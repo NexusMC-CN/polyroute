@@ -8,6 +8,7 @@ import { createIpcV3FrameDecoder, encodeIpcV3Frame, IPC_LIMITS, IPC_V3_CAPABILIT
 import { BridgeRegistry } from '../../../src/bridge/ipc/registry.js'
 import { CreditDuplex, SessionBudget } from '../../../src/bridge/ipc/stream.js'
 import { connectSymmetricBridge } from '../../../src/bridge/ipc/symmetric.js'
+import { openNegotiatedIpcConnection } from '../../../src/bridge/ipc/connection.js'
 
 async function peer(onFrame?: (frame:IpcFrame,send:(frame:IpcFrame)=>void)=>void, capabilities:readonly string[]=IPC_V3_CAPABILITIES){
  const name='polyroute-symmetric-'+randomBytes(8).toString('hex')
@@ -24,8 +25,33 @@ async function peer(onFrame?: (frame:IpcFrame,send:(frame:IpcFrame)=>void)=>void
    onFrame?.(frame,send)
   }}catch{socket.destroy()}})
  });server.listen(path);await once(server,'listening')
- return {connection:{protocolVersion:2 as const,path,token:'token',gatewayArtifactId:'gateway',...IPC_LIMITS},frames,get connectionCount(){return sockets.size},send(frame:IpcFrame){for(const socket of sockets)socket.write(encodeIpcV3Frame(frame))},async close(){for(const socket of sockets)socket.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()))}}
+ return {connection:{protocolVersion:2 as const,path,token:'token',gatewayArtifactId:'gateway',...IPC_LIMITS},frames,get connectionCount(){return sockets.size},send(frame:IpcFrame){for(const socket of sockets)socket.write(encodeIpcV3Frame(frame))},sendBatch(batch:IpcFrame[]){for(const socket of sockets)socket.write(Buffer.concat(batch.map(frame=>encodeIpcV3Frame(frame))))},async close(){for(const socket of sockets)socket.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()))}}
 }
+it('flushes consumption CREDIT before acknowledging a terminal delivered in the same read',async()=>{
+ const server=await peer(frame=>{if(frame.kind===10)server.sendBatch([
+  {kind:8,mode:2,requestId:frame.requestId,payload:Uint8Array.of(7)},
+  {kind:10,mode:2,requestId:frame.requestId,payload:new Uint8Array()},
+  {kind:11,mode:2,requestId:frame.requestId,payload:new Uint8Array()},
+ ])}),client=await connectSymmetricBridge(server.connection,new BridgeRegistry(),'b'.repeat(32))
+ try{
+  await client.ready();const stream=client.stream('ordered.stream');stream.on('data',()=>{});stream.end()
+  await vi.waitFor(()=>expect(server.frames.filter(frame=>frame.kind===9||frame.kind===11)).toHaveLength(2))
+  expect(server.frames.filter(frame=>frame.kind===9||frame.kind===11).map(frame=>frame.kind)).toEqual([9,11])
+  expect(await client.callBytes('echo.bytes',Uint8Array.of(8))).toEqual(Uint8Array.of(8))
+ }finally{await client.close();await server.close()}
+})
+it('orders HALF_CLOSE after queued DATA for the same logical stream',async()=>{
+ const server=await peer(),channel=await openNegotiatedIpcConnection(server.connection,()=>{},()=>{},{nodeInstanceId:'b'.repeat(32)})
+ try{
+  await Promise.all([
+   channel.send({kind:3,mode:1,requestId:1n,metadata:{operation:'echo.bytes',timeoutMs:5000},payload:Buffer.alloc(1048576)}),
+   channel.send({kind:8,mode:2,requestId:3n,payload:Buffer.alloc(65536)}),
+   channel.send({kind:10,mode:2,requestId:3n,payload:new Uint8Array()}),
+  ])
+  await vi.waitFor(()=>expect(server.frames.filter(frame=>frame.requestId===3n)).toHaveLength(2))
+  expect(server.frames.filter(frame=>frame.requestId===3n).map(frame=>frame.kind)).toEqual([8,10])
+ }finally{await channel.close();await server.close()}
+})
 it('correlates odd outbound and even inbound unary calls independently after freezing registration',async()=>{
  const server=await peer(),registry=new BridgeRegistry()
  registry.registerJson('echo',async input=>({node:input}))

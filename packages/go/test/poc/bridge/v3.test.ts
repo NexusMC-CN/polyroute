@@ -6,11 +6,32 @@ import { connectSymmetricBridge } from '../../../../node/src/bridge/ipc/symmetri
 import { BridgeRegistry } from '../../../../node/src/bridge/ipc/registry.js'
 import { finished } from 'node:stream/promises'
 import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import { installRuntimeBridge } from '../../../../node/src/bridge/runtime.js'
+const Fastify=createRequire(new URL('../../../../node/package.json',import.meta.url))('fastify')
 
 it('validates v2 compatibility and shared v3 vectors against the production Go templates', async () => {
   const production = await prepareProduction()
   await production.close()
 }, 120000)
+
+it('reauthenticates idle managed callbacks after IPC loss without replaying the old stream',async()=>{
+ const production=await prepareProduction(),app=Fastify()
+ try{
+  const host=await production.start()
+  try{
+   await installRuntimeBridge(app,host.connection,'b'.repeat(32))
+   app.polyrouteGo!.registerJson('node.echo',async input=>({restored:input}))
+   await app.ready();const before=await host.control('peer')
+   const stream=app.polyrouteGo!.stream('echo.stream'),failed=once(stream,'error')
+   await host.control('disconnect')
+   expect((await failed)[0].kind).toBe('unavailable')
+   await vi.waitFor(async()=>{const id=await host.control('peer');expect(id).toMatch(/^[a-f0-9]{32}$/);expect(id).not.toBe(before)},{timeout:5000})
+   await vi.waitFor(async()=>expect((await host.control('stats')).executions).toBe(0))
+   expect(await app.polyrouteGo!.callJson('callback.json',{new:true})).toEqual({restored:{new:true}})
+  }finally{await app.close();await host.stop()}
+ }finally{await production.close()}
+},120000)
 
 it('negotiates v3 with the real Gateway and still performs unary calls',async()=>{
  const production=await prepareProduction()
@@ -34,16 +55,28 @@ it('bounds Go streams across sessions and releases their leases on disconnect',a
   try{
    await Promise.all(clients.map(client=>client.ready()))
    for(const client of clients.slice(0,2))for(let i=0;i<32;i++)client.stream('echo.stream',{timeoutMs:30000}).on('error',()=>{})
-   // Unary frames follow all OPENs on each socket, so these roundtrips settle admission.
-   await Promise.all(clients.slice(0,2).map(client=>client.callBytes('echo.bytes',new Uint8Array()).catch(error=>expect(error.kind).toBe('overload'))))
+   // Observe admission out of band: a unary barrier on one socket could steal
+   // the final execution slot while OPENs on the other socket are arriving.
+   await vi.waitFor(async()=>expect(await host.control('stats')).toMatchObject({streams:64,executions:64}),{timeout:5000})
    const refused=clients[2]!.stream('echo.stream'),failed=once(refused,'error')
-   expect((await failed)[0].kind).toBe('overload')
+   expect((await failed)[0]).toMatchObject({kind:'overload',code:'STREAMS'})
    await clients[0]!.close();await clients[1]!.close()
    await vi.waitFor(async()=>expect(await clients[2]!.callBytes('echo.bytes',Uint8Array.of(7))).toEqual(Uint8Array.of(7)))
    const stream=clients[2]!.stream('echo.stream');stream.end(Uint8Array.of(9))
    const result:Buffer[]=[];for await(const data of stream)result.push(data)
    await finished(stream,{cleanup:true});expect(Buffer.concat(result)).toEqual(Buffer.from([9]))
   }finally{await Promise.all(clients.map(client=>client.close()));await host.stop()}
+ }finally{await production.close()}
+},120000)
+
+it('preserves a remote stream business error instead of reporting caller cancellation to Go',async()=>{
+ const production=await prepareProduction()
+ try{
+  const host=await production.start(),registry=new BridgeRegistry()
+  registry.registerStream('node.failure',async()=>{throw new Error('private business detail')})
+  const client=await connectSymmetricBridge(host.connection,registry,'f'.repeat(32))
+  try{await client.ready();expect(await client.callJson('callback.error',null)).toEqual({failed:true,cancelled:false})}
+  finally{await client.close();await host.stop()}
  }finally{await production.close()}
 },120000)
 
@@ -102,4 +135,3 @@ it('moves real Go and reverse Node streams beyond one MiB with half close and te
   }finally{await client.close();await host.stop()}
  }finally{await production.close()}
 },120000)
-

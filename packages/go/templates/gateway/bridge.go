@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 )
 
@@ -23,6 +25,23 @@ type bridgeServer interface{ Close() }
 
 var bridgeCredential string
 var bridgeInstance bridgeServer
+var bridgeSelectionMu sync.RWMutex
+var bridgePinRequest = func(ctx context.Context, instance string) (context.Context, func()) { return ctx, func() {} }
+var bridgeInstanceReady = func(instance string) bool { return true }
+var bridgeInstanceBusy = func(instance string) int { return 0 }
+var bridgeNeedsInstance bool
+
+func validNodeInstance(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // Assigned by ipc_registry.go only when at least one operation was compiled.
 var compiledBridgeStart func(string) (*bridgeInfo, bridgeServer, error)

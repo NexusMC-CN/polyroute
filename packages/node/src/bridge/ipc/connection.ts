@@ -5,7 +5,7 @@ import { IpcWriterBudget } from './queue.js'
 import { IpcBridgeError } from './error.js'
 export interface IpcChannel { readonly version: 2 | 3; readonly sessionId: string; readonly capabilities: readonly IpcCapability[]; send(frame: IpcFrame): Promise<void>; close(): Promise<void> }
 export interface IpcSessionOptions { nodeInstanceId: string; capabilities?: readonly IpcCapability[]; requiredCapabilities?: readonly IpcCapability[] }
-interface Write { wire: Uint8Array; release(): void; resolve(): void; reject(error: Error): void; promise: Promise<void>; credit?: number; requestId?: bigint }
+interface Write { wire: Uint8Array; release(): void; resolve(): void; reject(error: Error): void; promise: Promise<void>; credit?: number; requestId?: bigint; order:number; terminal:boolean }
 
 export async function openIpcConnection(input: IpcBridgeConnection, receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void, signal?: AbortSignal, options?: IpcSessionOptions): Promise<IpcChannel> {
   let connection: IpcBridgeConnection
@@ -19,6 +19,7 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
   const pendingCredit = new Map<bigint, Write>()
   const nonce = randomBytes(16).toString('hex')
   let closed = false, authenticated = false, active: Write | undefined, stopWrite: ((error: Error) => void) | undefined
+  let writeSequence=0
   let frameTimer: ReturnType<typeof setTimeout> | undefined
   let resolveReady!: (channel: IpcChannel) => void, rejectReady!: (error: Error) => void
   const ready = new Promise<IpcChannel>((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
@@ -35,7 +36,8 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
   }
   function pump(): void {
     if (active || closed || !controls.length && !writes.length) return
-    const write = (controls.length ? controls : writes).shift()!; active = write
+    const first=controls[0],barrier=first?.terminal?writes.findIndex(write=>write.requestId===first.requestId&&write.order<first.order):-1
+    const write = barrier>=0?writes.splice(barrier,1)[0]!:(controls.length ? controls : writes).shift()!; active = write
     if (write.requestId !== undefined && pendingCredit.get(write.requestId) === write) pendingCredit.delete(write.requestId)
     let callback = false, drained = true, done = false
     const timer = setTimeout(() => fail(new IpcBridgeError('unavailable', 'IPC writer stalled')), 2000)
@@ -74,7 +76,7 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
         const wire = encodeIpcFrame(frame, version)
         let resolve!: () => void, reject!: (error: Error) => void
         const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no })
-        const write: Write = { wire, release, resolve, reject, promise, ...(credit === undefined ? {} : { credit, requestId: frame.requestId }) }
+        const write: Write = { wire, release, resolve, reject, promise, order:++writeSequence, terminal:version===3&&[5,10,11].includes(frame.kind), requestId:frame.requestId, ...(credit === undefined ? {} : { credit }) }
         if (credit !== undefined) pendingCredit.set(frame.requestId, write)
         ;(control ? controls : writes).push(write); pump(); return promise
       } catch { release(); fail(new IpcBridgeError('protocol', 'Invalid outgoing IPC frame')); return Promise.reject(new IpcBridgeError('protocol', 'Invalid outgoing IPC frame')) }

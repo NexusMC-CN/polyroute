@@ -72,9 +72,29 @@ func (s *ipcV3Stream) cleanupLocked() {
 	}
 }
 func (s *ipcV3Stream) workerDone() { s.mu.Lock(); s.workers--; s.cleanupLocked(); s.mu.Unlock() }
-func (s *ipcV3Stream) retire()     { s.mu.Lock(); s.retired = true; s.cleanupLocked(); s.mu.Unlock() }
+func (s *ipcV3Stream) outcome(fallback error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.terminalErr != nil {
+		return s.terminalErr
+	}
+	return fallback
+}
+func (s *ipcV3Stream) receivedSuccess() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.terminalReceived && !s.failed
+}
+func (s *ipcV3Stream) retire() { s.mu.Lock(); s.retired = true; s.cleanupLocked(); s.mu.Unlock() }
 func (s *ipcV3Stream) sessionClosed() {
 	s.mu.Lock()
+	if s.terminalReceived {
+		s.retired = true
+		s.cleanupLocked()
+		s.mu.Unlock()
+		s.notify()
+		return
+	}
 	s.cancelled = true
 	s.failed = true
 	s.terminalErr = ipcErrUnavailable
@@ -129,7 +149,11 @@ func (s *ipcV3Stream) cancelCaller() {
 		select {
 		case <-s.opened.done:
 			if s.opened.err == nil {
-				s.session.enqueue(ipcFrame{Kind: 6, RequestID: s.id})
+				s.mu.Lock()
+				if !s.terminalReceived {
+					s.session.enqueue(ipcFrame{Kind: 6, RequestID: s.id})
+				}
+				s.mu.Unlock()
 			}
 		case <-s.session.base.ctx.Done():
 		}
@@ -164,8 +188,6 @@ func (s *ipcV3Stream) waitWrite(future *ipcV3Future) error {
 	select {
 	case <-future.done:
 		return future.err
-	case <-s.ctx.Done():
-		return s.ctx.Err()
 	case <-s.session.base.ctx.Done():
 		return ipcErrUnavailable
 	}
@@ -198,11 +220,10 @@ func (s *ipcV3Stream) Read(output []byte) (int, error) {
 			s.position = (s.position + n) % 65536
 			s.length -= n
 			s.receiveCredit += n
-			terminal := s.terminalReceived
-			s.mu.Unlock()
-			if !terminal {
+			if !s.terminalReceived && !s.terminalSent {
 				s.session.enqueue(ipcFrame{Kind: 9, Mode: 2, RequestID: s.id, Metadata: map[string]any{"bytes": n}})
 			}
+			s.mu.Unlock()
 			return n, nil
 		}
 		half := s.peerHalf
@@ -263,8 +284,8 @@ func (s *ipcV3Stream) Write(input []byte) (int, error) {
 			n = credit
 		}
 		s.sendCredit -= n
-		s.mu.Unlock()
 		future := s.session.enqueue(ipcFrame{Kind: 8, Mode: 2, RequestID: s.id, Payload: input[offset : offset+n]})
+		s.mu.Unlock()
 		if err := s.waitWrite(future); err != nil {
 			return offset, err
 		}
@@ -275,6 +296,9 @@ func (s *ipcV3Stream) Write(input []byte) (int, error) {
 func (s *ipcV3Stream) CloseWrite() error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	if err := s.waitWrite(s.opened); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	if s.localHalf {
 		s.mu.Unlock()
@@ -285,11 +309,8 @@ func (s *ipcV3Stream) CloseWrite() error {
 		return s.ctx.Err()
 	}
 	s.localHalf = true
-	s.mu.Unlock()
-	if err := s.waitWrite(s.opened); err != nil {
-		return err
-	}
 	future := s.session.enqueue(ipcFrame{Kind: 10, Mode: 2, RequestID: s.id})
+	s.mu.Unlock()
 	if err := s.waitWrite(future); err != nil {
 		return err
 	}
@@ -397,8 +418,8 @@ func (s *ipcV3Stream) receive(frame ipcFrame) bool {
 	s.terminalOnce.Do(func() { close(s.terminal) })
 	s.mu.Unlock()
 	s.notify()
-	s.session.removeStream(s)
-	s.session.enqueue(ipcFrame{Kind: 11, Mode: 2, RequestID: s.id, Metadata: map[string]any{"ack": true}})
+	future := s.session.enqueue(ipcFrame{Kind: 11, Mode: 2, RequestID: s.id, Metadata: map[string]any{"ack": true}})
+	go func() { <-future.done; s.session.removeStream(s) }()
 	return true
 }
 func ipcStreamMetadata(frame ipcFrame) (string, time.Duration, bool) {
@@ -424,7 +445,6 @@ func (v *ipcV3Session) acceptStream(frame ipcFrame) bool {
 	stream := v.makeStream(frame.RequestID, true, ctx, cancel, held, false)
 	v.streams[frame.RequestID] = stream
 	v.mu.Unlock()
-	go stream.watch()
 	if !held || !stream.windowHeld {
 		stream.fail("overload", "CAPACITY")
 		return true
@@ -452,6 +472,7 @@ func (v *ipcV3Session) acceptStream(frame ipcFrame) bool {
 	stream.mu.Lock()
 	stream.workers = 1
 	stream.mu.Unlock()
+	go stream.watch()
 	go func() {
 		var err error
 		func() {
@@ -555,19 +576,27 @@ func ipcCallNodeStream(parent context.Context, operation string, input io.Reader
 		results <- err
 	}()
 	completed := 0
+	peerDone := peer.base.ctx.Done()
 	for completed < 2 {
 		select {
 		case err := <-results:
 			if err != nil {
 				cancel()
-				return err
+				return stream.outcome(err)
 			}
 			completed++
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-peer.base.ctx.Done():
-			return ipcErrUnavailable
+			return stream.outcome(ctx.Err())
+		case <-peerDone:
+			if stream.receivedSuccess() {
+				peerDone = nil
+				continue
+			}
+			return stream.outcome(ipcErrUnavailable)
 		}
+	}
+	if stream.receivedSuccess() {
+		return nil
 	}
 	select {
 	case <-stream.terminal:
@@ -576,8 +605,11 @@ func ipcCallNodeStream(parent context.Context, operation string, input io.Reader
 		stream.mu.Unlock()
 		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		return stream.outcome(ctx.Err())
 	case <-peer.base.ctx.Done():
-		return ipcErrUnavailable
+		if stream.receivedSuccess() {
+			return nil
+		}
+		return stream.outcome(ipcErrUnavailable)
 	}
 }

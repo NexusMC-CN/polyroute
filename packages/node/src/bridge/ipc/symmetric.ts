@@ -16,6 +16,7 @@ interface InboundUnary { controller: AbortController; responded: boolean; timer:
 interface StreamCall {
   id: bigint; incoming: boolean; stream: CreditDuplex; opened: Promise<void>; controller: AbortController
   cancelled: boolean; handlerDone: boolean; terminalSent: boolean; receivedTerminal: boolean; failed: boolean; headerHeld: boolean
+  pendingWrites:number; drained?:()=>void
   timer?: ReturnType<typeof setTimeout>; signal?: AbortSignal; abort?: () => void
 }
 const empty = new Uint8Array()
@@ -53,7 +54,7 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
   function fail(error:IpcBridgeError,notify=true):void {
     if(closed)return;closed=true;clearTimeout(readyTimer);rejectReady?.(error)
     for(const call of incoming.values()){clearTimeout(call.timer);call.controller.abort(error)}
-    for(const call of [...streams.values()]){call.controller.abort(error);call.stream.shutdown(error);removeStream(call)}
+    for(const call of [...streams.values()]){if(!call.receivedTerminal){call.controller.abort(error);call.stream.shutdown(error)}removeStream(call)}
     void base?.close().catch(()=>{});void channel?.close().catch(()=>{})
     if(notify){try{onUnavailable?.(error)}catch{}}
   }
@@ -62,7 +63,8 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
     return channel.send(frame).catch(error=>{fail(new IpcBridgeError('unavailable','Bridge session write failed'));throw error})
   }
   function quiet(frame:IpcFrame):void {void send(frame).catch(()=>{})}
-  function failure(id:bigint,mode:number,kind:IpcErrorKind,code:string):void {quiet({kind:5,mode,requestId:id,metadata:{kind,code,message:'Bridge operation failed: '+code},payload:empty})}
+  function terminal(call:StreamCall,frame:IpcFrame,completed?:()=>void):void {const write=()=>{void send(frame).then(()=>completed?.()).catch(()=>{})};if(call.pendingWrites)call.drained=write;else write()}
+  function failure(id:bigint,mode:number,kind:IpcErrorKind,code:string,call?:StreamCall):void {const frame={kind:5,mode,requestId:id,metadata:{kind,code,message:'Bridge operation failed: '+code},payload:empty};if(call)terminal(call,frame);else quiet(frame)}
   function allocate():bigint {
     const step=channel?.version===3?2n:1n
     const id=next===0n?1n:next+step
@@ -77,19 +79,20 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
     if(call.terminalSent)return
     call.cancelled=true;call.failed=true;call.terminalSent=true;stopStreamTimer(call)
     call.controller.abort(new IpcBridgeError(kind,'Bridge stream cancelled',code));call.stream.shutdown()
-    failure(call.id,2,kind,code)
+    failure(call.id,2,kind,code,call)
   }
   function finishIncomingStream(call:StreamCall):void {
     if(!call.incoming||!call.handlerDone||!call.stream.halvesClosed||!call.stream.writableFinished||call.terminalSent||closed)return
-    call.terminalSent=true;stopStreamTimer(call);quiet({kind:11,mode:2,requestId:call.id,payload:empty})
+    call.terminalSent=true;stopStreamTimer(call);terminal(call,{kind:11,mode:2,requestId:call.id,payload:empty})
   }
   function createStream(id:bigint,inbound:boolean,timeoutMs:number,held:boolean,callSignal?:AbortSignal):StreamCall {
     const call={} as StreamCall
-    Object.assign(call,{id,incoming:inbound,opened:Promise.resolve(),controller:new AbortController(),cancelled:false,handlerDone:false,terminalSent:false,receivedTerminal:false,failed:false,headerHeld:held,signal:callSignal})
+    Object.assign(call,{id,incoming:inbound,opened:Promise.resolve(),pendingWrites:0,controller:new AbortController(),cancelled:false,handlerDone:false,terminalSent:false,receivedTerminal:false,failed:false,headerHeld:held,signal:callSignal})
     call.stream=new CreditDuplex({requestId:id,budget,send:async frame=>{
       if(frame.kind===6&&inbound)return
-      await call.opened
-      await send(frame)
+      call.pendingWrites++
+      try{await call.opened;await send(frame)}
+      finally{if(--call.pendingWrites===0){const drained=call.drained;call.drained=undefined;drained?.()}}
     },onHalfClose:()=>finishIncomingStream(call),onCancel:error=>{
       call.cancelled=true;stopStreamTimer(call);call.controller.abort(error)
       if(inbound)finishStreamError(call,error instanceof IpcBridgeError&&(error.kind==='cancelled'||error.kind==='timeout')?error.kind:'business','HANDLER')
@@ -170,11 +173,10 @@ export async function connectSymmetricBridge(connection: IpcBridgeConnection, re
     }
     if(call.incoming||frame.kind!==11&&frame.kind!==5)throw protocol('Unexpected stream terminal frame')
     if(call.receivedTerminal)throw protocol('Duplicate stream terminal frame')
-    call.receivedTerminal=true
-    if(frame.kind===5){const error=errorFrame(frame);call.cancelled=true;call.stream.shutdown(error)}
-    else{if(!noMetadata(frame.metadata))throw protocol('Invalid END metadata');if(!call.cancelled)call.stream.complete()}
-    removeStream(call)
-    quiet({kind:11,mode:2,requestId:call.id,metadata:{ack:true},payload:empty})
+    if(frame.kind===5){const error=errorFrame(frame);call.receivedTerminal=true;call.cancelled=true;call.stream.shutdown(error)}
+    else{if(!noMetadata(frame.metadata))throw protocol('Invalid END metadata');if(!call.cancelled)call.stream.complete();call.receivedTerminal=true}
+    stopStreamTimer(call)
+    terminal(call,{kind:11,mode:2,requestId:call.id,metadata:{ack:true},payload:empty},()=>removeStream(call))
   }
   function receive(frame:IpcFrame):boolean {
     if(!channel)throw protocol('Frame received before session authentication')

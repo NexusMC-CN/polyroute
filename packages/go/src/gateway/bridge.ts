@@ -1,4 +1,5 @@
 import { isGoImportPath } from '../package/map.js'
+import { validateGoRegistrations, type GoRouteRegistration } from '../route/registration.js'
 
 export interface GatewayBridgeOperation {
   operation: string
@@ -6,19 +7,21 @@ export interface GatewayBridgeOperation {
   package: string
   function: string
 }
-export interface GatewayBridge { operations: readonly GatewayBridgeOperation[] }
+export interface GatewayBridge { operations?: readonly GatewayBridgeOperation[]; register?: readonly GoRouteRegistration[] }
 
 export function resolveGatewayBridge(value: unknown): GatewayBridge | undefined {
   if (value === undefined) return undefined
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('gateway.bridge must be an object')
-  const input = value as Record<string, unknown>
+  const input = { ...value as Record<string, unknown> }
   for (const key of Object.keys(input)) {
     if (key === 'routes') throw new Error('gateway.bridge.routes was removed; migrate method/path HTTP handlers to explicit gateway.bridge.operations with operation, mode, package and function')
     if (key === 'maxRequestBodyBytes' || key === 'maxResponseBodyBytes') throw new Error('gateway.bridge.' + key + ' was removed; IPC JSON/bytes payloads have a fixed 1 MiB limit')
     if (key === 'requestTimeoutMs') throw new Error('gateway.bridge.requestTimeoutMs was removed; use per-call timeoutMs (default 5000 ms, maximum 30000 ms)')
-    if (key !== 'operations') throw new Error('Unknown gateway.bridge.' + key)
+    if (key !== 'operations' && key !== 'register') throw new Error('Unknown gateway.bridge.' + key)
   }
+  if (input.operations === undefined && input.register !== undefined) input.operations = []
   if (!Array.isArray(input.operations)) throw new Error('gateway.bridge.operations must be an array')
+  if (input.register !== undefined) validateGoRegistrations(input.register as GoRouteRegistration[])
   const names = new Set<string>()
   const operations = input.operations.map((item: unknown, index: number): GatewayBridgeOperation => {
     const prefix = 'gateway.bridge.operations[' + index + ']'
@@ -33,5 +36,5 @@ export function resolveGatewayBridge(value: unknown): GatewayBridge | undefined 
     names.add(entry.operation)
     return { operation: entry.operation, mode: entry.mode, package: entry.package, function: entry.function }
   })
-  return { operations }
+  return { operations, ...(input.register === undefined ? {} : { register: input.register as GoRouteRegistration[] }) }
 }

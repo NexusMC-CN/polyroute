@@ -25,6 +25,7 @@ interface NodeProcess extends ManagedNodeRuntime {
 }
 
 interface GatewayProcess extends ManagedGatewayProcess {
+  controlProtocol?:3
   process: ChildProcess
   controlAddress: string
   gatewayArtifactId: string
@@ -170,6 +171,7 @@ function nodeReloadRequest(generation: StagedGeneration, node: ManagedNodeRuntim
     manifestPath: generation.manifest.generationId + '/manifest.json',
     nodeEndpoint: node.endpoint,
     nodeToken: node.nodeToken,
+    ...(node.nodeInstanceId&&node.gatewayControlProtocol===3?{nodeInstanceId:node.nodeInstanceId}:{}),
   }
 }
 
@@ -234,7 +236,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     if (bootstrap) flags.push('--bootstrap')
     const bridgeToken = createToken()
     const ingressToken = ingressExecutablePath ? createToken() : ''
-    const child = spawn(gatewayExecutablePath, flags, { cwd: root, env: { ...process.env, POLYROUTE_BRIDGE_TOKEN: bridgeToken, POLYROUTE_INGRESS_TOKEN: ingressToken }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(gatewayExecutablePath, flags, { cwd: root, env: { ...process.env, POLYROUTE_BRIDGE_TOKEN: bridgeToken, POLYROUTE_INGRESS_TOKEN: ingressToken, POLYROUTE_NODE_INSTANCE_ID:node?.nodeInstanceId??'' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     track(child)
     const lines = createInterface({ input: child.stdout! })
     const startup = waitStartup(child, once(lines, 'line').then(([line]) => JSON.parse(line) as Record<string, unknown>), 'Go Gateway', recoverySignal)
@@ -250,7 +252,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       const ready = parseGatewayStartup(await startup, bridgeToken)
       assertGenerationIdentity(ready, generation)
       if (ready.publicAddress !== '') throw new Error('Candidate Gateway opened a public listener before activation')
-      const gateway = { process: child, publicAddress: '', controlAddress: ready.controlAddress, gatewayArtifactId: ready.gatewayArtifactId, bridge: ready.bridge, ingressToken, identity: generationIdentity(generation) }
+      const gateway = { process: child, publicAddress: '', controlAddress: ready.controlAddress, controlProtocol:ready.controlProtocol, gatewayArtifactId: ready.gatewayArtifactId, bridge: ready.bridge, ingressToken, identity: generationIdentity(generation) }
       gateways.set(child, gateway)
       return gateway
     } catch (error) { await stop(child); throw error }
@@ -358,6 +360,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       method: 'POST', headers: { [CONTROL_TOKEN_HEADER]: controlToken, 'content-type': 'application/json' }, body: JSON.stringify(request),
     }), gateway.bridge?.token ?? '')
     assertGenerationIdentity(ready, generation)
+    if(ready.nodeInstanceId!==request.nodeInstanceId)throw new Error('Gateway activated a different Node instance')
     if (!ready.publicAddress) throw new Error('Gateway activation did not bind a public listener')
     if (!request.publicAddress.endsWith(':0') && ready.publicAddress !== request.publicAddress) {
       throw new Error('Gateway activation bound an unexpected public address')
@@ -382,6 +385,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
     async startNode(generation: StagedGeneration, discover = false, boundGateway?: GatewayProcess) {
       if (closing) throw new Error('PolyRoute is shutting down')
       const nodeToken = createToken()
+      const nodeInstanceId = randomBytes(16).toString('hex')
       const gateway = boundGateway ?? (alive(activeGateway) && activeGateway.gatewayArtifactId === generation.manifest.gatewayArtifactId
         ? activeGateway : await prepareGateway(generation))
       const child = fork(fileURLToPath(new URL('./node.js', import.meta.url)), [generation.manifestPath, generation.manifest.nodeArtifactId, join(generation.directory, 'node', 'plugins.json')], {
@@ -394,10 +398,11 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
         const readiness = new Promise<{ endpoint: unknown; catalog?: unknown }>((resolve, reject) => {
           listener = message => {
             const value = message as { type?: string; endpoint?: unknown; catalog?: unknown } | null
-            if (value?.type === 'polyroute:boot') child.send({ type: 'polyroute:launch', bridge: gateway.bridge ?? null, routeMode: discover ? 'discover' : 'strict' }, error => { if (error) reject(error) })
+            if (value?.type === 'polyroute:boot') child.send({ type: 'polyroute:launch', bridge: gateway.bridge ?? null, nodeInstanceId, routeMode: discover ? 'discover' : 'strict' }, error => { if (error) reject(error) })
             else if (value?.type === 'polyroute:ready') {
               try {
                 const ready = parseNodeStartup(value)
+                if(ready.nodeInstanceId!==nodeInstanceId)throw new Error('Node startup instance identity mismatch')
                 if (ready.generationId !== generation.manifest.generationId || ready.nodeArtifactId !== generation.manifest.nodeArtifactId) throw new Error('Node startup identity does not match candidate inputs')
                 resolve({ endpoint: ready.endpoint, catalog: ready.catalog })
               } catch (error) { reject(error) }
@@ -407,7 +412,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
           child.on('message', listener)
         })
         const { endpoint, catalog } = await waitStartup(child, readiness, 'Node Runtime', recoverySignal)
-        return { ...generationIdentity(generation), endpoint: parseOrigin(endpoint), nodeToken, process: child, gateway,
+        return { ...generationIdentity(generation), endpoint: parseOrigin(endpoint), nodeToken, nodeInstanceId, gatewayControlProtocol:gateway.controlProtocol, process: child, gateway,
           ...(discover ? { catalog: freezeNodeRouteCatalog(catalog) } : {}) }
       } catch (error) {
         await stop(child)
@@ -421,7 +426,17 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       }))
     },
     stopNode,
-    drainNode: stopNode,
+    async drainNode(node:ManagedNodeRuntime){
+      const managed=node as NodeProcess,deadline=performance.now()+2000
+      while(managed.nodeInstanceId&&managed.gateway.controlProtocol===3&&managed.gateway.bridge&&alive(managed.gateway)&&performance.now()<deadline){
+        try{
+          const response=await requestJson('http://'+managed.gateway.controlAddress+'/__polyroute/control/bridge/drain?nodeInstanceId='+managed.nodeInstanceId,{headers:{[CONTROL_TOKEN_HEADER]:controlToken}},AbortSignal.timeout(Math.max(1,Math.ceil(deadline-performance.now())))) as {active?:unknown}
+          if(response.active===0)break
+        }catch{break}
+        await new Promise(resolve=>setTimeout(resolve,25))
+      }
+      await stopNode(node)
+    },
     async reloadGateway(gateway, request, token) {
       const response = parseReloadResponse(await controlRequest('http://' + (gateway as GatewayProcess).controlAddress + RELOAD_PATH, {
         method: 'POST',
@@ -429,6 +444,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
         body: JSON.stringify(request),
       }))
       if (response.ok) {
+        if(response.nodeInstanceId!==request.nodeInstanceId)throw new Error('Gateway reload acknowledged a different Node instance')
         const managed = gateway as GatewayProcess
         managed.identity = { generationId: response.generationId, gatewayArtifactId: response.gatewayArtifactId, nodeArtifactId: response.nodeArtifactId, goRegistryId: response.goRegistryId }
         if (managed.backendAddress && activeIngress) await switchIngress(activeIngress, ingressTarget(managed), recoverySignal)
