@@ -90,11 +90,11 @@ function waitStartup<T>(child: ChildProcess, readiness: Promise<T>, label: strin
       fail(new Error(label + ' exited before readiness (' + (signal ?? code) + ')'))
     }
     function aborted() { fail(signal?.reason ?? new Error(label + ' cancelled')) }
+    readiness.then((value) => { cleanup(); resolve(value) }, fail)
     if (signal?.aborted) { aborted(); return }
     signal?.addEventListener('abort', aborted, { once: true })
     child.once('exit', exited)
     child.once('error', fail)
-    readiness.then((value) => { cleanup(); resolve(value) }, fail)
   })
 }
 

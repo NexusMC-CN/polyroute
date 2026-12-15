@@ -24,7 +24,7 @@ Gateway 故障使用同代次候选；存活但持续不健康时，候选 Node 
 
 入口使用标准 HTTP/1.1 反向代理转发，保留 Host、编码路径、响应流和 Upgrade；Go 请求增加一跳，Go 到 Node 的原生机制不变。HTTPS/TLS 终止及 HTTP/2、HTTP/3 由前置代理承担。每个请求/升级连接捕获一次目标，SSE/WebSocket 不跨进程搬迁。普通请求与旧连接最多按有界关闭预算排空，长连接到期后断开，客户端/业务负责重连和状态恢复。
 
-私有 Go Runtime 拒绝没有入口凭证的请求；入口移除客户端的 x-polyroute-*，注入独立凭证和直接对端地址，Runtime 验证后才恢复 RemoteAddr。公网不能访问私有控制/就绪路径。入口控制、Runtime 入口、应用控制、Node 代理、业务 Bridge 凭证彼此独立，不进入代次文件或日志。
+私有 Go Runtime 拒绝没有入口凭证的请求；入口移除客户端的 x-polyroute-*，注入独立凭证、经校验的来源地址与 scheme，Runtime 验证后才恢复 RemoteAddr。公网不能访问私有控制/就绪路径。入口控制、Runtime 入口、应用控制、Node 代理、业务 Bridge 凭证彼此独立，不进入代次文件或日志。
 
 ### 前置 HTTPS 代理
 
