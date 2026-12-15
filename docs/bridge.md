@@ -1,5 +1,7 @@
 # Go Bridge 使用与迁移
 
+适用版本：`0.3.0`。Bridge 的 v2/v3 是 IPC 协议版本，与框架发行版本分开。[文档目录](index.md) · [升级指南](upgrade.md)。
+
 Bridge 将私有业务 operation 编译进 Go 应用 Gateway，通过 Windows Named Pipe 或 Unix UDS 连接 Node。v2 保留 Node→Go unary JSON/bytes；受管理运行时协商 v3 后支持 Go→Node 回调和双向 bytes stream。常驻公开入口不加载业务 Go 代码；Bridge 直接连接对应应用进程。公开 HTTP/WebSocket/SSE 使用各运行时原生接口。公开入口保持 HTTP/1.1，HTTPS 证书终止和 HTTP/2、HTTP/3 由前置代理处理。
 
 ## 配置与 Go 业务函数
@@ -97,7 +99,7 @@ let echo = (bridge: PolyRouteGo.t) => {
 }
 ~~~
 
-bytes 是 Uint8Array 的 opaque binding；提供 byteLength、byteAt、abortController、signal 和 abort。WithOptions 方法接受 timeoutMs 和 signal，与 TS 使用同一客户端。真实 ReScript 编译、取消及 npm/Go Protobuf 互操作见本轮验收测试。
+bytes 是 Uint8Array 的 opaque binding；提供 byteLength、byteAt、abortController、signal 和 abort。WithOptions 方法接受 timeoutMs 和 signal，与 TS 使用同一客户端。真实 ReScript 编译、取消及 npm/Go Protobuf 互操作的历史结果见[验证范围](#验证范围)。
 
 ## v3 回调与 bytes stream
 
@@ -246,4 +248,6 @@ const quote = await bridge.callJson('pricing.quote', { sku: 'A1', quantity: 2 })
 
 ## 验证范围
 
-本轮在 Windows x64、Node 24.13.0、Go 1.26.3 上实跑生成 Gateway、真实 CLI 生命周期、正式 ReScript binding 与 Protobuf、第三方 Go 包安装和独立打包安装。Linux/macOS 的 UDS 真实权限/清理与 Go race 仍是未执行的平台门槛；不能把交叉编译或 Windows 测试当成对应平台运行验收。完整命令和结果见阶段 C 结果记录。
+现有实现阶段在 Windows x64、Node 24.13.0、Go 1.26.3 上实跑生成 Gateway、真实 CLI 生命周期、正式 ReScript binding、双向 stream、Go→Node 回调、第三方 Go 包安装和独立打包安装，记录见 [Bridge v3 实现与验证](superpowers/specs/2026-12-15-bridge-v3-results.md)；更早的 unary 基线见[阶段 C 结果](superpowers/specs/2026-12-12-go-bridge-ipc-runtime-c-results.md)。
+
+`0.3.0` 版本与文档整理不重新执行上述检查。Linux/macOS 的 UDS 真实权限/清理与 Go race 仍须以对应提交和平台的实际结果为准；不能把交叉编译、Windows 测试或版本号变化当成新平台验收。

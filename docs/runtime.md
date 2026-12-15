@@ -1,6 +1,8 @@
 # 稳定入口与应用代次
 
-CLI 管理的 0.2.0-preview.1 应用由常驻 Go 入口、私有 Go 应用 Gateway 和 Fastify Node 子进程组成。入口不包含用户 Go 代码，只保留公开 listener 与后端目标快照；路由冲突仍由 Core 检查，Go Gateway 仍只匹配 Go 路由，其余请求由 Fastify 原生匹配。嵌入 app.register(polyroute) 的宿主模式不新增入口。
+适用版本：`0.3.0`。[文档目录](index.md) · [部署指南](deployment.md) · [升级指南](upgrade.md)。版本整理本身不新增原生 TLS 能力。
+
+CLI 管理的 `0.3.0` 应用由常驻 Go 入口、私有 Go 应用 Gateway 和 Fastify Node 子进程组成。入口不包含用户 Go 代码，只保留公开 listener 与后端目标快照；路由冲突仍由 Core 检查，Go Gateway 仍只匹配 Go 路由，其余请求由 Fastify 原生匹配。嵌入 app.register(polyroute) 的宿主模式不新增入口。
 
 ## Go 更新
 
@@ -66,6 +68,6 @@ SSE 需要关闭代理 buffering，读取超时按业务调整；WebSocket 需�
 
 ## 保证边界
 
-持续服务针对同一入口实现下的正常应用 Go 更新/回滚。入口本身崩溃后由 Supervisor 恢复，但恢复期间可以中断；入口二进制实现升级需要应用重启。preview.1 旧代次可启动与回滚，跨旧架构切换仍可能短暂中断公开端口。WebSocket 内存迁移、数据库回滚、忽略取消的业务计算和操作系统故障不在该保证中。
+持续服务针对同一入口实现下的正常应用 Go 更新/回滚。入口本身崩溃后由 Supervisor 恢复，但恢复期间可以中断；入口二进制实现升级需要应用重启。`0.1.0-preview.1` 旧架构的代次可启动与回滚，跨旧架构切换仍可能短暂中断公开端口。WebSocket 内存迁移、数据库回滚、忽略取消的业务计算和操作系统故障不在该保证中。
 
 入口二进制与身份写入独立代次元数据，Core 计算 generation identity 时覆盖该身份。Go handlers 始终静态编译到应用 Gateway，不加载动态 Go package。

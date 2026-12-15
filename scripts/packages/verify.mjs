@@ -47,7 +47,7 @@ for (const [directory, name] of packages) {
   const cwd = join(root, 'packages', directory)
   const manifest = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'))
   assert.equal(manifest.name, name)
-  assert.equal(manifest.version, '0.2.0-preview.1')
+  assert.equal(manifest.version, '0.3.0')
   // Published packages depend on Fastify core, not application ecosystem plugins.
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
     for (const dependency of Object.keys(manifest[field] ?? {})) {

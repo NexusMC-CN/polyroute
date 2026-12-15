@@ -1,5 +1,7 @@
 # 原生 cgo 构建
 
+适用版本：`0.3.0`。[文档目录](index.md) · [依赖安装](dependencies.md) · [部署指南](deployment.md)。本文命令是使用说明，本次版本整理未执行构建或原生验收。
+
 从 0.2.0-preview.0 起，应用 Go Gateway 支持原生 cgo；常驻入口自身保持纯 Go。启用方式沿用 Go：
 
 ```sh
