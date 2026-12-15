@@ -31,6 +31,8 @@ v2 unary 保持原签名、1 MiB payload、64 wire-in-flight、8 MiB payload cre
 
 本任务验证声明的 capability 要求和协议握手。涉及注册 API、ready freeze、Go register 的候选 ready 矩阵，分别在任务 2、4、5 的真实应用验收中完成。具体 kind 数值、READY/catalog 状态以及双方严格字段校验在编码前写入共享协议常量和测试向量；不修改已批准的公开 API 或限额。
 
+Stream 的 END（kind 11，无 metadata）或 ERROR（mode 2）由被调用方发出；发起方收到终态后回 END（kind 11，metadata 严格为 `{ack:true}`）。被调用方在收到 ACK 前保留记录，以校验交错抵达的 CREDIT/CANCEL；同一方向重复终态仍为协议错误。正常 EOF/HALF_CLOSE 不能替代终态确认。发起方应等待原生 Duplex 完整结束（例如 `finished(stream)`），只读侧迭代结束仅表示该侧 EOF。
+
 **文件：** 修改 `packages/shared/src/bridge/ipc/frame.ts`、`connection.ts`、启动 parser/type；修改 `packages/go/templates/gateway/ipc_frame.go`、`ipc_server.go` handshake；测试扩展 `packages/shared/test/bridge/ipc/frame.test.ts`、`connection.test.ts`、Go frame tests。
 
 - [ ] 先写共享的 v3 frame 对照向量：hello capability、奇数 Node call ID、偶数 Gateway call ID、DATA/CREDIT/HALF_CLOSE/CANCEL；沿用所有 v2 bytes 向量。

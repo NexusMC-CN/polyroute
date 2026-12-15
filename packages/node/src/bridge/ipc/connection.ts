@@ -15,7 +15,7 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
   const required = parseIpcCapabilities(options?.requiredCapabilities ?? [])
   if (options && !/^[a-f0-9]{32}$/.test(options.nodeInstanceId)) throw new IpcBridgeError('input','Invalid Node instance identity')
   let capabilities: IpcCapability[] = [], sessionId = ''
-  const socket = createConnection(connection.path), decoder = createIpcFrameDecoder(version), writer = new IpcWriterBudget(), writes: Write[] = []
+  const socket = createConnection(connection.path), decoder = createIpcFrameDecoder(version), writer = new IpcWriterBudget(), controlWriter = new IpcWriterBudget(65536), writes: Write[] = [], controls: Write[] = []
   const nonce = randomBytes(16).toString('hex')
   let closed = false, authenticated = false, active: Write | undefined, stopWrite: ((error: Error) => void) | undefined
   let frameTimer: ReturnType<typeof setTimeout> | undefined
@@ -27,13 +27,13 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
     if (closed) return
     closed = true; clearTimeout(handshakeTimer); clearTimeout(frameTimer)
     stopWrite?.(error)
-    for (const write of writes.splice(0)) { write.release(); write.reject(error) }
+    for (const write of [...controls.splice(0), ...writes.splice(0)]) { write.release(); write.reject(error) }
     socket.destroy()
     if (authenticated) unavailable(error); else rejectReady(error)
   }
   function pump(): void {
-    if (active || closed || !writes.length) return
-    const write = writes.shift()!; active = write
+    if (active || closed || !controls.length && !writes.length) return
+    const write = (controls.length ? controls : writes).shift()!; active = write
     let callback = false, drained = true, done = false
     const timer = setTimeout(() => fail(new IpcBridgeError('unavailable', 'IPC writer stalled')), 2000)
     function finish(error?: Error | null): void {
@@ -56,11 +56,12 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
     send(frame) {
       if (closed) return Promise.reject(new IpcBridgeError('unavailable', 'IPC connection closed'))
       const metadataBytes = frame.metadata === undefined ? 0 : Buffer.byteLength(JSON.stringify(frame.metadata))
-      const release = writer.reserve(24 + metadataBytes + frame.payload.byteLength)
+      const control = version === 3 && [5,6,9,10,11,12,13].includes(frame.kind)
+      const release = (control ? controlWriter : writer).reserve(24 + metadataBytes + frame.payload.byteLength)
       if (!release) { fail(new IpcBridgeError('unavailable', 'IPC writer capacity exceeded')); return Promise.reject(new IpcBridgeError('unavailable', 'IPC writer capacity exceeded')) }
       try {
         const wire = encodeIpcFrame(frame, version)
-        return new Promise<void>((resolve, reject) => { writes.push({ wire, release, resolve, reject }); pump() })
+        return new Promise<void>((resolve, reject) => { (control ? controls : writes).push({ wire, release, resolve, reject }); pump() })
       } catch { release(); fail(new IpcBridgeError('protocol', 'Invalid outgoing IPC frame')); return Promise.reject(new IpcBridgeError('protocol', 'Invalid outgoing IPC frame')) }
     },
     async close() { fail(new IpcBridgeError('unavailable', 'IPC client closed')); await closedPromise },

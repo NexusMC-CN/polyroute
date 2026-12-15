@@ -5,6 +5,7 @@ import { IpcBridgeError } from './error.js'
 export class SessionBudget {
   private owned = 0
   get usedBytes(): number { return this.owned }
+  get availableBytes(): number { return IPC_STREAM_LIMITS.ownedBytes - this.owned }
   reserve(bytes: number): boolean {
     if (!Number.isSafeInteger(bytes) || bytes < 0 || this.owned + bytes > IPC_STREAM_LIMITS.ownedBytes) return false
     this.owned += bytes; return true
@@ -90,19 +91,20 @@ export class CreditDuplex extends Duplex {
     this.localHalfClosed = true
     void this.transport.send({ kind: 10, mode: 2, requestId: this.transport.requestId, payload: new Uint8Array() }).then(() => { this.transport.onHalfClose?.(); callback() }, error => callback(error))
   }
-  receiveData(payload: Uint8Array): void {
-    if (this.peerHalfClosed || this.terminal || this.destroyed || !payload.byteLength || payload.byteLength > IPC_STREAM_LIMITS.chunkBytes || payload.byteLength > this.receiveWindow) throw new IpcBridgeError('protocol', 'Bridge stream receive credit exceeded')
+  receiveData(payload: Uint8Array, discard = false): void {
+    if (this.peerHalfClosed || !discard && (this.terminal || this.destroyed) || !payload.byteLength || payload.byteLength > IPC_STREAM_LIMITS.chunkBytes || payload.byteLength > this.receiveWindow) throw new IpcBridgeError('protocol', 'Bridge stream receive credit exceeded')
+    if (discard) { this.receiveWindow -= payload.byteLength; return }
     if (!this.transport.budget.reserve(payload.byteLength)) throw new IpcBridgeError('overload', 'Bridge session receive capacity exceeded')
     this.receiveWindow -= payload.byteLength; this.unread += payload.byteLength
     this.push(Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength))
   }
-  receiveCredit(bytes: number): void {
-    if (this.terminal || this.destroyed || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > 65536 || this.sendWindow + bytes > 65536) throw new IpcBridgeError('protocol', 'Invalid Bridge stream credit')
+  receiveCredit(bytes: number, discard = false): void {
+    if (!discard && (this.terminal || this.destroyed) || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > 65536 || this.sendWindow + bytes > 65536) throw new IpcBridgeError('protocol', 'Invalid Bridge stream credit')
     this.sendWindow += bytes; const wake = this.wakeWriter; this.wakeWriter = undefined; wake?.()
   }
-  receiveHalfClose(): void {
-    if (this.peerHalfClosed || this.terminal || this.destroyed) throw new IpcBridgeError('protocol', 'Duplicate Bridge stream half close')
-    this.peerHalfClosed = true; this.push(null); this.transport.onHalfClose?.()
+  receiveHalfClose(discard = false): void {
+    if (this.peerHalfClosed || !discard && (this.terminal || this.destroyed)) throw new IpcBridgeError('protocol', 'Duplicate Bridge stream half close')
+    this.peerHalfClosed = true; if (!discard) { this.push(null); this.transport.onHalfClose?.() }
   }
   complete(): void {
     if (!this.halvesClosed || this.terminal) throw new IpcBridgeError('protocol', 'Invalid Bridge stream terminal state')

@@ -1,0 +1,33 @@
+import { EventEmitter } from 'node:events'
+import { expect, it, vi } from 'vitest'
+import { createIpcV3FrameDecoder, encodeIpcV3Frame, IPC_LIMITS, type IpcFrame } from '@nexusmc/polyroute-shared'
+const { createConnection }=vi.hoisted(()=>({createConnection:vi.fn()}))
+vi.mock('node:net',()=>({createConnection}))
+import { openIpcConnection } from '../../../src/bridge/ipc/connection.js'
+
+it('keeps a separate control reserve and sends CANCEL ahead of buffered DATA',async()=>{
+ class Socket extends EventEmitter {
+  destroyed=false
+  readonly frames:IpcFrame[]=[]
+  readonly blocked:Array<(error?:Error|null)=>void>=[]
+  write(wire:Uint8Array,callback:(error?:Error|null)=>void):boolean {
+   const frame=createIpcV3FrameDecoder().push(wire)[0]!;this.frames.push(frame)
+   if(frame.kind===1){queueMicrotask(()=>{callback();this.emit('data',Buffer.from(encodeIpcV3Frame({kind:2,mode:0,requestId:0n,metadata:{clientNonce:frame.metadata!.clientNonce,gatewayArtifactId:'gateway',nodeInstanceId:'b'.repeat(32),sessionId:'c'.repeat(32),capabilities:['unary-json','unary-bytes','stream-bytes']},payload:new Uint8Array()}))) });return true}
+   if(frame.kind===8){this.blocked.push(callback);return false}
+   queueMicrotask(()=>callback());return true
+  }
+  destroy(){if(!this.destroyed){this.destroyed=true;queueMicrotask(()=>this.emit('close'))}return this}
+ }
+ const socket=new Socket();createConnection.mockImplementation(()=>{queueMicrotask(()=>socket.emit('connect'));return socket})
+ const path=process.platform==='win32'?String.fromCharCode(92,92,46,92,112,105,112,101,92)+'polyroute-writer-test':'/tmp/polyroute-writer-test.sock'
+ const channel=await openIpcConnection({protocolVersion:2,path,token:'token',gatewayArtifactId:'gateway',...IPC_LIMITS},()=>{},()=>{},undefined,{nodeInstanceId:'b'.repeat(32)})
+ const writes:Promise<void>[]=[]
+ try{
+  for(let index=0;index<127;index++)writes.push(channel.send({kind:8,mode:2,requestId:1n,payload:new Uint8Array(65536)}).catch(()=>{}))
+  writes.push(channel.send({kind:8,mode:2,requestId:1n,payload:new Uint8Array(62464)}).catch(()=>{}))
+  writes.push(channel.send({kind:6,mode:0,requestId:1n,payload:new Uint8Array()}).catch(()=>{}))
+  expect(socket.destroyed).toBe(false)
+  socket.blocked.shift()!();socket.emit('drain')
+  expect(socket.frames.slice(0,3).map(frame=>frame.kind)).toEqual([1,8,6])
+ }finally{await channel.close();await Promise.all(writes)}
+})

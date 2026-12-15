@@ -11,6 +11,9 @@ export type BridgeHandler = { mode: 0; handler: JsonBridgeHandler } | { mode: 1;
 export class BridgeRegistry {
   private readonly handlers = new Map<string, BridgeHandler>()
   private frozen = false
+  private executions = 0
+  acquireExecution(): boolean { if (this.executions >= 64) return false; this.executions++; return true }
+  releaseExecution(): void { if (this.executions < 1) throw new Error('Invalid Bridge execution release'); this.executions-- }
   registerJson(operation: string, handler: JsonBridgeHandler): void { this.add(operation, { mode: 0, handler }) }
   registerBytes(operation: string, handler: BytesBridgeHandler): void { this.add(operation, { mode: 1, handler }) }
   registerStream(operation: string, handler: StreamBridgeHandler): void { this.add(operation, { mode: 2, handler }) }

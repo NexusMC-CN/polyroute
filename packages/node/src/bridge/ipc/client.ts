@@ -12,6 +12,7 @@ export interface IpcGoBridgeClient {
   close(): Promise<void>
 }
 interface Call {
+  written?: Promise<void>
   id?: bigint; operation: string; mode: number; deadline: number; payload?: Uint8Array
   sent: boolean; settled: boolean
   resolve(value: any): void; reject(error: Error): void; cleanup(): void
@@ -20,6 +21,12 @@ export interface PreparedIpcCall { operation: string; mode: number; deadline: nu
 const overhead = IPC_HEADER_BYTES + IPC_MAX_METADATA_BYTES
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const preparedInvokers = new WeakMap<IpcGoBridgeClient, (call: PreparedIpcCall) => Promise<any>>()
+export interface IpcClientHooks {
+  open(receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void): Promise<IpcChannel>
+  receive(frame: IpcFrame): boolean
+  nextRequestId(): bigint
+  budget: { readonly availableBytes: number; reserve(bytes: number): boolean; release(bytes: number): void }
+}
 
 export function prepareIpcCall(operation: string, mode: number, value: unknown, options: IpcCallOptions, defaultTimeout: number, availableBytes: number = IPC_LIMITS.maxOwnedBytes): PreparedIpcCall {
   const began = performance.now(), signal = options.signal, timeout = options.timeoutMs ?? defaultTimeout
@@ -39,10 +46,10 @@ export function invokePreparedIpcCall(client: IpcGoBridgeClient, call: PreparedI
 }
 
 /** Authenticated local IPC transport used by the public async bridge facade. */
-export async function connectIpcGoBridge(input: IpcBridgeConnection, onUnavailable?: (error: IpcBridgeError) => void, signal?: AbortSignal): Promise<IpcGoBridgeClient> {
+export async function connectIpcGoBridge(input: IpcBridgeConnection, onUnavailable?: (error: IpcBridgeError) => void, signal?: AbortSignal, hooks?: IpcClientHooks): Promise<IpcGoBridgeClient> {
   let connection: IpcBridgeConnection
   try { connection = parseIpcBridgeConnection(input) } catch { throw new IpcBridgeError('input', 'Invalid local IPC connection') }
-  const queue = new IpcQueue<Call>(), all = new Set<Call>(), wire = new Map<bigint, Call>()
+  const queue = new IpcQueue<Call>(hooks?.budget), all = new Set<Call>(), wire = new Map<bigint, Call>()
   let nextId = 0n, closed = false, pumping = false, channel: IpcChannel
   function settle(call: Call, error?: Error, value?: unknown): void {
     if (call.settled) return
@@ -61,7 +68,8 @@ export async function connectIpcGoBridge(input: IpcBridgeConnection, onUnavailab
     if (closed || call.settled) return
     settle(call, new IpcBridgeError(kind, kind === 'timeout' ? 'IPC call deadline exceeded' : 'IPC call cancelled'))
     if (!call.sent) { queue.cancelQueued(call); all.delete(call); call.payload = undefined; return }
-    void channel.send({ kind: 6, mode: 0, requestId: call.id!, payload: new Uint8Array() }).catch(() => fail(new IpcBridgeError('unavailable', 'IPC cancellation write failed')))
+    const send = () => channel.send({ kind: 6, mode: 0, requestId: call.id!, payload: new Uint8Array() })
+    void (channel.version === 3 ? call.written!.then(send) : send()).catch(() => fail(new IpcBridgeError('unavailable', 'IPC cancellation write failed')))
   }
   async function pump(): Promise<void> {
     if (pumping || closed) return
@@ -72,8 +80,9 @@ export async function connectIpcGoBridge(input: IpcBridgeConnection, onUnavailab
         const remaining = Math.floor(call.deadline - performance.now())
         if (remaining < 1) { queue.complete(call); all.delete(call); call.payload = undefined; settle(call, new IpcBridgeError('timeout', 'IPC call deadline exceeded')); continue }
         if (nextId === IPC_MAX_REQUEST_ID) { fail(new IpcBridgeError('protocol', 'IPC request ID exhausted')); return }
-        call.id = ++nextId; call.sent = true; wire.set(call.id, call)
+        call.id = hooks ? hooks.nextRequestId() : ++nextId; call.sent = true; wire.set(call.id, call)
         const written = channel.send({ kind: 3, mode: call.mode, requestId: call.id, metadata: { operation: call.operation, timeoutMs: remaining }, payload: call.payload! })
+        call.written = written
         call.payload = undefined
         await written
       }
@@ -81,6 +90,7 @@ export async function connectIpcGoBridge(input: IpcBridgeConnection, onUnavailab
     finally { pumping = false }
   }
   function receive(frame: IpcFrame): void {
+    if (hooks?.receive(frame)) return
     const call = wire.get(frame.requestId), metadata = frame.metadata
     if (!call || !call.sent || frame.mode !== call.mode || frame.kind !== 4 && frame.kind !== 5) throw new Error('Unexpected IPC response')
     let result: unknown, error: IpcBridgeError | undefined
@@ -97,7 +107,7 @@ export async function connectIpcGoBridge(input: IpcBridgeConnection, onUnavailab
     }
     wire.delete(frame.requestId); queue.complete(call); all.delete(call); settle(call, error, result); void pump()
   }
-  channel = await openIpcConnection(connection, receive, fail, signal)
+  channel = await (hooks ? hooks.open(receive, fail) : openIpcConnection(connection, receive, fail, signal))
   if (closed) { await channel.close(); throw new IpcBridgeError('protocol', 'IPC closed during handshake') }
   function invokePrepared(prepared: PreparedIpcCall): Promise<any> {
     const { operation, mode, deadline, payload, signal } = prepared
