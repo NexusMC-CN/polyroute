@@ -34,6 +34,7 @@ export async function prepareProduction() {
   try {
     await cp(fileURLToPath(new URL('.', import.meta.url)), directory, { recursive: true, filter: path => !path.endsWith('.ts') })
     for (const name of ['ipc_frame.go', 'ipc_json.go', 'ipc_server.go', 'ipc_transport_windows.go', 'ipc_transport_unix.go']) await copyFile(join(templates, name), join(directory, name))
+    await copyFile(fileURLToPath(new URL('../../../../../shared/test/bridge/ipc/v3vectors.json', import.meta.url)), join(directory, 'v3vectors.json'))
     const before = await moduleHash(directory), env = { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'local' }
     const runGo = async (args: string[], extra: Record<string, string> = {}) => {
       try { return await exec('go', args, { cwd: directory, env: { ...env, ...extra }, windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }) }

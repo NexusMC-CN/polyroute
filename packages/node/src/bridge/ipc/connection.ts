@@ -1,15 +1,21 @@
 import { randomBytes } from 'node:crypto'
 import { createConnection } from 'node:net'
-import { createIpcFrameDecoder, encodeIpcFrame, parseIpcBridgeConnection, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { createIpcFrameDecoder, encodeIpcFrame, parseIpcBridgeConnection, parseIpcCapabilities, IPC_V3_CAPABILITIES, type IpcCapability, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
 import { IpcWriterBudget } from './queue.js'
 import { IpcBridgeError } from './error.js'
-export interface IpcChannel { send(frame: IpcFrame): Promise<void>; close(): Promise<void> }
+export interface IpcChannel { readonly version: 2 | 3; readonly sessionId: string; readonly capabilities: readonly IpcCapability[]; send(frame: IpcFrame): Promise<void>; close(): Promise<void> }
+export interface IpcSessionOptions { nodeInstanceId: string; capabilities?: readonly IpcCapability[]; requiredCapabilities?: readonly IpcCapability[] }
 interface Write { wire: Uint8Array; release(): void; resolve(): void; reject(error: Error): void }
 
-export async function openIpcConnection(input: IpcBridgeConnection, receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void, signal?: AbortSignal): Promise<IpcChannel> {
+export async function openIpcConnection(input: IpcBridgeConnection, receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void, signal?: AbortSignal, options?: IpcSessionOptions): Promise<IpcChannel> {
   let connection: IpcBridgeConnection
   try { connection = parseIpcBridgeConnection(input) } catch { throw new IpcBridgeError('input', 'Invalid local IPC connection') }
-  const socket = createConnection(connection.path), decoder = createIpcFrameDecoder(), writer = new IpcWriterBudget(), writes: Write[] = []
+  const version = options ? 3 : 2
+  const offered = options ? parseIpcCapabilities(options.capabilities ?? [...IPC_V3_CAPABILITIES]) : ['unary-json','unary-bytes'] as IpcCapability[]
+  const required = parseIpcCapabilities(options?.requiredCapabilities ?? [])
+  if (options && !/^[a-f0-9]{32}$/.test(options.nodeInstanceId)) throw new IpcBridgeError('input','Invalid Node instance identity')
+  let capabilities: IpcCapability[] = [], sessionId = ''
+  const socket = createConnection(connection.path), decoder = createIpcFrameDecoder(version), writer = new IpcWriterBudget(), writes: Write[] = []
   const nonce = randomBytes(16).toString('hex')
   let closed = false, authenticated = false, active: Write | undefined, stopWrite: ((error: Error) => void) | undefined
   let frameTimer: ReturnType<typeof setTimeout> | undefined
@@ -44,13 +50,16 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
     } catch { finish(new IpcBridgeError('unavailable', 'IPC write failed')) }
   }
   const channel: IpcChannel = {
+    get version() { return version },
+    get sessionId() { return sessionId },
+    get capabilities() { return capabilities },
     send(frame) {
       if (closed) return Promise.reject(new IpcBridgeError('unavailable', 'IPC connection closed'))
       const metadataBytes = frame.metadata === undefined ? 0 : Buffer.byteLength(JSON.stringify(frame.metadata))
       const release = writer.reserve(24 + metadataBytes + frame.payload.byteLength)
       if (!release) { fail(new IpcBridgeError('unavailable', 'IPC writer capacity exceeded')); return Promise.reject(new IpcBridgeError('unavailable', 'IPC writer capacity exceeded')) }
       try {
-        const wire = encodeIpcFrame(frame)
+        const wire = encodeIpcFrame(frame, version)
         return new Promise<void>((resolve, reject) => { writes.push({ wire, release, resolve, reject }); pump() })
       } catch { release(); fail(new IpcBridgeError('protocol', 'Invalid outgoing IPC frame')); return Promise.reject(new IpcBridgeError('protocol', 'Invalid outgoing IPC frame')) }
     },
@@ -66,9 +75,14 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
         if (authenticated) { receive(frame); continue }
         const metadata = frame.metadata
         if (frame.kind !== 2 || frame.mode !== 0 || frame.requestId !== 0n || frame.payload.byteLength || !metadata
-          || Object.keys(metadata).sort().join(',') !== 'clientNonce,gatewayArtifactId,sessionId'
+          || Object.keys(metadata).sort().join(',') !== (version === 3 ? 'capabilities,clientNonce,gatewayArtifactId,nodeInstanceId,sessionId' : 'clientNonce,gatewayArtifactId,sessionId')
           || metadata.gatewayArtifactId !== connection.gatewayArtifactId || metadata.clientNonce !== nonce
           || typeof metadata.sessionId !== 'string' || !/^[a-f0-9]{32}$/.test(metadata.sessionId)) throw new Error('Invalid ACK')
+        if (version === 3) {
+          capabilities = parseIpcCapabilities(metadata.capabilities)
+          if (metadata.nodeInstanceId !== options!.nodeInstanceId || capabilities.some(capability => !offered.includes(capability)) || required.some(capability => !capabilities.includes(capability))) throw new Error('Invalid negotiated capability or identity')
+        } else capabilities = ['unary-json','unary-bytes']
+        sessionId = metadata.sessionId
         authenticated = true; clearTimeout(handshakeTimer); signal?.removeEventListener('abort', onAbort); resolveReady(channel)
       }
     } catch { fail(new IpcBridgeError('protocol', 'Invalid IPC peer frame or state')) }
@@ -79,7 +93,7 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
     fail(new IpcBridgeError('unavailable', 'IPC endpoint ended'))
   }
   function onConnect(): void {
-    void channel.send({ kind: 1, mode: 0, requestId: 0n, metadata: { token: connection.token, gatewayArtifactId: connection.gatewayArtifactId, clientNonce: nonce }, payload: new Uint8Array() }).catch(() => {})
+    void channel.send({ kind: 1, mode: 0, requestId: 0n, metadata: { token: connection.token, gatewayArtifactId: connection.gatewayArtifactId, clientNonce: nonce, ...(options ? { nodeInstanceId: options.nodeInstanceId, capabilities: offered, requiredCapabilities: required } : {}) }, payload: new Uint8Array() }).catch(() => {})
   }
   socket.on('data', onData); socket.on('error', onError); socket.on('end', onEnd); socket.once('connect', onConnect)
   function onAbort(): void { fail(new IpcBridgeError('unavailable', 'IPC handshake cancelled')) }
@@ -91,4 +105,14 @@ export async function openIpcConnection(input: IpcBridgeConnection, receive: (fr
   if (signal?.aborted) onAbort()
   else signal?.addEventListener('abort', onAbort, { once: true })
   return ready
+}
+
+/** A compatibility retry happens only during handshake, before any operation. */
+export async function openNegotiatedIpcConnection(input: IpcBridgeConnection, receive: (frame: IpcFrame) => void, unavailable: (error: IpcBridgeError) => void, options: IpcSessionOptions, signal?: AbortSignal): Promise<IpcChannel> {
+  try { return await openIpcConnection(input, receive, unavailable, signal, options) }
+  catch (error) {
+    const advanced = options.requiredCapabilities?.some(capability => capability !== 'unary-json' && capability !== 'unary-bytes')
+    if (signal?.aborted || advanced || !(error instanceof IpcBridgeError) || error.kind !== 'unavailable') throw error
+    return openIpcConnection(input, receive, unavailable, signal)
+  }
 }
