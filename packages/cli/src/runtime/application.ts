@@ -31,7 +31,7 @@ export async function runApplication(
   const config = await readConfig(root)
   const state = projectState(root)
   const manager = createGenerationManager(state)
-  const runtime = createSupervisor(root, state.buildRoot, onDiagnostic)
+  const runtime = createSupervisor(root, state.buildRoot, onDiagnostic, config.ingress)
   const transactionSupervisor = {
     ...runtime.supervisor,
     writePointer: (_pointerPath: string, generationId: string) => commitGeneration(root, generationId),

@@ -19,9 +19,9 @@ function assertTarget(actual: GatewayIdentity, expected: GatewayIdentity) {
   }
 }
 
-export async function launchIngress(executable: string, artifactId: string, address: string, target: IngressTarget, token: string, onDiagnostic: (message: string) => void, signal?: AbortSignal): Promise<IngressProcess> {
+export async function launchIngress(executable: string, artifactId: string, address: string, target: IngressTarget, token: string, onDiagnostic: (message: string) => void, signal?: AbortSignal, trustedProxies: readonly string[] = []): Promise<IngressProcess> {
   const child = spawn(executable, ['--public-addr', address], {
-    env: { ...process.env, POLYROUTE_INGRESS_CONTROL_TOKEN: token, POLYROUTE_INGRESS_TARGET: JSON.stringify(target) },
+    env: { ...process.env, POLYROUTE_INGRESS_CONTROL_TOKEN: token, POLYROUTE_INGRESS_TARGET: JSON.stringify(target), POLYROUTE_TRUSTED_PROXIES: JSON.stringify(trustedProxies) },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   })
   child.stderr!.on('data', data => onDiagnostic(data.toString().trimEnd()))

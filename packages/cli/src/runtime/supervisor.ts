@@ -16,6 +16,7 @@ import type {
 } from '../generation/build.js'
 import { launchIngress, switchIngress, type IngressProcess, type IngressTarget } from './ingress.js'
 import { RecoveryCoordinator } from './recovery.js'
+import { resolveIngress, type IngressOptions } from '../config/ingress.js'
 
 interface NodeProcess extends ManagedNodeRuntime {
   process: ChildProcess
@@ -190,7 +191,8 @@ export function assertGenerationIdentity(actual: GatewayIdentity, generation: St
   }
 }
 
-export function createSupervisor(root: string, buildRoot: string, onDiagnostic: (message: string) => void) {
+export function createSupervisor(root: string, buildRoot: string, onDiagnostic: (message: string) => void, ingress: IngressOptions = {}) {
+  const trustedProxies = Object.freeze([...resolveIngress(ingress).trustedProxies])
   const controlToken = createToken()
   const children = new Set<ChildProcess>()
   const gateways = new Map<ChildProcess, GatewayProcess>()
@@ -289,7 +291,7 @@ export function createSupervisor(root: string, buildRoot: string, onDiagnostic: 
       if (activeIngress.artifactId !== generation.ingressArtifactId) throw new Error('Ingress implementation changed; restart the application to upgrade the public entry')
       await switchIngress(activeIngress, target, recoverySignal)
     } else {
-      activeIngress = await launchIngress(generation.ingressExecutablePath, generation.ingressArtifactId, address, target, createToken(), onDiagnostic, recoverySignal)
+      activeIngress = await launchIngress(generation.ingressExecutablePath, generation.ingressArtifactId, address, target, createToken(), onDiagnostic, recoverySignal, trustedProxies)
       track(activeIngress.process)
     }
     gateway.publicAddress = activeIngress.publicAddress
