@@ -2,9 +2,19 @@
 
 面向 TypeScript、ReScript 和 Go 的原生 API 路由框架。文件路由与代码注册可以在同一应用中混用，共用一份运行期 Manifest 和一个公开 HTTP 入口。
 
-> 当前版本：`0.2.0-preview.1`，处于开发预览阶段，接口与构建约定仍可能调整。本文从源码开发开始，包含三语言路由、Go 原生注册、Fastify 插件和开发更新流程。具体平台、版本及验收证据见[验证与范围](#验证与范围)。
+> 当前仓库版本：`0.3.0`，不带预发布后缀。本轮统一版本、README 与教程，运行时能力沿用现有实现；npm 发布与发行 tag 尚未执行。原生 TLS 尚未提供，HTTPS 继续由前置代理终止。详见 [0.3.0 版本说明](docs/releases/0.3.0.md)与[验证范围](#验证与范围)。
 
-`0.1.0-preview.1` 完成运行时排空与版本收敛；`0.2.0-preview.0` 增加原生 [cgo 构建](docs/cgo.md)和[稳定入口下的 Go 更新](docs/runtime.md)；`0.2.0-preview.1` 补充同代次恢复、可信代理和 [Bridge v3 双向流与反向调用](docs/bridge.md)。完整 [43 项能力盘点](docs/superpowers/specs/2026-12-13-release-milestones-design.md)保留原始基线。
+`0.3.0` 收敛三语言路由、原生 [cgo 构建](docs/cgo.md)、[稳定入口与同代次恢复](docs/runtime.md)、可信代理和 [Bridge v3 双向流与反向调用](docs/bridge.md)。此前预览版本的实现与验收历史保留在[开发进度](docs/progress.md)，早期 [43 项能力盘点](docs/superpowers/specs/2026-12-13-release-milestones-design.md)仍按原始基线阅读。
+
+## 文档导航
+
+| 目标 | 文档 |
+| --- | --- |
+| 跑通示例、创建应用 | [快速开始](docs/quickstart.md) |
+| 查看全部教程与版本记录 | [文档目录](docs/index.md) |
+| 配置服务、部署 HTTPS 前置代理 | [部署指南](docs/deployment.md) |
+| 从预览版本升级、安排维护与回退 | [升级指南](docs/upgrade.md) |
+| 了解版本范围与未执行的验证 | [0.3.0 版本说明](docs/releases/0.3.0.md) |
 
 ## 工作方式
 
@@ -77,7 +87,7 @@ polyroute rollback <generationId>
 | `dev` | 轮询输入变化，构建成功后切换代次；失败时保留上一成功代次 |
 | `rollback [generationId]` | 恢复指定的不可变代次；省略 ID 时选择记录的上一代次 |
 
-运行中的 `start` / `dev` 通过单独的本机 Supervisor 控制通道应用回滚。构建及回滚机制仍属于预览能力，完整回归状态见“当前边界与验证状态”。
+运行中的 `start` / `dev` 通过单独的本机 Supervisor 控制通道应用回滚。回滚恢复不可变代码代次，不恢复数据库、业务内存或被替换的 npm 依赖；跨框架版本升级另见[升级指南](docs/upgrade.md)。验证状态见“当前边界与验证状态”。
 
 ## 配置
 
@@ -370,7 +380,7 @@ middleware 的 package、导出函数及顺序、实际 Go 依赖、embed 资源
 
 ### Go 私有数据桥
 
-生产运行时已切换为 v2 本机 IPC：Windows 使用 Named Pipe，Linux/macOS 使用 UDS。TypeScript、ReScript 与 Fastify 插件共用异步 JSON/bytes 客户端；私有 operation 编译进 Gateway，不进入公网路由表。本轮实际平台验收范围见 [Bridge 使用与迁移](docs/bridge.md)。
+Go Bridge 使用本机 IPC：Windows 使用 Named Pipe，Linux/macOS 使用 UDS。保留 v2 unary JSON/bytes，受管理运行时另协商 v3 双向流与 Go→Node 回调。TypeScript、ReScript 与 Fastify 插件共用 Node 客户端；私有 operation 编译进 Gateway，不进入公网路由表。实际平台验收范围见 [Bridge 使用与迁移](docs/bridge.md)。
 
 TS、ReScript 和本地 Fastify 插件可以调用编译进 Gateway 的 Go 业务函数：
 
@@ -385,7 +395,7 @@ TS、ReScript 和本地 Fastify 插件可以调用编译进 Gateway 的 Go 业�
       },
     }
 
-Go 导出函数签名为 `func Quote(context.Context, []byte) ([]byte, error)`；应用使用 encoding/json 或自己的 Protobuf 库编解码。公开 Go handler 继续使用 net/http，需要同时对外提供 API 时另写 HTTP adapter。空 operations 或未配置 bridge 时不创建业务 listener。
+Go 导出函数签名为 `func Quote(context.Context, []byte) ([]byte, error)`；应用使用 encoding/json 或自己的 Protobuf 库编解码。公开 Go handler 继续使用 net/http，需要同时对外提供 API 时另写 HTTP adapter。operations 与 register 均为空，或未配置 bridge 时，不创建业务 Bridge listener。
 
 Node Runtime 在用户插件注册前提供原生 Fastify decorator：
 
@@ -421,7 +431,7 @@ ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 
 
 - 构建期 Descriptor 与运行期 Manifest 分开，Go 运行条目只通过编译进 Gateway 的 `handlerKey` 查找。
 - `generationId`、`nodeArtifactId`、`goRegistryId`、`gatewayArtifactId` 分别追踪整个代次、Node 产物、Go 路由注册和完整 Gateway 构建。
-- Node-only 更新复用应用 Go Gateway 和稳定入口；Go 变化先启动新的私有应用代次，再切换入口的新请求并排空旧代。旧 preview.1 代次仍使用原有重启流程。
+- Node-only 更新复用应用 Go Gateway 和稳定入口；Go 变化先启动新的私有应用代次，再切换入口的新请求并排空旧代。旧 `0.1.0-preview.1` 架构的代次仍使用原有重启流程。
 - `.polyroute/builds/<generationId>/` 保存不可变构建，`.polyroute/current.json` 记录当前代次。不要提交运行令牌、指针或本机构建产物。
 - 内部监听仅使用回环地址，Node 代理、Gateway 控制和 Supervisor 控制使用不同的随机令牌。
 
@@ -460,23 +470,22 @@ gateway.maxRequestBodyBytes 范围为 1..2147483647 字节，gateway.requestTime
 
 ### 验证与范围
 
-2026-12-12 的功能提交 [653aaec](https://github.com/NexusMC-CN/polyroute/commit/653aaec51f566333a7ad8f212e0e210791031bb5) 已完成以下验收：
+`0.3.0` 本轮只调整发行元数据和文档，并按要求同步两处版本断言；未重新运行测试、构建、类型检查、打包或安装验证。以下是既有实现阶段的历史证据，不代表本次版本变更的新验收：
 
-| 验收 | 结果与证据 |
+| 冻结范围 | 历史结果与证据 |
 | --- | --- |
-| 本地全量回归 | 60 个测试文件、574 个用例通过；Windows 采样预算补充变更另通过 9 项定向测试 |
-| 十包验证 | 构建、类型检查、177 个代码文件的目录规范、打包清单与仓库外真实 npm 安装通过 |
-| Linux／macOS／Windows | [PR CI](https://github.com/NexusMC-CN/polyroute/actions/runs/48968365382) 与 [push CI](https://github.com/NexusMC-CN/polyroute/actions/runs/48968360538) 两轮共六个任务全部通过 |
-| 路由验收 | 文件／代码入口混用、Go 同包状态共享、冲突拒绝、启动目录漂移、build→dev 复用、Node-only 更新与 rollback |
-| 安装验收 | 独立 tarball 中验证三语言公网请求、Go 代码注册、routes --json、私有 Bridge、资源更新与回滚 |
+| Bridge v3，`f369fc4` | Windows：108 个测试文件、909 项通过、6 项条件跳过；构建、类型、263 个代码文件的结构检查、十包打包及仓库外安装通过，详见 [Bridge v3 记录](docs/superpowers/specs/2026-12-15-bridge-v3-results.md) |
+| 同代次恢复与可信代理，`5c44b4b` | Windows：98 个文件、851 项通过、6 项条件跳过；后续取消边界另有定向复验，详见[恢复与代理记录](docs/superpowers/specs/2026-12-15-recovery-proxy-results.md) |
+| 更早的路由与安装基线，`653aaec` | 三平台 CI、三语言及 Go 原生注册等历史验收见[开发进度](docs/progress.md)，不能替代后续实现的跨平台验证 |
 
-上述数字和链接是该提交的验证快照。后续提交请查看 [Actions 最新结果](https://github.com/NexusMC-CN/polyroute/actions)；早期账号限制等历史记录保留在[开发进度](docs/progress.md)，不代表本轮 CI 状态。当前仍是开发预览版，正式发布需要单独完成发布流程。
+远端 CI 以实际提交的 [Actions 结果](https://github.com/NexusMC-CN/polyroute/actions)为准。本轮不查询或宣称 CI 通过，也不执行 npm 发布。使用无预发布后缀的版本号，不扩大既有运行时、平台和兼容性保证。
 
 CI 在 push、pull_request 和手动触发时执行目录规范、构建、类型、测试、包内容与独立安装检查。当前边界包括：
 
 - Go 文件路由支持末尾命名 catch-all；可选段、可选 catch-all 和正则路径不在范围内。Fastify 插件可声明原生 wildcard；Go 代码注册仍不支持 wildcard。cgo 和持续服务更新的范围与实际验收分别见 [cgo](docs/cgo.md)及[运行代次](docs/runtime.md)；不承诺入口进程升级/崩溃不间断或长连接迁移。
 - ReScript namespace、CommonJS、多输出规格和源码迁移不在已验证的支持范围内。
 - Go 指纹扫描采用轻量 import / embed 分析，复杂导入与少见 glob 边界仍需继续验证。
+- 公开入口仍为 HTTP/1.1；原生 TLS、HTTP/2、HTTP/3、证书自动申请与热轮换未提供。TLS 首波工作单独设计和验收。
 
 ## 开发文档
 
@@ -549,6 +558,6 @@ export default async function app(scope) {
 
 独立应用样例经公开 Gateway 加载 @node-rs/xxhash 的原生二进制和复制到项目内的 .node，执行 sql.js 的 Wasm SQL、Prisma 6.19.0 生成客户端的 SQLite 查询，以及 redis/nodemailer 客户端对本地协议测试服务的通信，验证通用 Node 运行行为、连接释放、资源更新与回滚。这些包只存在于私有测试应用中，产品没有针对包名的加载或适配分支。包的安装脚本、Prisma generate、目标平台 ABI、系统动态库和外部服务配置仍遵循该包自身要求。
 
-Gateway 保留公开 Host，覆盖客户端伪造的转发头并生成实际客户端 IP/协议。独立 Node Runtime 仅信任回环 Gateway；嵌入模式保留宿主 trustProxy 策略。Gateway 直接接收 HTTP 时 protocol 为 http；上游 TLS 终止代理的信任链配置仍由部署边界管理。连接池复用修复的本机对照结果见[基础性能验证](docs/superpowers/specs/2026-12-13-gateway-pool-results.md)。
+Gateway 保留公开 Host，覆盖客户端伪造的转发头并生成实际客户端 IP/协议。独立 Node Runtime 验证私有 Gateway 边界；嵌入模式保留宿主 trustProxy 策略。直连 HTTP 的 protocol 为 http；上游 TLS 代理通过显式 `ingress.trustedProxies` 名单提供来源信息，最后一跳必须覆盖单个 XFF IP 与 XFP，详见[可信代理配置](docs/runtime.md#前置-https-代理)。连接池复用修复的历史对照见[基础性能验证](docs/superpowers/specs/2026-12-13-gateway-pool-results.md)。
 
 PolyRoute 发布包只依赖 Fastify 核心及框架必要依赖，不捆绑可选 Fastify 生态插件。应用自行选择和安装业务依赖，框架通过保留标准 Node/npm 行为与应用共存。Go 路由仍由 Gateway 原生选择和执行，Go params 可通过 Request.PathValue("id") 读取。
