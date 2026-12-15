@@ -113,6 +113,10 @@ it('restarts an unavailable Ingress control listener during pending Gateway reco
       return app.realFetch(input, init)
     })
     await killed(app.initial.gatewayPid)
+    await vi.waitFor(() => {
+      const child = app.activeGatewayProcess()
+      expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
+    }, { timeout: 5000 })
     await expect(app.runtime.recoverGateway(app.generation)).rejects.toThrow('Ingress target switch failed')
     for (let index = 0; index < 3; index++) {
       app.advance()
