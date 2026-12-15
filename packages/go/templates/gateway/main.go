@@ -642,6 +642,7 @@ func proxyNode(w http.ResponseWriter, r *http.Request, current *runtimeState, go
 			// ReverseProxy clears client-supplied forwarding headers before Rewrite.
 			req.Out.Host = req.In.Host
 			req.SetXForwarded()
+   if scheme := trustedIngressProto(req.In); scheme != "" { req.Out.Header.Set("X-Forwarded-Proto", scheme) }
 			req.Out.URL.RawQuery = req.In.URL.RawQuery
 			stripPrivateHeaders(req.Out.Header)
 			req.Out.Header.Set("x-polyroute-node-token", current.nodeToken)

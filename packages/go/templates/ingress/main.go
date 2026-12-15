@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -93,9 +94,73 @@ func stripPrivate(headers http.Header) {
 		}
 	}
 }
+func stripForwarding(headers http.Header) {
+	for name := range headers {
+		lower := strings.ToLower(name)
+		if lower == "forwarded" || strings.HasPrefix(lower, "x-forwarded-") {
+			headers.Del(name)
+		}
+	}
+}
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	if raw == "" {
+		raw = "[]"
+	}
+	var entries []string
+	if json.Unmarshal([]byte(raw), &entries) != nil || entries == nil {
+		return nil, errors.New("invalid trusted proxy list")
+	}
+	result := make([]netip.Prefix, 0, len(entries))
+	for _, entry := range entries {
+		prefix, err := netip.ParsePrefix(entry)
+		if !strings.Contains(entry, "/") {
+			address, e := netip.ParseAddr(entry)
+			if e != nil || address.Zone() != "" {
+				return nil, errors.New("invalid trusted proxy address")
+			}
+			prefix, err = netip.PrefixFrom(address, address.BitLen()), nil
+		}
+		if err != nil || prefix != prefix.Masked() {
+			return nil, errors.New("invalid trusted proxy network")
+		}
+		result = append(result, prefix)
+	}
+	return result, nil
+}
+func proxySource(r *http.Request, trusted []netip.Prefix) (string, string, error) {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || peer.Addr().Zone() != "" {
+		return "", "", errors.New("invalid peer address")
+	}
+	allowed := false
+	for _, prefix := range trusted {
+		address := peer.Addr()
+		if prefix.Contains(address) || prefix.Contains(address.Unmap()) || prefix.Contains(netip.AddrFrom16(address.As16())) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return r.RemoteAddr, "http", nil
+	}
+	clients, schemes := r.Header.Values("X-Forwarded-For"), r.Header.Values("X-Forwarded-Proto")
+	if len(clients) != 1 || len(schemes) != 1 || schemes[0] != "http" && schemes[0] != "https" {
+		return "", "", errors.New("invalid proxy metadata")
+	}
+	client, err := netip.ParseAddr(clients[0])
+	if err != nil || client.Zone() != "" {
+		return "", "", errors.New("invalid proxy client")
+	}
+	return netip.AddrPortFrom(client.Unmap(), 0).String(), schemes[0], nil
+}
 func main() {
 	address := flag.String("public-addr", "127.0.0.1:3000", "public address")
 	flag.Parse()
+	trusted, err := parseTrustedProxies(os.Getenv("POLYROUTE_TRUSTED_PROXIES"))
+	os.Unsetenv("POLYROUTE_TRUSTED_PROXIES")
+	if err != nil {
+		fatal(err)
+	}
 	token := os.Getenv("POLYROUTE_INGRESS_CONTROL_TOKEN")
 	raw := os.Getenv("POLYROUTE_INGRESS_TARGET")
 	os.Unsetenv("POLYROUTE_INGRESS_CONTROL_TOKEN")
@@ -137,6 +202,13 @@ func main() {
 			return
 		}
 		selected := current.Load()
+		remote, scheme, err := proxySource(r, trusted)
+		if err != nil {
+			http.Error(w, "invalid proxy metadata", 400)
+			return
+		}
+		stripPrivate(r.Header)
+		stripForwarding(r.Header)
 		destination, _ := url.Parse(selected.Endpoint)
 		proxy := httputil.ReverseProxy{Transport: transport, FlushInterval: -1,
 			Rewrite: func(p *httputil.ProxyRequest) {
@@ -145,7 +217,8 @@ func main() {
 				p.Out.Host = p.In.Host
 				stripPrivate(p.Out.Header)
 				p.Out.Header.Set("x-polyroute-ingress-token", selected.Token)
-				p.Out.Header.Set("x-polyroute-ingress-remote", p.In.RemoteAddr)
+				p.Out.Header.Set("x-polyroute-ingress-remote", remote)
+				p.Out.Header.Set("x-polyroute-ingress-proto", scheme)
 			},
 			ModifyResponse: func(response *http.Response) error { stripPrivate(response.Header); return nil },
 			ErrorHandler:   func(w http.ResponseWriter, _ *http.Request, _ error) { http.Error(w, "application unavailable", 502) },

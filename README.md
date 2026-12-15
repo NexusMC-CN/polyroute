@@ -83,6 +83,8 @@ polyroute rollback <generationId>
 
 项目根目录可放置一份 `polyroute.config.ts`，也可使用 `.js`、`.mjs` 或 `.json`；同时存在多份配置会报错。省略配置时默认扫描 `src/routes`，不需要为每条文件路由再写配置文件。
 
+公开入口默认提供 HTTP/1.1。HTTPS 证书和外部 HTTP/2、HTTP/3 交给 Nginx/Caddy 等前置代理；PolyRoute 不保存证书或私钥。需要接收代理传来的真实 IP / HTTPS scheme 时，显式配置 `ingress: { trustedProxies: ['127.0.0.1/32', '::1/128'] }`，地址必须是代理实际连接 PolyRoute 的源地址。默认名单为空，不信任任何公网转发头；完整部署示例见[运行与可信代理](docs/runtime.md)。
+
 ```ts
 export default {
   namespace: 'my-app',

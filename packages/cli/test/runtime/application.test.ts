@@ -9,6 +9,7 @@ import type { GenerationCandidate, StagedGeneration } from '../../src/generation
 const state = vi.hoisted(() => ({
   stage: vi.fn(), publishNodeCandidate: vi.fn(), publishGatewayCandidate: vi.fn(), rollback: vi.fn(),
   gatewayPid: 10, cleanupError: '', recoveryReady: true,
+  ingress: { trustedProxies: [] as string[] },
   rollbackControl: undefined as undefined | ((id: string) => Promise<string>),
 }))
 vi.mock('../../src/generation/build.js', () => ({
@@ -27,7 +28,7 @@ vi.mock('../../src/build/app.js', () => ({
     return result
   },
 }))
-vi.mock('../../src/config/index.js', () => ({ readConfig: async () => ({}), publicAddress: () => '127.0.0.1:0' }))
+vi.mock('../../src/config/index.js', () => ({ readConfig: async () => ({ ingress: { trustedProxies: [...state.ingress.trustedProxies] } }), publicAddress: () => '127.0.0.1:0' }))
 vi.mock('../../src/generation/pointer.js', () => ({ readCurrentGeneration: async () => undefined }))
 vi.mock('../../src/runtime/control.js', () => ({
   commitGeneration: vi.fn(), getPreviousGeneration: async () => 'gen-a',
@@ -54,6 +55,7 @@ afterEach(async () => {
   state.gatewayPid = 10
   state.cleanupError = ''
   state.recoveryReady = true
+  state.ingress = { trustedProxies: [] }
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
@@ -83,6 +85,24 @@ async function setup() {
   vi.mocked(buildApp).mockResolvedValue({ candidate, reusedGateway: false })
   return { runtime, current, next, onReady, onDiagnostic }
 }
+
+it('warns once for a changed startup trust policy without publishing or changing the active runtime', async () => {
+  const { runtime, onDiagnostic } = await setup()
+  try {
+    vi.mocked(buildInputFingerprints).mockResolvedValue({ node: 'node-old', gateway: 'go-old' })
+    const status = runtime.status()
+    state.ingress = { trustedProxies: ['127.0.0.1/32'] }
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(runtime.status()).toEqual(status)
+    expect(state.publishNodeCandidate).not.toHaveBeenCalled()
+    expect(state.publishGatewayCandidate).not.toHaveBeenCalled()
+    expect(onDiagnostic).toHaveBeenCalledTimes(1)
+    expect(onDiagnostic.mock.calls[0]![0]).toMatch(/trustedProxies.*restart/i)
+    state.ingress = { trustedProxies: [] }
+    await vi.advanceTimersByTimeAsync(400)
+    expect(onDiagnostic).toHaveBeenCalledTimes(1)
+  } finally { await runtime.close() }
+})
 
 it('announces a successful Go fallback and still reports the failed combined update', async () => {
   const { runtime, onReady, onDiagnostic } = await setup()

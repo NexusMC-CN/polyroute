@@ -66,6 +66,8 @@ WebSocket 可使用应用自己的 Go 库，例如 github.com/gorilla/websocket�
 
 ## 超时、断开与更新
 
+通过 Nginx/Caddy 部署时，由前置代理终止 HTTPS/H2/H3，再用 HTTP/1.1 访问 PolyRoute。WebSocket 应保留 Upgrade/Connection；SSE 关闭代理 buffering 并设置业务合适的读超时。真实 scheme/IP 需要显式的 `ingress.trustedProxies`，最后一跳代理覆盖单个 XFF IP 和 `http|https` XFP；配置与 Nginx 示例见[运行代次](runtime.md)。
+
 gateway.requestTimeoutMs 继续限制普通请求及流建立前的等待。仅设置请求 Accept 或 Upgrade 头不会关闭预算。SSE 成功 Flush 到下层 writer 或成功连接升级后才停止该普通请求计时；仅 WriteHeader、缓冲的小正文或刷新失败仍保留预算。Go SSE handler 应显式 Flush，Fastify 代理使用原生流式 Flush。请求体大小限制保持生效；应用通过原生 context、socket 或插件设置的超时始终保留。
 
 SSE 首次 Flush 和后续事件直接传输；代理不累积完整响应，也不解码并重组 WebSocket 消息。客户端断开会结束代理的上游连接，Go SSE 的 request context 和 Node response 的 close 事件可用于取消业务工作。

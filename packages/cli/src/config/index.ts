@@ -31,7 +31,13 @@ export function defineConfig<const Config extends PolyRouteConfig>(config: Confi
   return config
 }
 
-const configNames = ['polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.ts', 'polyroute.config.json']
+export const configNames = ['polyroute.config.js', 'polyroute.config.mjs', 'polyroute.config.ts', 'polyroute.config.json']
+
+/** Deployment policy is consumed only by the stable entry process. */
+export function businessConfig(config: Required<PolyRouteConfig>) {
+  const { ingress: _ingress, ...business } = config
+  return business
+}
 const defaults = {
   ingress: { trustedProxies: [] },
   nodeSnapshot: { exclude: [] },

@@ -14,7 +14,7 @@ it('defaults to no trusted upstream proxies and preserves explicit IP networks',
   expect((await read()).ingress).toEqual({ trustedProxies })
 })
 
-it.each([null, [], { trustedProxies: '*' }, { trustedProxies: [42] }, { trustedProxies: ['*'] },
+it.each([null, [], { trustedProxies: null }, { trustedProxies: '*' }, { trustedProxies: [42] }, { trustedProxies: ['*'] },
   { trustedProxies: ['localhost'] }, { trustedProxies: [''] }, { trustedProxies: ['127.0.0.1/8'] },
   { trustedProxies: ['127.0.0.0/33'] }, { trustedProxies: ['2001:db8::1/32'] },
   { trustedProxies: ['fe80::1%eth0'] }, { trustedProxies: ['::/129'] }, { extra: [] },

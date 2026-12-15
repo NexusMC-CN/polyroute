@@ -22,7 +22,7 @@ export function resolveIngress(value: unknown): Required<IngressOptions> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('ingress must be an object')
   const input = value as Record<string, unknown>
   if (Object.keys(input).some(key => key !== 'trustedProxies')) throw new Error('Unknown ingress configuration field')
-  const list = input.trustedProxies ?? []
+  const list = input.trustedProxies === undefined ? [] : input.trustedProxies
   if (!Array.isArray(list)) throw new Error('ingress.trustedProxies must be an array of IP addresses or networks')
   const trustedProxies = list.map((entry: unknown) => {
     const invalid = () => new Error('Invalid ingress.trustedProxies IP address or canonical CIDR')

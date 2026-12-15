@@ -29,6 +29,8 @@ export async function runApplication(
 ): Promise<StartedRuntime> {
   const root = await realpath(projectRoot)
   const config = await readConfig(root)
+  const startupTrust = JSON.stringify(config.ingress?.trustedProxies ?? [])
+  const reportedTrustChanges = new Set<string>()
   const state = projectState(root)
   const manager = createGenerationManager(state)
   const runtime = createSupervisor(root, state.buildRoot, onDiagnostic, config.ingress)
@@ -114,6 +116,11 @@ export async function runApplication(
     if (!runtime.recoveryReady()) return
     if (!watch) return
     const activeConfig = await readConfig(root)
+    const requestedTrust = JSON.stringify(activeConfig.ingress?.trustedProxies ?? [])
+    if (requestedTrust !== startupTrust && !reportedTrustChanges.has(requestedTrust)) {
+      reportedTrustChanges.add(requestedTrust)
+      onDiagnostic('ingress.trustedProxies changed; restart the application to apply the new trust policy')
+    }
     const nextFingerprints = await buildInputFingerprints(root, activeConfig, inputGeneration ?? current, toolchain!)
     const nodeChanged = nextFingerprints.node !== inputFingerprints?.node
     const gatewayChanged = nextFingerprints.gateway !== inputFingerprints?.gateway
