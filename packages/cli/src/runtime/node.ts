@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { once } from 'node:events'
-import { startRuntime, updateRuntimeBridge, getRuntimeCatalog } from '@nexusmc/polyroute-node'
-import { freezeNodeRouteCatalog } from '@nexusmc/polyroute-core'
-import { parseIpcBridgeConnection } from '@nexusmc/polyroute-shared'
-import { loadPluginModules, validatePluginDescriptors } from '@nexusmc/polyroute-plugin'
+import { startRuntime, updateRuntimeBridge, getRuntimeCatalog } from '@nexusmc-cn/polyroute-node'
+import { freezeNodeRouteCatalog } from '@nexusmc-cn/polyroute-core'
+import { parseIpcBridgeConnection } from '@nexusmc-cn/polyroute-shared'
+import { loadPluginModules, validatePluginDescriptors } from '@nexusmc-cn/polyroute-plugin'
 
 const [manifestPath, expectedNodeArtifactId, pluginsArgument] = process.argv.slice(2)
 const token = process.env.POLYROUTE_NODE_TOKEN

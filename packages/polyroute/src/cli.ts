@@ -1,4 +1,4 @@
 #!/usr/bin/env node
-import { runCli } from '@nexusmc/polyroute-cli'
+import { runCli } from '@nexusmc-cn/polyroute-cli'
 
 await runCli()

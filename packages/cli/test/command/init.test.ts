@@ -15,7 +15,7 @@ it('generates a runnable three-language application with local compilers and CLI
   expect(manifest.dependencies['@rescript/runtime']).toBe('12.3.1')
   expect(manifest).toMatchObject({
     type: 'module', engines: { node: '>=24' },
-    dependencies: { '@nexusmc/polyroute': '0.3.0' },
+    dependencies: { '@nexusmc-cn/polyroute': '0.3.0' },
     devDependencies: { typescript: '7.0.2', rescript: '12.3.1' },
     scripts: { dev: 'polyroute dev', build: 'polyroute build', start: 'polyroute start', rollback: 'polyroute rollback' },
   })

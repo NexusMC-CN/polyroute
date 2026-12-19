@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '@nexusmc/polyroute-core'
+import * as core from '@nexusmc-cn/polyroute-core'
 
 describe('parseRouteDirectory', () => {
   it('maps an explicitly enabled final named catch-all without changing the URL wildcard', () => {

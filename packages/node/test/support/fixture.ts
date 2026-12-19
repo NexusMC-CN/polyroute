@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { RouteManifest, RuntimeRoute } from '@nexusmc/polyroute-core'
-import { NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER, encodeRouteId, encodeRouteParams } from '@nexusmc/polyroute-shared'
+import type { RouteManifest, RuntimeRoute } from '@nexusmc-cn/polyroute-core'
+import { NODE_TOKEN_HEADER, ROUTE_ID_HEADER, ROUTE_PARAMS_HEADER, encodeRouteId, encodeRouteParams } from '@nexusmc-cn/polyroute-shared'
 
 export const token = 'test-token-7b0996dce4a630f8'
 

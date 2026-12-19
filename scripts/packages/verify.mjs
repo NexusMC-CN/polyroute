@@ -8,16 +8,16 @@ import { promisify } from 'node:util'
 const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const packages = [
-  ['polyroute', '@nexusmc/polyroute'],
-  ['core', '@nexusmc/polyroute-core'],
-  ['cli', '@nexusmc/polyroute-cli'],
-  ['node', '@nexusmc/polyroute-node'],
-  ['typescript', '@nexusmc/polyroute-typescript'],
-  ['rescript', '@nexusmc/polyroute-rescript'],
-  ['go', '@nexusmc/polyroute-go'],
-  ['autoload', '@nexusmc/polyroute-autoload'],
-  ['plugin', '@nexusmc/polyroute-plugin'],
-  ['shared', '@nexusmc/polyroute-shared'],
+  ['polyroute', '@nexusmc-cn/polyroute'],
+  ['core', '@nexusmc-cn/polyroute-core'],
+  ['cli', '@nexusmc-cn/polyroute-cli'],
+  ['node', '@nexusmc-cn/polyroute-node'],
+  ['typescript', '@nexusmc-cn/polyroute-typescript'],
+  ['rescript', '@nexusmc-cn/polyroute-rescript'],
+  ['go', '@nexusmc-cn/polyroute-go'],
+  ['autoload', '@nexusmc-cn/polyroute-autoload'],
+  ['plugin', '@nexusmc-cn/polyroute-plugin'],
+  ['shared', '@nexusmc-cn/polyroute-shared'],
 ]
 
 // npm's JS entry works with execFile on Windows without starting a command shell.

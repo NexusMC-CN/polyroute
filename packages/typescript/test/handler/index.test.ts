@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
-import type { Handler, PolyRouteRequest } from '@nexusmc/polyroute-typescript'
+import type { Handler, PolyRouteRequest } from '@nexusmc-cn/polyroute-typescript'
 import { expectTypeOf, it } from 'vitest'
 
 it('preserves Fastify request and reply types and supports typed route parameters', () => {

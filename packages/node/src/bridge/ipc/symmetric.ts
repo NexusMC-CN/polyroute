@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks'
-import { IPC_MAX_PAYLOAD_BYTES, IPC_MAX_REQUEST_ID, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { IPC_MAX_PAYLOAD_BYTES, IPC_MAX_REQUEST_ID, type IpcBridgeConnection, type IpcFrame } from '@nexusmc-cn/polyroute-shared'
 import { connectIpcGoBridge, prepareIpcCall, type IpcCallOptions, type IpcGoBridgeClient } from './client.js'
 import { openNegotiatedIpcConnection, type IpcChannel } from './connection.js'
 import { IpcBridgeError, type IpcErrorKind } from './error.js'

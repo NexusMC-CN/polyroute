@@ -3,7 +3,7 @@ import { lstat, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import {
   deriveDiscoveredNodeArtifactId, deriveGenerationId, materializeNodeRouteCatalog, parseManifest, type FrozenNodeCatalog,
-} from '@nexusmc/polyroute-core'
+} from '@nexusmc-cn/polyroute-core'
 import { createGenerationManager, type GenerationCandidate, type StagedGeneration } from '../generation/build.js'
 import { createSupervisor } from '../runtime/supervisor.js'
 

@@ -1,4 +1,4 @@
-import { HTTP_METHODS, type HttpMethod, type RouteLanguage } from '@nexusmc/polyroute-core'
+import { HTTP_METHODS, type HttpMethod, type RouteLanguage } from '@nexusmc-cn/polyroute-core'
 
 export { HTTP_METHODS }
 export type { HttpMethod, RouteLanguage }

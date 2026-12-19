@@ -1,5 +1,7 @@
 # PolyRoute 三语言预览版设计规格
 
+> 2026-12-19 npm scope 更新：以下十个包名保留原有 `polyroute*` 名称后缀，但统一使用 `@nexusmc-cn` scope。本文早期开发计划和验收记录保留原 scope 以保持历史准确性。
+
 > 路由所有权、Fastify 插件、动态目录和 OPTIONS 方法处理已由 2026-12-11-fastify-native-routing-design.md 更新。本文件其余部分保留预览版基础架构约束。
 
 **状态：** 设计基线已由用户确认；ReScript 源码映射以 PoC 结果作为首版验收门槛。
@@ -20,16 +22,16 @@
 
 | 包 | 首版职责 | 不负责 |
 |---|---|---|
-| `@nexusmc/polyroute` | 用户入口；导出配置、启动与公共类型 API | 重复实现 CLI 或 Runtime |
-| `@nexusmc/polyroute-core` | Route Descriptor、运行期 Manifest 类型与校验、路径规范化、冲突判断、协议版本 | 扫描文件、启动进程 |
-| `@nexusmc/polyroute-cli` | `init`、`dev`、`build`、`start`；发现工具链、协调 staging、子进程与构建代次 | 实现语言编译器 |
-| `@nexusmc/polyroute-node` | 私有 Fastify Runtime、Node Handler 注册、Runtime readiness 和请求代理入口 | Go 路由或 Go 编译 |
-| `@nexusmc/polyroute-typescript` | TypeScript Handler / Request 类型和 TS 路由 adapter | 另起 TypeScript Runtime |
-| `@nexusmc/polyroute-rescript` | ReScript 外部绑定、Handler 约定和 ReScript 构建 adapter | 重新实现 ReScript 编译器 |
-| `@nexusmc/polyroute-go` | Go Gateway/Handler 注册源码模板、Go 源码映射与 Go 工具链编排 | 独立 Go Runtime 服务 |
-| `@nexusmc/polyroute-autoload` | 路由文件扫描、URL 路径生成、插件目录静态发现 | 拥有 Manifest 类型 |
-| `@nexusmc/polyroute-plugin` | Node/Fastify 插件契约、Node 作用域和依赖顺序 | 跨运行时 Mixin 或 Go 插件装载 |
-| `@nexusmc/polyroute-shared` | Gateway↔Node 的 JSON/HTTP 协议 schema、内部 Header 名称、health payload | 语言适配层 API |
+| `@nexusmc-cn/polyroute` | 用户入口；导出配置、启动与公共类型 API | 重复实现 CLI 或 Runtime |
+| `@nexusmc-cn/polyroute-core` | Route Descriptor、运行期 Manifest 类型与校验、路径规范化、冲突判断、协议版本 | 扫描文件、启动进程 |
+| `@nexusmc-cn/polyroute-cli` | `init`、`dev`、`build`、`start`；发现工具链、协调 staging、子进程与构建代次 | 实现语言编译器 |
+| `@nexusmc-cn/polyroute-node` | 私有 Fastify Runtime、Node Handler 注册、Runtime readiness 和请求代理入口 | Go 路由或 Go 编译 |
+| `@nexusmc-cn/polyroute-typescript` | TypeScript Handler / Request 类型和 TS 路由 adapter | 另起 TypeScript Runtime |
+| `@nexusmc-cn/polyroute-rescript` | ReScript 外部绑定、Handler 约定和 ReScript 构建 adapter | 重新实现 ReScript 编译器 |
+| `@nexusmc-cn/polyroute-go` | Go Gateway/Handler 注册源码模板、Go 源码映射与 Go 工具链编排 | 独立 Go Runtime 服务 |
+| `@nexusmc-cn/polyroute-autoload` | 路由文件扫描、URL 路径生成、插件目录静态发现 | 拥有 Manifest 类型 |
+| `@nexusmc-cn/polyroute-plugin` | Node/Fastify 插件契约、Node 作用域和依赖顺序 | 跨运行时 Mixin 或 Go 插件装载 |
+| `@nexusmc-cn/polyroute-shared` | Gateway↔Node 的 JSON/HTTP 协议 schema、内部 Header 名称、health payload | 语言适配层 API |
 
 依赖方向：`core` 与 `shared` 是底层契约；`autoload`、语言 adapter、`plugin` 实现上层行为；`node` 与 `go` 实现 Runtime；`cli` 负责将各部件组成一个应用；`polyroute` 作为用户入口。包之间只能向下依赖，`core` 不依赖任何 Runtime。
 
@@ -45,7 +47,7 @@ CLI supervisor
 
 CLI 为 Node Runtime 绑定 loopback 地址和随机启动令牌；外部请求提供的内部路由、身份或构建 Header 必须被 Gateway 移除。内部端口不得监听公网接口。Node readiness 至少回报 `generationId` 与 `nodeArtifactId`。Gateway 只把目标运行时标记为 Node 的路由代理到该 Runtime。
 
-CLI 另为 Gateway 配置独立的 loopback control listener 和随机控制令牌。`@nexusmc/polyroute-shared` 定义 reload 消息：候选 `generationId`、Manifest 相对路径、`nodeArtifactId`、`goRegistryId`、候选 Node endpoint 和 Node token。Gateway 校验来源地址、控制令牌、Manifest schema、构建目录 containment、`goRegistryId` 和 Node readiness，再构建候选路由表并原子切换。成功响应返回实际启用的 `generationId` 与 Artifact ID；校验失败时旧路由表不变。Gateway 进程自行 health check 时使用启动参数提供的控制 listener 配置，不读取外部可伪造 Header。
+CLI 另为 Gateway 配置独立的 loopback control listener 和随机控制令牌。`@nexusmc-cn/polyroute-shared` 定义 reload 消息：候选 `generationId`、Manifest 相对路径、`nodeArtifactId`、`goRegistryId`、候选 Node endpoint 和 Node token。Gateway 校验来源地址、控制令牌、Manifest schema、构建目录 containment、`goRegistryId` 和 Node readiness，再构建候选路由表并原子切换。成功响应返回实际启用的 `generationId` 与 Artifact ID；校验失败时旧路由表不变。Gateway 进程自行 health check 时使用启动参数提供的控制 listener 配置，不读取外部可伪造 Header。
 
 Gateway 只匹配 Go route；若未命中 Go 有效 method/path，则删除外部伪造的 PolyRoute 内部 Header，注入 Node token 后把原始请求交给 Fastify。Fastify 自己选择 TypeScript、ReScript、应用和插件路由。Node 返回 404/405 或 Handler 错误后不回退到 Go。只有 Fastify 的 router miss marker 可让 Gateway 将 Go 可用 method 与 Fastify Allow 合并。
 

@@ -127,7 +127,7 @@ export default {
       },
     ]
 
-includes 将插件 options 中的文件或目录路径绑定到不可变构建代次，并进入开发模式的变更跟踪。插件的 routes 可省略，由私有构建发现实际注册结果；显式 routes 用于指定稳定 ID 和断言接口存在，不重复定义 handler。应用自己创建 Fastify 实例时，可从 @nexusmc/polyroute 导入 polyroute 并用已构建代次的 manifestPath 调用 app.register(polyroute, options)。嵌入模式不要求 Gateway token，也不创建监听器；宿主应用控制 listen、数据库初始化和 onClose，PolyRoute handlers 继承宿主 decorators/hooks，并继续使用 Fastify 插件 scope。
+includes 将插件 options 中的文件或目录路径绑定到不可变构建代次，并进入开发模式的变更跟踪。插件的 routes 可省略，由私有构建发现实际注册结果；显式 routes 用于指定稳定 ID 和断言接口存在，不重复定义 handler。应用自己创建 Fastify 实例时，可从 @nexusmc-cn/polyroute 导入 polyroute 并用已构建代次的 manifestPath 调用 app.register(polyroute, options)。嵌入模式不要求 Gateway token，也不创建监听器；宿主应用控制 listen、数据库初始化和 onClose，PolyRoute handlers 继承宿主 decorators/hooks，并继续使用 Fastify 插件 scope。
 
 `namespace` 缺省时使用应用 `package.json` 的名称，再缺省为 `app`。路径配置相对于项目根目录，不能越出项目。TypeScript 配置文件通过 Node 加载，配置自身应使用可直接擦除的类型语法；业务 TypeScript 路由仍由应用自己的 `tsc` 编译。
 
@@ -159,7 +159,7 @@ includes 将插件 options 中的文件或目录路径绑定到不可变构建�
 全局配置仍只有一份，不需要给每条文件路由再配 JSON：
 
 ~~~ts
-import { defineConfig } from '@nexusmc/polyroute'
+import { defineConfig } from '@nexusmc-cn/polyroute'
 
 export default defineConfig({
   routing: {
@@ -281,7 +281,7 @@ src/routes/
 例如在 src/routes/profiles/[id]/Read.ts 中以大写方法名导出 Handler，使用原生 Fastify request/reply。文件名不进入 URL，同目录另一个文件可以导出 POST：
 
 ```ts
-import type { Handler } from '@nexusmc/polyroute-typescript'
+import type { Handler } from '@nexusmc-cn/polyroute-typescript'
 
 export const GET: Handler<{ Params: { id: string } }> = async (request, reply) => {
   return reply.send({ id: request.params.id })
@@ -399,7 +399,7 @@ Go 导出函数签名为 `func Quote(context.Context, []byte) ([]byte, error)`�
 
 Node Runtime 在用户插件注册前提供原生 Fastify decorator：
 
-    import type { Handler } from '@nexusmc/polyroute'
+    import type { Handler } from '@nexusmc-cn/polyroute'
 
     export const POST: Handler = async (request) => {
       const bridge = request.server.polyrouteGo
@@ -445,16 +445,16 @@ ReScript 项目把发行包 bindings/PolyRoute.res 和 bindings/PolyRouteGo.res 
 
 | 包 | 职责 |
 | --- | --- |
-| `@nexusmc/polyroute` | 用户入口、配置及 CLI facade |
-| `@nexusmc/polyroute-core` | 路由规则、身份、Descriptor 与 Manifest |
-| `@nexusmc/polyroute-cli` | 命令、构建代次、更新和子进程管理 |
-| `@nexusmc/polyroute-node` | Fastify Node Runtime 与可嵌入的 polyroute 插件 |
-| `@nexusmc/polyroute-typescript` | TypeScript 类型与编译适配器 |
-| `@nexusmc/polyroute-rescript` | ReScript bindings 与编译适配器 |
-| `@nexusmc/polyroute-go` | Go package 映射、Gateway 模板及构建器 |
-| `@nexusmc/polyroute-autoload` | 三语言路由发现与构建入口关联 |
-| `@nexusmc/polyroute-plugin` | Fastify 原生插件类型、配置验证和模块加载 |
-| `@nexusmc/polyroute-shared` | 内部 HTTP Header、readiness 和 reload 协议 |
+| `@nexusmc-cn/polyroute` | 用户入口、配置及 CLI facade |
+| `@nexusmc-cn/polyroute-core` | 路由规则、身份、Descriptor 与 Manifest |
+| `@nexusmc-cn/polyroute-cli` | 命令、构建代次、更新和子进程管理 |
+| `@nexusmc-cn/polyroute-node` | Fastify Node Runtime 与可嵌入的 polyroute 插件 |
+| `@nexusmc-cn/polyroute-typescript` | TypeScript 类型与编译适配器 |
+| `@nexusmc-cn/polyroute-rescript` | ReScript bindings 与编译适配器 |
+| `@nexusmc-cn/polyroute-go` | Go package 映射、Gateway 模板及构建器 |
+| `@nexusmc-cn/polyroute-autoload` | 三语言路由发现与构建入口关联 |
+| `@nexusmc-cn/polyroute-plugin` | Fastify 原生插件类型、配置验证和模块加载 |
+| `@nexusmc-cn/polyroute-shared` | 内部 HTTP Header、readiness 和 reload 协议 |
 
 ## 当前边界与验证状态
 

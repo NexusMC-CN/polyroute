@@ -4,7 +4,7 @@ import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
-import { createIpcFrameDecoder, encodeIpcFrame, IPC_LIMITS } from '@nexusmc/polyroute-shared'
+import { createIpcFrameDecoder, encodeIpcFrame, IPC_LIMITS } from '@nexusmc-cn/polyroute-shared'
 import { openNegotiatedIpcConnection } from '../../../src/bridge/ipc/connection.js'
 
 async function peer(version: 2|3) {

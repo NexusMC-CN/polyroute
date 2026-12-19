@@ -5,12 +5,12 @@
 - PolyRoute 0.3.0 supports TypeScript, ReScript, and Go routes in one application. The release number does not imply native TLS support or additional platform verification.
 - Since 0.2.0-preview.0, a framework-only stable Go ingress owns the public listener. Go handlers are compiled into a private application Gateway process. Healthy Go replacements switch ingress targets before retiring the old application process.
 - TypeScript and ReScript share one Fastify Node Runtime child process.
-- Preserve the ten package names in `docs/superpowers/specs/2026-12-10-polyroute-preview-design.md` exactly.
+- Preserve the ten `polyroute*` package suffixes and public entrypoints. All published PolyRoute packages use the npm organization scope `@nexusmc-cn`.
 
 ## Architecture Invariants
 
 - Follow Fastify’s design philosophy: “Make the simple things simple, and the complex things possible.” Keep common application paths idiomatic and low ceremony; make advanced behavior composable using established runtime interfaces. Avoid speculative APIs. Place cross-cutting behavior at the runtime boundary that owns it.
-- `@nexusmc/polyroute-core` owns route descriptor and runtime Manifest schemas, path normalization, route identity, and conflict rules.
+- `@nexusmc-cn/polyroute-core` owns route descriptor and runtime Manifest schemas, path normalization, route identity, and conflict rules.
 - Build-time `RouteBuildDescriptor` and runtime `RouteManifest` are separate contracts.
 - Runtime manifests identify `generationId`, `gatewayArtifactId`, `nodeArtifactId`, and `goRegistryId`. A Go route resolves through its compile-time `handlerKey`; a runtime manifest never loads a Go package artifact dynamically.
 - Node-only updates may replace the Node Runtime and reload a compatible Manifest, but must not rebuild/restart the application Go Gateway or stable ingress.

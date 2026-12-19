@@ -1,4 +1,4 @@
-import { type IpcBridgeConnection } from '@nexusmc/polyroute-shared'
+import { type IpcBridgeConnection } from '@nexusmc-cn/polyroute-shared'
 import { connectIpcGoBridge, type IpcGoBridgeClient, type IpcCallOptions } from './ipc/client.js'
 import { IpcBridgeError } from './ipc/error.js'
 export { IpcBridgeError as GoBridgeError } from './ipc/error.js'

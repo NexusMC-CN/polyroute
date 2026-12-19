@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { freezeNodeRouteCatalog, type FrozenNodeCatalog } from '@nexusmc/polyroute-core'
+import { freezeNodeRouteCatalog, type FrozenNodeCatalog } from '@nexusmc-cn/polyroute-core'
 
 const catalogs = new WeakMap<FastifyInstance, FrozenNodeCatalog>()
 export function recordRuntimeCatalog(runtime: FastifyInstance, value: unknown): FrozenNodeCatalog {

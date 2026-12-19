@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { finished } from 'node:stream/promises'
 import { expect, it, vi } from 'vitest'
-import type { IpcFrame } from '@nexusmc/polyroute-shared'
+import type { IpcFrame } from '@nexusmc-cn/polyroute-shared'
 import { IpcBridgeError } from '../../../src/bridge/ipc/error.js'
 import { CreditDuplex, SessionBudget } from '../../../src/bridge/ipc/stream.js'
 

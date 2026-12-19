@@ -1,5 +1,5 @@
 import { types } from 'node:util'
-import { IPC_MAX_PAYLOAD_BYTES } from '@nexusmc/polyroute-shared'
+import { IPC_MAX_PAYLOAD_BYTES } from '@nexusmc-cn/polyroute-shared'
 export type IpcJsonValue = null | boolean | number | string | IpcJsonValue[] | { [key: string]: IpcJsonValue }
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype)
 const bufferOf = Object.getOwnPropertyDescriptor(typedArray, 'buffer')!.get!

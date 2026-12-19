@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as shared from '@nexusmc/polyroute-shared'
+import * as shared from '@nexusmc-cn/polyroute-shared'
 
 describe('proxy metadata', () => {
   it('carries decoded params and opaque IDs in printable, lossless header values', () => {

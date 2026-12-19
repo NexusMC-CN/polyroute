@@ -1,5 +1,5 @@
 import type { Duplex } from 'node:stream'
-import type { IpcCapability } from '@nexusmc/polyroute-shared'
+import type { IpcCapability } from '@nexusmc-cn/polyroute-shared'
 import type { IpcJsonValue } from './json.js'
 
 export interface BridgeHandlerContext { signal: AbortSignal }

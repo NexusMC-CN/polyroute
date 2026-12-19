@@ -1,4 +1,4 @@
-import { parseReloadResponse, type ReloadRequest } from '@nexusmc/polyroute-shared'
+import { parseReloadResponse, type ReloadRequest } from '@nexusmc-cn/polyroute-shared'
 import type { GenerationManagerOptions, GenerationSupervisor, ManagedNodeRuntime, StagedGeneration } from './build.js'
 
 interface ReloadNodeOptions {

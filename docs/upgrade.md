@@ -6,13 +6,13 @@
 
 ## 保持十包一致
 
-只直接依赖 `@nexusmc/polyroute` 的应用，在对应版本实际发布后更新该入口包：
+只直接依赖 `@nexusmc-cn/polyroute` 的应用，在对应版本实际发布后更新该入口包：
 
 ```sh
-pnpm add --save-exact @nexusmc/polyroute@0.3.0
+pnpm add --save-exact @nexusmc-cn/polyroute@0.3.0
 ```
 
-直接依赖 `@nexusmc/polyroute-*` 子包的应用，也把自己显式声明的这些包统一为 `0.3.0`。CLI、Node Runtime、Go 模板、Core 和 ReScript bindings 不混用不同发行版本；不要求为了升级而额外安装全部内部包。更新并提交应用锁文件，保留原有业务依赖的安装和生成步骤。
+直接依赖 `@nexusmc-cn/polyroute-*` 子包的应用，也把自己显式声明的这些包统一为 `0.3.0`。CLI、Node Runtime、Go 模板、Core 和 ReScript bindings 不混用不同发行版本；不要求为了升级而额外安装全部内部包。更新并提交应用锁文件，保留原有业务依赖的安装和生成步骤。
 
 从源码维护 PolyRoute 时，在目标检出安装冻结锁文件并重新构建框架；不要混用旧 `dist` 与新版本 `package.json`。仓库开发命令见 [README](../README.md#开发文档)。
 

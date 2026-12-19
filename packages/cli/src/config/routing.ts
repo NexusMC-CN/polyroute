@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path'
-import { parseRoutePattern } from '@nexusmc/polyroute-core'
-import { isGoImportPath } from '@nexusmc/polyroute-go'
-import type { GoRouteRegistration } from '@nexusmc/polyroute-go'
+import { parseRoutePattern } from '@nexusmc-cn/polyroute-core'
+import { isGoImportPath } from '@nexusmc-cn/polyroute-go'
+import type { GoRouteRegistration } from '@nexusmc-cn/polyroute-go'
 
 export interface FilesystemRouting { directory?: string; prefix?: string; exclude?: readonly string[]; routeParams?: boolean }
 export interface RoutingOptions { filesystem?: false | FilesystemRouting; go?: readonly GoRouteRegistration[] }

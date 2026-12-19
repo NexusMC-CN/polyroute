@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { createConnection } from 'node:net'
-import { createIpcFrameDecoder, encodeIpcFrame, parseIpcBridgeConnection, parseIpcCapabilities, IPC_V3_CAPABILITIES, type IpcCapability, type IpcBridgeConnection, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { createIpcFrameDecoder, encodeIpcFrame, parseIpcBridgeConnection, parseIpcCapabilities, IPC_V3_CAPABILITIES, type IpcCapability, type IpcBridgeConnection, type IpcFrame } from '@nexusmc-cn/polyroute-shared'
 import { IpcWriterBudget } from './queue.js'
 import { IpcBridgeError } from './error.js'
 export interface IpcChannel { readonly version: 2 | 3; readonly sessionId: string; readonly capabilities: readonly IpcCapability[]; send(frame: IpcFrame): Promise<void>; close(): Promise<void> }

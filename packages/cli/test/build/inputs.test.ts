@@ -7,9 +7,9 @@ import { createGenerationManager, loadGeneration } from '../../src/generation/bu
 import { readConfig } from '../../src/config/index.js'
 import { collectProjectSnapshot } from '../../src/build/snapshot.js'
 
-vi.mock('@nexusmc/polyroute-autoload', () => ({ scanRoutes: async () => [], toBuildDescriptors: vi.fn() }))
-vi.mock('@nexusmc/polyroute-go', async importOriginal => ({
-  ...await importOriginal<typeof import('@nexusmc/polyroute-go')>(),
+vi.mock('@nexusmc-cn/polyroute-autoload', () => ({ scanRoutes: async () => [], toBuildDescriptors: vi.fn() }))
+vi.mock('@nexusmc-cn/polyroute-go', async importOriginal => ({
+  ...await importOriginal<typeof import('@nexusmc-cn/polyroute-go')>(),
   identifyGateway: async () => ({ gatewayArtifactId: 'gateway-a', goRegistryId: 'registry-a' }),
   buildGateway: vi.fn(), createGoHandlerKey: vi.fn(),
 }))

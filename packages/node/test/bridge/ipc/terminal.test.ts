@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { expect, it, vi } from 'vitest'
-import { createIpcV3FrameDecoder, encodeIpcV3Frame, IPC_LIMITS, IPC_V3_CAPABILITIES, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { createIpcV3FrameDecoder, encodeIpcV3Frame, IPC_LIMITS, IPC_V3_CAPABILITIES, type IpcFrame } from '@nexusmc-cn/polyroute-shared'
 const { createConnection }=vi.hoisted(()=>({createConnection:vi.fn()}))
 vi.mock('node:net',()=>({createConnection}))
 import { BridgeRegistry } from '../../../src/bridge/ipc/registry.js'

@@ -18,7 +18,7 @@ export async function initCommand(projectRoot: string): Promise<void> {
   const packageManifest = {
     name: 'my-app', private: true, type: 'module', engines: { node: '>=24' },
     scripts: { dev: 'polyroute dev', build: 'polyroute build', start: 'polyroute start', rollback: 'polyroute rollback' },
-    dependencies: { '@nexusmc/polyroute': version, '@rescript/runtime': '12.3.1' },
+    dependencies: { '@nexusmc-cn/polyroute': version, '@rescript/runtime': '12.3.1' },
     devDependencies: { typescript: '7.0.2', rescript: '12.3.1', '@types/node': '24.10.15' },
   }
   let createdGoModule = false

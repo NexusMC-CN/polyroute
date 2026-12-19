@@ -1,7 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parseManifest, type RuntimeRoute } from '@nexusmc/polyroute-core'
+import { parseManifest, type RuntimeRoute } from '@nexusmc-cn/polyroute-core'
 import type { RouteHandlerMethod } from 'fastify'
 
 type NodeRoute = Extract<RuntimeRoute, { runtime: 'node' }> & {

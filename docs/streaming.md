@@ -38,7 +38,7 @@ export default async function realtime(app) {
 TypeScript 文件路由也可直接操作原生 reply：
 
 ~~~ts
-import type { Handler } from '@nexusmc/polyroute-typescript'
+import type { Handler } from '@nexusmc-cn/polyroute-typescript'
 
 export const GET: Handler = (_request, reply) => {
   reply.hijack()

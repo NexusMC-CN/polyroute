@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '@nexusmc/polyroute-core'
-import type { RouteBuildDescriptor, RuntimeRoute } from '@nexusmc/polyroute-core'
+import * as core from '@nexusmc-cn/polyroute-core'
+import type { RouteBuildDescriptor, RuntimeRoute } from '@nexusmc-cn/polyroute-core'
 
 const node: RuntimeRoute = {
   id: 'health', path: '/health', method: 'GET', source: 'src/health/route.ts',

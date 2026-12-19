@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { getEventListeners } from 'node:events'
 import { Socket } from 'node:net'
-import { encodeIpcFrame } from '@nexusmc/polyroute-shared'
+import { encodeIpcFrame } from '@nexusmc-cn/polyroute-shared'
 import { connectIpcGoBridge, type IpcGoBridgeClient } from '../../../src/bridge/ipc/client.js'
 import { localServer, response } from './support.js'
 const cleanup: (() => Promise<void>)[] = []

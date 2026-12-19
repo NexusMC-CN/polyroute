@@ -43,21 +43,21 @@ try {
   console.log('Installed 10 real tarballs and project-local compilers outside the workspace.')
   for (const directory of packageDirectories) {
     const name = directory === 'polyroute' ? 'polyroute' : 'polyroute-' + directory
-    const manifest = JSON.parse(await readFile(join(project, 'node_modules/@nexusmc', name, 'package.json'), 'utf8'))
+    const manifest = JSON.parse(await readFile(join(project, 'node_modules/@nexusmc-cn', name, 'package.json'), 'utf8'))
     assert.equal(manifest.version, releaseVersion, name + ': installed release version mismatch')
     for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
       assert(!version.startsWith('workspace:'))
-      if (dependency.startsWith('@nexusmc/polyroute')) assert.equal(version, releaseVersion, name + ': internal dependency version mismatch')
+      if (dependency.startsWith('@nexusmc-cn/polyroute')) assert.equal(version, releaseVersion, name + ': internal dependency version mismatch')
     }
   }
-  await exec(process.execPath, ['--input-type=module', '-e', 'import { defineConfig, polyroute, createGoBridgeClient, GoBridgeError } from "@nexusmc/polyroute"; if ([defineConfig, polyroute, createGoBridgeClient, GoBridgeError].some(value=>typeof value!=="function")) throw new Error("Missing public API")'], { ...options, cwd: project })
+  await exec(process.execPath, ['--input-type=module', '-e', 'import { defineConfig, polyroute, createGoBridgeClient, GoBridgeError } from "@nexusmc-cn/polyroute"; if ([defineConfig, polyroute, createGoBridgeClient, GoBridgeError].some(value=>typeof value!=="function")) throw new Error("Missing public API")'], { ...options, cwd: project })
   for (const path of ['internal/pricing', 'src/routes/tsquote', 'src/routes/resquote', 'src/routes/files/[...path]', 'public']) await mkdir(join(project, path), { recursive: true })
   await writeFile(join(project, 'public/message.txt'), 'installed-resource-one')
   await mkdir(join(project, 'runtime'))
   await writeFile(join(project, 'runtime/late.mjs'), 'export const value = "installed-dynamic-module"')
   await writeFile(join(project, 'runtime/message.txt'), 'installed-dynamic-resource')
   for (const name of ['PolyRoute.res', 'PolyRouteGo.res']) {
-    await cp(join(project, 'node_modules/@nexusmc/polyroute-rescript/bindings', name), join(project, 'src', name))
+    await cp(join(project, 'node_modules/@nexusmc-cn/polyroute-rescript/bindings', name), join(project, 'src', name))
   }
   await writeFile(join(project, 'internal/pricing/pricing.go'), [
     'package pricing', 'import ("context"; "net/http"; "encoding/json")',
@@ -67,7 +67,7 @@ try {
     'func RegisterRoutes(r Registrar) { r.Handle("GET","/nativequote",http.HandlerFunc(QuoteHTTP)) }',
   ].join('\n'))
   await writeFile(join(project, 'src/routes/tsquote/Quote.ts'), [
-    'import type { Handler } from "@nexusmc/polyroute"',
+    'import type { Handler } from "@nexusmc-cn/polyroute"',
     'export const GET: Handler = async (request) => { if (!request.server.polyrouteGo) throw new Error("Missing Go bridge"); return request.server.polyrouteGo.callJson("pricing.quote",{}) }',
   ].join('\n'))
   await writeFile(join(project, 'src/routes/resquote/Bridge.res'), [
@@ -103,7 +103,7 @@ try {
     plugins: [{ name: 'local', module: './plugin.mjs' }],
   }))
   await exec(process.execPath, [npmCli, 'run', 'build'], { ...options, cwd: project })
-  const bin = join(project, 'node_modules/@nexusmc/polyroute/dist/cli.js')
+  const bin = join(project, 'node_modules/@nexusmc-cn/polyroute/dist/cli.js')
   child = fork(bin, ['dev', '--port', '0'], { cwd: project, execArgv: [], silent: true, windowsHide: true, env })
   closed = once(child, 'exit')
   let stderr = ''

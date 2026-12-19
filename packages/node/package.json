@@ -1,5 +1,5 @@
 {
-  "name": "@nexusmc/polyroute-node",
+  "name": "@nexusmc-cn/polyroute-node",
   "version": "0.3.0",
   "type": "module",
   "files": [
@@ -17,9 +17,9 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@nexusmc/polyroute-core": "workspace:*",
-    "@nexusmc/polyroute-plugin": "workspace:*",
-    "@nexusmc/polyroute-shared": "workspace:*",
+    "@nexusmc-cn/polyroute-core": "workspace:*",
+    "@nexusmc-cn/polyroute-plugin": "workspace:*",
+    "@nexusmc-cn/polyroute-shared": "workspace:*",
     "fastify": "^5.12.8"
   }
 }

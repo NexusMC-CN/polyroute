@@ -1,5 +1,5 @@
 {
-  "name": "@nexusmc/polyroute-go",
+  "name": "@nexusmc-cn/polyroute-go",
   "version": "0.3.0",
   "type": "module",
   "files": [
@@ -13,7 +13,7 @@
     }
   },
   "dependencies": {
-    "@nexusmc/polyroute-core": "workspace:*"
+    "@nexusmc-cn/polyroute-core": "workspace:*"
   },
   "scripts": {
     "build": "tsc -b",

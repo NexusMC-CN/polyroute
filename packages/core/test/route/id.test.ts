@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '@nexusmc/polyroute-core'
+import * as core from '@nexusmc-cn/polyroute-core'
 
 describe('deriveRouteId', () => {
   it('derives a stable id from namespace, language, and normalized source identity', () => {

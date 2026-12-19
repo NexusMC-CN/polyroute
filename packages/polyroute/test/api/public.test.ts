@@ -1,12 +1,12 @@
 import { expect, expectTypeOf, it } from 'vitest'
-import * as polyroute from '@nexusmc/polyroute'
+import * as polyroute from '@nexusmc-cn/polyroute'
 import type {
   Handler,
   PolyRouteConfig,
   PolyRoutePlugin,
   PolyRouteRequest,
   RouteManifest,
-} from '@nexusmc/polyroute'
+} from '@nexusmc-cn/polyroute'
 
 it('defines application configuration through the public package', () => {
   const config = {

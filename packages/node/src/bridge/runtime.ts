@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks'
 import type { FastifyInstance } from 'fastify'
-import { IPC_HEADER_BYTES, IPC_MAX_METADATA_BYTES, parseIpcBridgeConnection, type IpcBridgeConnection } from '@nexusmc/polyroute-shared'
+import { IPC_HEADER_BYTES, IPC_MAX_METADATA_BYTES, parseIpcBridgeConnection, type IpcBridgeConnection } from '@nexusmc-cn/polyroute-shared'
 import { removedGoBridgeRequest, type GoBridgeClient } from './client.js'
 import { connectIpcGoBridge, invokePreparedIpcCall, prepareIpcCall, type IpcCallOptions, type PreparedIpcCall } from './ipc/client.js'
 import { IpcBridgeError } from './ipc/error.js'

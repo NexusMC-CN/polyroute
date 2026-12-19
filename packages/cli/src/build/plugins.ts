@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
-import type { PluginDescriptor } from '@nexusmc/polyroute-plugin'
+import type { PluginDescriptor } from '@nexusmc-cn/polyroute-plugin'
 import type { GenerationFile } from '../generation/build.js'
 import { projectPath } from '../config/index.js'
 import { projectSnapshotPrefix } from './snapshot.js'

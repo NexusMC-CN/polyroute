@@ -53,4 +53,4 @@ Runtime 在插件 register 阶段通过 Fastify `onRoute` 记录实际 routes。
 - 插件公开路由与声明精确一致时，通过 Gateway 同一公开端口到 Node plugin handler；同方法冲突、漏声明、未注册声明、参数路径不匹配与 ready 后新增路由均拒绝。
 - 更改插件模块、options 或 route declaration 只重启 Node Runtime，保留 Gateway PID 与 goRegistryId；Go 输入不变。
 - 配置 body limit 和 request timeout 覆盖 Go 与 Node Plugin routes；默认继续 1 MiB / 30 秒。
-- 插件 API 的 `@nexusmc/polyroute-plugin` 及用户配置沿用十个 package 名称，不增加 workspace package。
+- 插件 API 的 `@nexusmc-cn/polyroute-plugin` 及用户配置沿用十个 package 名称后缀，不增加 workspace package。
