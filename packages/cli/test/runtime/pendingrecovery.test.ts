@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { buildCommand } from '../../dist/command/build.js'
 import { loadGeneration } from '../../dist/generation/build.js'
 import { createSupervisor } from '../../dist/runtime/supervisor.js'
+import { crashChild } from '../support/process.js'
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'polyroute-pending-recovery-'))
@@ -25,17 +26,12 @@ async function fixture() {
   vi.spyOn(Date, 'now').mockImplementation(() => clock)
   return {
     root, generation, runtime, initial, pointer, realFetch,
-    activeNodeProcess() { return runtime.supervisor.getActiveNode().process as { pid: number; exitCode: number | null; signalCode: string | null } },
-    activeGatewayProcess() { return runtime.supervisor.getActiveGateway().process as { pid: number; exitCode: number | null; signalCode: string | null } },
+    activeNodeProcess() { return runtime.supervisor.getActiveNode().process },
+    activeGatewayProcess() { return runtime.supervisor.getActiveGateway().process },
     advance(ms = 31000) { clock += ms },
     async checkPointer() { expect(await readFile(join(root, '.polyroute/current.json'), 'utf8')).toBe(pointer) },
     async close() { vi.restoreAllMocks(); await runtime.close(); await rm(root, { recursive: true, force: true, maxRetries: 3 }) },
   }
-}
-
-async function killed(pid: number) {
-  process.kill(pid)
-  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5000 })
 }
 
 it('recovers a dead Gateway while a Node reload acknowledgement is pending', async () => {
@@ -50,13 +46,11 @@ it('recovers a dead Gateway while a Node reload acknowledgement is pending', asy
       }
       return app.realFetch(input, init)
     })
-    await killed(app.initial.nodePid)
-    await vi.waitFor(() => expect(app.activeNodeProcess().exitCode).not.toBeNull(), { timeout: 5000 })
+    await crashChild(app.activeNodeProcess())
     await expect(app.runtime.recoverGateway(app.generation)).rejects.toThrow('lost Node reload ACK')
     const candidatePid = Number(await (await app.realFetch('http://' + app.initial.publicAddress + '/node')).text())
     expect(candidatePid).not.toBe(app.initial.nodePid)
-    await killed(app.initial.gatewayPid)
-    await vi.waitFor(() => expect(app.activeGatewayProcess().exitCode).not.toBeNull(), { timeout: 5000 })
+    await crashChild(app.activeGatewayProcess())
     await vi.waitFor(async () => {
       app.advance()
       await app.runtime.recoverGateway(app.generation).catch(() => false)
@@ -112,11 +106,7 @@ it('restarts an unavailable Ingress control listener during pending Gateway reco
       }
       return app.realFetch(input, init)
     })
-    await killed(app.initial.gatewayPid)
-    await vi.waitFor(() => {
-      const child = app.activeGatewayProcess()
-      expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
-    }, { timeout: 5000 })
+    await crashChild(app.activeGatewayProcess())
     await expect(app.runtime.recoverGateway(app.generation)).rejects.toThrow('Ingress target switch failed')
     for (let index = 0; index < 3; index++) {
       app.advance()
@@ -159,8 +149,7 @@ it('drops an old pending Ingress target after a Gateway is replaced', async () =
     })
     await expect(app.runtime.recoverGateway(app.generation)).rejects.toThrow('Ingress target switch failed')
     expect(targets).toHaveLength(1)
-    await killed(app.initial.gatewayPid)
-    await vi.waitFor(() => expect(app.activeGatewayProcess().exitCode).not.toBeNull(), { timeout: 5000 })
+    await crashChild(app.activeGatewayProcess())
     ingressProbeFailed = false
     app.advance()
     await expect(app.runtime.recoverGateway(app.generation)).resolves.toBe(true)
@@ -187,11 +176,11 @@ it('restores an exited Ingress while a Node reload acknowledgement is pending', 
       }
       return response
     })
-    await killed(app.initial.nodePid)
-    await vi.waitFor(() => expect(app.activeNodeProcess().exitCode).not.toBeNull(), { timeout: 5000 })
+    await crashChild(app.activeNodeProcess())
     await expect(app.runtime.recoverGateway(app.generation)).rejects.toThrow('lost Node reload ACK')
     const candidate = Number(await (await app.realFetch('http://' + app.initial.publicAddress + '/node')).text())
-    await killed(app.initial.ingressPid!)
+    process.kill(app.initial.ingressPid!, 'SIGKILL')
+    await vi.waitFor(() => expect(() => process.kill(app.initial.ingressPid!, 0)).toThrow(), { timeout: 5000 })
     app.advance()
     expect(await app.runtime.recoverGateway(app.generation)).toBe(true)
     const current = app.runtime.status(app.generation)
@@ -216,8 +205,7 @@ it('restarts persistent Ingress control failure without replacing the pending No
       }
       return app.realFetch(input, init)
     })
-    await killed(app.initial.nodePid)
-    await vi.waitFor(() => expect(app.activeNodeProcess().exitCode).not.toBeNull(), { timeout: 5000 })
+    await crashChild(app.activeNodeProcess())
     await expect(app.runtime.recoverGateway(app.generation)).rejects.toThrow('Ingress target switch failed')
     const candidate = Number(await (await app.realFetch('http://' + app.initial.publicAddress + '/node')).text())
     for (let retry = 0; retry < 3; retry++) {

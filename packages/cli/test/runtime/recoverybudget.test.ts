@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { buildCommand } from '../../dist/command/build.js'
 import { loadGeneration } from '../../dist/generation/build.js'
 import { createSupervisor } from '../../dist/runtime/supervisor.js'
+import { crashChild } from '../support/process.js'
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'polyroute-recovery-budget-'))
@@ -83,12 +84,7 @@ afterEach(async () => {
 it('bounds recovery after a candidate announces boot but never reports ready', async () => {
   process.env.POLYROUTE_TEST_HANG_NODE_READY = '1'
   process.env.POLYROUTE_TEST_NODE_PID_FILE = app.pidMarker
-  process.kill(app.initial.nodePid)
-  await waitForExit(app.initial.nodePid)
-  await vi.waitFor(() => {
-    const child = app.runtime.supervisor.getActiveNode().process as { exitCode: number | null; signalCode: string | null }
-    expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
-  })
+  await crashChild(app.runtime.supervisor.getActiveNode().process)
 
   const startedAt = performance.now()
   const attempt = app.runtime.recoverGateway(app.generation)
@@ -104,12 +100,7 @@ it('bounds recovery after a candidate announces boot but never reports ready', a
 it('cancels a pending not-ready candidate and closes all tracked processes', async () => {
   process.env.POLYROUTE_TEST_HANG_NODE_READY = '1'
   process.env.POLYROUTE_TEST_NODE_PID_FILE = app.pidMarker
-  process.kill(app.initial.nodePid)
-  await waitForExit(app.initial.nodePid)
-  await vi.waitFor(() => {
-    const child = app.runtime.supervisor.getActiveNode().process as { exitCode: number | null; signalCode: string | null }
-    expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
-  })
+  await crashChild(app.runtime.supervisor.getActiveNode().process)
   const attempt = app.runtime.recoverGateway(app.generation).catch(error => error)
   await waitForFile(app.pidMarker, 5000)
   const candidatePid = Number(await readFile(app.pidMarker, 'utf8'))
