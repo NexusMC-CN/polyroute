@@ -48,8 +48,8 @@ it('rejects a directly cgo-dependent route before staging when cgo is disabled',
   vi.stubEnv('CGO_ENABLED', '0');onTestFinished(() => vi.unstubAllEnvs())
   const root = await fixture();onTestFinished(() => rm(root, { recursive: true, force: true, maxRetries: 5 }))
   await expect(mapGoRoutePackage(root, { routeId: 'go.native', sourcePath: routes[0]!.sourcePath })).rejects.toThrow(/CGO_ENABLED=1/)
-  expect(await readdir(join(root, 'src'))).not.toContain('polyroute_generated')
-})
+  expect(await readdir(root)).not.toContain('polyroute_generated')
+}, 120_000) // Route inspection runs a Go helper that must compile on a cold cache.
 
 it('reports an unavailable C compiler during build preflight', async ({ onTestFinished }) => {
   vi.stubEnv('CGO_ENABLED', '1');vi.stubEnv('CC', 'polyroute-compiler-that-does-not-exist');onTestFinished(() => vi.unstubAllEnvs())
