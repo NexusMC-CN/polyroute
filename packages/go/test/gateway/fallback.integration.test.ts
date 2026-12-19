@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { NODE_MISS_CHALLENGE_HEADER } from '@nexusmc/polyroute-shared'
+import { NODE_MISS_CHALLENGE_HEADER } from '@nexusmc-cn/polyroute-shared'
 import { buildGateway, createGoHandlerKey, identifyGateway } from '../../src/gateway/generate.js'
 
 const fixture = fileURLToPath(new URL('../../testdata/mapping-app/', import.meta.url))

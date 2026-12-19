@@ -2,9 +2,9 @@ import { request } from 'node:http'
 import { symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { RuntimeRoute } from '@nexusmc/polyroute-core'
-import { createRuntime, startRuntime } from '@nexusmc/polyroute-node'
-import { NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, ROUTE_PARAMS_HEADER } from '@nexusmc/polyroute-shared'
+import type { RuntimeRoute } from '@nexusmc-cn/polyroute-core'
+import { createRuntime, startRuntime } from '@nexusmc-cn/polyroute-node'
+import { NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, ROUTE_PARAMS_HEADER } from '@nexusmc-cn/polyroute-shared'
 import { generation, headers, nodeRoute, token } from '../support/fixture.js'
 
 describe('manifest runtime', () => {

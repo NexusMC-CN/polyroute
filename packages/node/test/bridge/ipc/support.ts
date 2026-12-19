@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createIpcFrameDecoder, encodeIpcFrame, IPC_LIMITS, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { createIpcFrameDecoder, encodeIpcFrame, IPC_LIMITS, type IpcFrame } from '@nexusmc-cn/polyroute-shared'
 export async function localServer(onFrame?: (frame: IpcFrame, socket: Socket) => void, ack?: (frame: IpcFrame) => IpcFrame) {
   const name = 'polyroute-test-' + randomBytes(8).toString('hex')
   const path = process.platform === 'win32' ? String.fromCharCode(92, 92, 46, 92, 112, 105, 112, 101, 92) + name : join(tmpdir(), name + '.sock')

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createRuntime, getRuntimeCatalog } from '../../src/index.js'
 import { generation } from '../support/fixture.js'
-import { NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
+import { NODE_TOKEN_HEADER } from '@nexusmc-cn/polyroute-shared'
 
 it('discovers native prefix aliases and generated HEAD without static route declarations', async ({ onTestFinished }) => {
   const fixture = await generation([])

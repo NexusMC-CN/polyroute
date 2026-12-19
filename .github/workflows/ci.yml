@@ -47,7 +47,7 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $compilerRoot
           (Join-Path $compilerRoot 'llvm-mingw-20261202-ucrt-x86_64/bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Verify native cgo compilation and artifact identity
-        run: pnpm --filter @nexusmc/polyroute-go exec vitest run --config ../../vitest.config.ts test/gateway/cgo.test.ts
+        run: pnpm --filter @nexusmc-cn/polyroute-go exec vitest run --config ../../vitest.config.ts test/gateway/cgo.test.ts
         env:
           POLYROUTE_CGO_TEST: '1'
           CGO_ENABLED: '1'

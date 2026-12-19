@@ -1,4 +1,4 @@
-import { assertUniqueRouteIds, freezeNodeConstraints, validateNodeRoutePath, NODE_HTTP_METHODS, type NodeRouteConstraints, type HttpMethod } from '@nexusmc/polyroute-core'
+import { assertUniqueRouteIds, freezeNodeConstraints, validateNodeRoutePath, NODE_HTTP_METHODS, type NodeRouteConstraints, type HttpMethod } from '@nexusmc-cn/polyroute-core'
 import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'

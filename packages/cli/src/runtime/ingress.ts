@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
-import { parseGatewayStartup } from '@nexusmc/polyroute-shared'
+import { parseGatewayStartup } from '@nexusmc-cn/polyroute-shared'
 import type { GatewayIdentity } from '../generation/build.js'
 
 export interface IngressTarget extends GatewayIdentity { endpoint: string; token: string }

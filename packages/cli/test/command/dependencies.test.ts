@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { expect, it } from 'vitest'
-import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayOptions } from '@nexusmc/polyroute-go'
+import { buildGateway, createGoHandlerKey, identifyGateway, type GatewayOptions } from '@nexusmc-cn/polyroute-go'
 import { runCli } from '../../src/command/run.js'
 import { initCommand } from '../../src/command/init.js'
 

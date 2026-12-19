@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import { performance } from 'node:perf_hooks'
 import { afterEach, expect, it, vi } from 'vitest'
-import { encodeIpcFrame } from '@nexusmc/polyroute-shared'
+import { encodeIpcFrame } from '@nexusmc-cn/polyroute-shared'
 import { createRuntime, createGoBridgeClient, updateRuntimeBridge } from '../../src/index.js'
 import { installRuntimeBridge } from '../../src/bridge/runtime.js'
 import { localServer, response } from './ipc/support.js'

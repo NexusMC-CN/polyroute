@@ -5,7 +5,7 @@ import {
   assertBridgeJson, parseGoBridgeConnection, BRIDGE_TOKEN_HEADER, BRIDGE_ARTIFACT_HEADER,
   BRIDGE_PROTOCOL_HEADER, BRIDGE_ERROR_HEADER, BRIDGE_REQUEST_HEADER, BRIDGE_DEADLINE_HEADER,
   type GoBridgeConnection, type GoBridgeErrorKind,
-} from '@nexusmc/polyroute-shared'
+} from '@nexusmc-cn/polyroute-shared'
 
 export interface GoBridgeRequest {
   method: string

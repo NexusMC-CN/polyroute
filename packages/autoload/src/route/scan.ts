@@ -11,7 +11,7 @@ import {
   type RouteBuildDescriptor,
   type RouteLanguage,
   parseRoutePattern,
-} from '@nexusmc/polyroute-core'
+} from '@nexusmc-cn/polyroute-core'
 import { scanGoRoute } from '../adapters/go.js'
 import { scanRescriptRoute } from '../adapters/rescript.js'
 import { scanTypeScriptRoute } from '../adapters/typescript.js'

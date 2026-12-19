@@ -1,4 +1,4 @@
-import { NODE_PROBE_HEADER, NODE_READY_PATH, type NodeReadiness } from '@nexusmc/polyroute-shared'
+import { NODE_PROBE_HEADER, NODE_READY_PATH, type NodeReadiness } from '@nexusmc-cn/polyroute-shared'
 import type { FastifyInstance } from 'fastify'
 
 export function registerReadiness(runtime: FastifyInstance, readiness: NodeReadiness) {

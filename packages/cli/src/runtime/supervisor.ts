@@ -4,13 +4,13 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { createServer, type AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import { freezeNodeRouteCatalog, type FrozenNodeCatalog } from '@nexusmc/polyroute-core'
+import { freezeNodeRouteCatalog, type FrozenNodeCatalog } from '@nexusmc-cn/polyroute-core'
 import { fileURLToPath } from 'node:url'
 import {
   CONTROL_TOKEN_HEADER, GATEWAY_READY_PATH, NODE_PROBE_HEADER, NODE_READY_PATH, NODE_TOKEN_HEADER, RELOAD_PATH,
   parseGatewayReadiness, parseNodeReadiness, parseReloadResponse, type ActivationRequest, type ReloadRequest,
   ACTIVATE_PATH, parseActivationRequest, parseGatewayStartup, parseNodeStartup, type IpcBridgeConnection,
-} from '@nexusmc/polyroute-shared'
+} from '@nexusmc-cn/polyroute-shared'
 import type {
   GatewayIdentity, GenerationSupervisor, ManagedGatewayProcess, ManagedNodeRuntime, StagedGeneration,
 } from '../generation/build.js'

@@ -1,4 +1,4 @@
-import { IPC_LIMITS } from '@nexusmc/polyroute-shared'
+import { IPC_LIMITS } from '@nexusmc-cn/polyroute-shared'
 
 /** Call admission survives local Promise cancellation and successful socket writes. */
 export class IpcQueue<T> {

@@ -35,12 +35,12 @@ node ../../packages/cli/dist/cli.js dev
 ```sh
 mkdir my-app
 cd my-app
-pnpm dlx @nexusmc/polyroute@0.3.0 init
+pnpm dlx @nexusmc-cn/polyroute@0.3.0 init
 pnpm install
 pnpm dev
 ```
 
-`init` 生成 `package.json`、PolyRoute 配置、Go module、编译器配置和三语言路由，不自动安装依赖，也不覆盖已有文件。模板的 `@nexusmc/polyroute` 依赖取自所用 CLI 包的版本，因此应由 `0.3.0` CLI 初始化。
+`init` 生成 `package.json`、PolyRoute 配置、Go module、编译器配置和三语言路由，不自动安装依赖，也不覆盖已有文件。模板的 `@nexusmc-cn/polyroute` 依赖取自所用 CLI 包的版本，因此应由 `0.3.0` CLI 初始化。
 
 生成的三个业务入口为：
 

@@ -53,34 +53,34 @@ importers:
       '@babel/parser':
         specifier: 7.29.18
         version: 7.29.18
-      '@nexusmc/polyroute-core':
+      '@nexusmc-cn/polyroute-core':
         specifier: workspace:0.3.0
         version: link:../core
 
   packages/cli:
     dependencies:
-      '@nexusmc/polyroute-autoload':
+      '@nexusmc-cn/polyroute-autoload':
         specifier: workspace:*
         version: link:../autoload
-      '@nexusmc/polyroute-core':
+      '@nexusmc-cn/polyroute-core':
         specifier: workspace:*
         version: link:../core
-      '@nexusmc/polyroute-go':
+      '@nexusmc-cn/polyroute-go':
         specifier: workspace:*
         version: link:../go
-      '@nexusmc/polyroute-node':
+      '@nexusmc-cn/polyroute-node':
         specifier: workspace:*
         version: link:../node
-      '@nexusmc/polyroute-plugin':
+      '@nexusmc-cn/polyroute-plugin':
         specifier: workspace:*
         version: link:../plugin
-      '@nexusmc/polyroute-rescript':
+      '@nexusmc-cn/polyroute-rescript':
         specifier: workspace:*
         version: link:../rescript
-      '@nexusmc/polyroute-shared':
+      '@nexusmc-cn/polyroute-shared':
         specifier: workspace:*
         version: link:../shared
-      '@nexusmc/polyroute-typescript':
+      '@nexusmc-cn/polyroute-typescript':
         specifier: workspace:*
         version: link:../typescript
       acorn:
@@ -94,19 +94,19 @@ importers:
 
   packages/go:
     dependencies:
-      '@nexusmc/polyroute-core':
+      '@nexusmc-cn/polyroute-core':
         specifier: workspace:*
         version: link:../core
 
   packages/node:
     dependencies:
-      '@nexusmc/polyroute-core':
+      '@nexusmc-cn/polyroute-core':
         specifier: workspace:*
         version: link:../core
-      '@nexusmc/polyroute-plugin':
+      '@nexusmc-cn/polyroute-plugin':
         specifier: workspace:*
         version: link:../plugin
-      '@nexusmc/polyroute-shared':
+      '@nexusmc-cn/polyroute-shared':
         specifier: workspace:*
         version: link:../shared
       fastify:
@@ -115,7 +115,7 @@ importers:
 
   packages/plugin:
     dependencies:
-      '@nexusmc/polyroute-core':
+      '@nexusmc-cn/polyroute-core':
         specifier: workspace:*
         version: link:../core
       fastify:
@@ -124,19 +124,19 @@ importers:
 
   packages/polyroute:
     dependencies:
-      '@nexusmc/polyroute-cli':
+      '@nexusmc-cn/polyroute-cli':
         specifier: workspace:*
         version: link:../cli
-      '@nexusmc/polyroute-core':
+      '@nexusmc-cn/polyroute-core':
         specifier: workspace:*
         version: link:../core
-      '@nexusmc/polyroute-node':
+      '@nexusmc-cn/polyroute-node':
         specifier: workspace:*
         version: link:../node
-      '@nexusmc/polyroute-plugin':
+      '@nexusmc-cn/polyroute-plugin':
         specifier: workspace:*
         version: link:../plugin
-      '@nexusmc/polyroute-typescript':
+      '@nexusmc-cn/polyroute-typescript':
         specifier: workspace:*
         version: link:../typescript
 

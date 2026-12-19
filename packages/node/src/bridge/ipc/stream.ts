@@ -1,5 +1,5 @@
 import { Duplex } from 'node:stream'
-import { IPC_STREAM_LIMITS, type IpcFrame } from '@nexusmc/polyroute-shared'
+import { IPC_STREAM_LIMITS, type IpcFrame } from '@nexusmc-cn/polyroute-shared'
 import { IpcBridgeError } from './error.js'
 
 export class SessionBudget {

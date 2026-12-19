@@ -82,8 +82,8 @@ try {
     await cp(join(snapshot, 'dist'), join(toolchain, 'dist'), { recursive: true })
     await cp(join(snapshot, 'templates'), join(toolchain, 'templates'), { recursive: true })
     await writeFile(join(toolchain, 'package.json'), '{"type":"module"}')
-    await mkdir(join(toolchain, 'node_modules/@nexusmc'), { recursive: true })
-    await symlink(join(repository, 'packages/core'), join(toolchain, 'node_modules/@nexusmc/polyroute-core'), process.platform === 'win32' ? 'junction' : 'dir')
+    await mkdir(join(toolchain, 'node_modules/@nexusmc-cn'), { recursive: true })
+    await symlink(join(repository, 'packages/core'), join(toolchain, 'node_modules/@nexusmc-cn/polyroute-core'), process.platform === 'win32' ? 'junction' : 'dir')
     const templatePath = join(toolchain, 'templates/gateway/main.go')
     const source = templateSource
     if (!/MaxIdleConnsPerHost:\s*512/.test(source)) throw new Error('Production per-host pool changed; update the controlled A/B substitution')

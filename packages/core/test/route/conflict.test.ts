@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '@nexusmc/polyroute-core'
+import * as core from '@nexusmc-cn/polyroute-core'
 
 describe('validateRouteSet', () => {
   it.each(['/livez', '/readyz', '/__polyroute/ready'])('rejects routes reserved by the Gateway at %s', (path) => {

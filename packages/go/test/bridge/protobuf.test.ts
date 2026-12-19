@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
-import { parseGatewayStartup } from '@nexusmc/polyroute-shared'
+import { parseGatewayStartup } from '@nexusmc-cn/polyroute-shared'
 import { buildGateway } from '../../src/index.js'
 import { withFixtureCopy } from '../poc/bridge/support.js'
 const execute = promisify(execFile)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { createRuntime } from '@nexusmc/polyroute-node'
-import type { RuntimeRoute } from '@nexusmc/polyroute-core'
-import { NODE_TOKEN_HEADER } from '@nexusmc/polyroute-shared'
+import { createRuntime } from '@nexusmc-cn/polyroute-node'
+import type { RuntimeRoute } from '@nexusmc-cn/polyroute-core'
+import { NODE_TOKEN_HEADER } from '@nexusmc-cn/polyroute-shared'
 import { generation, headers, nodeRoute, token } from '../support/fixture.js'
 
 const goHead: RuntimeRoute = {

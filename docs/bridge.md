@@ -59,7 +59,7 @@ operations 与 register 均为空时不创建 Bridge listener。Windows 启用 B
 ## TypeScript 与 Fastify
 
 ~~~ts
-import type { Handler } from '@nexusmc/polyroute'
+import type { Handler } from '@nexusmc-cn/polyroute'
 
 export const POST: Handler = async (request) => {
   const bridge = request.server.polyrouteGo
