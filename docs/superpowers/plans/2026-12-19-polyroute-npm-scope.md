@@ -15,7 +15,7 @@
 - Modify the ten `packages/*/package.json` files to rename packages and workspace dependencies.
 - Modify `scripts/packages/verify.mjs` to assert the new exact published names.
 - Modify source, test, fixture, CI, benchmark, and install-verification references to the package scope.
-- Modify `vitest.config.ts` workspace aliases, `pnpm-lock.yaml`, `AGENTS.md`, README, quickstart, upgrade, current release notes, and the product package table.
+- Modify `vitest.config.ts` workspace aliases, `pnpm-lock.yaml`, `AGENTS.md`, README, quickstart, upgrade, current release notes, and current product/Fastify package references.
 - Create `docs/superpowers/specs/2026-12-19-polyroute-npm-scope-design.md` and `docs/superpowers/plans/2026-12-19-polyroute-npm-scope.md`.
 - Create release tarballs outside the repository under `E:\CodexTrees\polyroute-npm-0.3.0-nexusmc-cn\tarballs`.
 
